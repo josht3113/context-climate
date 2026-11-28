@@ -125,6 +125,14 @@ const SECTIONS = [
         thumb:      '/BackTrajectories_thumbnail.png',
       },
       {
+        tags:       ['North America', 'Updates Every 3 Hours'],
+        title:      'Storm Tracks',
+        description:'The significant low-pressure systems that have crossed the lower 48 since 2003. Filter by region, origin and strength, ride along with any storm as it forms, deepens and moves, and see how nor\'easters passing the benchmark played out at any station.',
+        footerTags: ['Low Pressure', 'Nor\'easters', 'Bombs'],
+        to:         '/storm-tracks',
+        thumb:      '/StormTracks_thumbnail.png',
+      },
+      {
         tags:       ['US Cities', 'Updates Daily'],
         title:      'US Season Map',
         description:'Every US station on one map, coloured by its season each day of this season year. Play the year, spot days that are rare for the date, and click a city for its full analysis.',
