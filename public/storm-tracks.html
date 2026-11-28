@@ -361,13 +361,35 @@ const TYPES = [
   { k: 'P', name: 'Pacific', col: '#338ced' },
   { k: 'A', name: 'Alberta clipper', col: '#e76624' },
   { k: 'C', name: 'Colorado / lee', col: '#00a888' },
-  { k: 'M', name: 'Midwest', col: '#9887ef' },
+  { k: 'M', name: 'Midwest & Tennessee Valley', chip: 'Midwest / TN Valley', col: '#9887ef' },
   { k: 'G', name: 'Gulf', col: '#d28e05' },
   { k: 'E', name: 'East Coast', col: '#e24d8b' },
   { k: 'N', name: 'Canada', col: '#eb6263' },
   { k: 'T', name: 'Tropical', col: '#0aac23' },
   { k: 'O', name: 'Other', col: '#8E928A' },
 ];
+// how a storm is named: tropical name, then nor'easter / bomb cyclone, then where it formed
+const LOW_NAME = { P: 'Pacific low', A: 'Alberta clipper', C: 'Colorado low', M: 'Midwest & Tennessee Valley low', G: 'Gulf low', E: 'East Coast low', N: 'Canadian low', T: 'Tropical cyclone', O: 'Low' };
+const FORMED = { P: 'the Pacific', A: 'Alberta', C: 'the lee of the Rockies', M: 'the Midwest & Tennessee Valley', G: 'the Gulf', E: 'the East Coast', N: 'Canada', T: 'the tropics' };
+function stormHeadline(s) {
+  if (s.tc) return s.tc === 'Unnamed' ? 'Tropical cyclone' : `Tropical cyclone ${s.tc}`;
+  if (s.nor) return s.bomb ? "Nor'easter · bomb cyclone" : "Nor'easter";
+  if (s.bomb) return 'Bomb cyclone';
+  return LOW_NAME[s.ty] || 'Low';
+}
+// the storm's chips, each with the hour it happened (they light up then in the animation)
+function stormChips(s) {
+  const out = [];
+  if (FORMED[s.ty] && s.ty !== 'T') out.push({ txt: `Formed over ${FORMED[s.ty]}`, t: s.t0, col: TYPE[s.ty].col });
+  if (s.nor) {
+    let t = null;
+    for (let i = 0; i < s.n; i++) if (s.lat[i] >= 34 && s.lat[i] <= 46 && s.lon[i] >= -78 && s.lon[i] <= -60) { t = s.t[i]; break; }
+    out.push({ txt: `Nor'easter${s.mi ? ` · Miller ${s.mi}` : ''}`, t: t ?? s.t0 });
+  }
+  if (s.bomb) out.push({ txt: `Bomb${s.dp ? ` · ${s.dp} mb in 24 h` : ''}`, t: s.bw && s.bw.length ? s.t[s.bw[0][0]] : s.tm });
+  if (s.jump) { const j = [...s.jumps].sort((a, b) => a - b)[0]; out.push({ txt: 'Hand-over', t: j != null ? s.t[j - 1] : s.t0 }); }
+  return out.sort((a, b) => a.t - b.t);
+}
 const TYPE = Object.fromEntries(TYPES.map(t => [t.k, t]));
 // central pressure along a track: deeper = brighter (monotone lightness on the dark map)
 const P_STOPS = [[1024, '#ab2494'], [1012, '#c6417d'], [1000, '#dd5e66'], [990, '#ef7e50'], [980, '#fb9f3a'], [968, '#fdc627'], [950, '#f4ed27']];
@@ -1466,13 +1488,10 @@ function renderStormCard() {
   const ty = TYPE[s.ty];
   const badges = [];
   if (s.active) badges.push('<span class="sc-badge" style="border-color:#2AA87E;color:#2AA87E">Active</span>');
-  if (s.nor) badges.push(`<span class="sc-badge">Nor'easter${s.mi ? ` · Miller ${s.mi}` : ''}</span>`);
-  if (s.bomb) badges.push(`<span class="sc-badge">Bomb${s.dp ? ` · ${s.dp} mb in 24 h` : ''}</span>`);
-  if (s.jump) badges.push('<span class="sc-badge">Hand-over</span>');
+  for (const c of stormChips(s)) badges.push(`<span class="sc-badge">${c.col ? `<span style="color:${c.col}">●</span> ` : ''}${c.txt}</span>`);
   const days = (s.t1 - s.t0) / 24;
-  const name = s.tc ? (s.tc === 'Unnamed' ? 'Tropical cyclone' : s.tc) : `${ty.name}${s.ty === 'T' ? '' : ' low'}`;
   let html = `<div class="sc-title">${fmtSpan(s.t0, s.t1)}</div>` +
-    `<div class="sc-sub"><span style="color:${ty.col}">●</span> ${name}${s.tc && s.ty !== 'T' ? ` · ${ty.name}` : ''}</div>` +
+    `<div class="sc-sub">${stormHeadline(s)}</div>` +
     (badges.length ? `<div class="sc-badges">${badges.join('')}</div>` : '') +
     `<div class="sc-tiles">` +
     `<div class="sc-tile"><div class="l">Lowest</div><div class="v">${s.pm}<small>mb</small></div></div>` +
@@ -1682,9 +1701,7 @@ function nearestTrack(px, py) {
 }
 function tipFor(s) {
   const ty = TYPE[s.ty];
-  let sub = `${s.tc ? (s.tc === 'Unnamed' ? 'Tropical' : s.tc) + ' · ' : ''}${ty.name} · lowest ${s.pm} mb`;
-  const flags = []; if (s.nor) flags.push("nor'easter"); if (s.bomb) flags.push('bomb'); if (s.active) flags.push('active');
-  if (flags.length) sub += ` · ${flags.join(', ')}`;
+  let sub = `<span style="color:${ty.col}">●</span> ${stormHeadline(s)} · lowest ${s.pm} mb${s.active ? ' · active' : ''}`;
   let extra = '';
   if (S.tab === 'bench' && S.station) {
     const o = stormOutcome(s);
@@ -2050,7 +2067,7 @@ function setTab(tab) {
 }
 function bind() {
   const types = $('types');
-  types.innerHTML = TYPES.map(t => `<button type="button" class="cc-btn st-chip" data-k="${t.k}" aria-pressed="true"><span class="dot" style="background:${t.col}"></span>${t.name.replace(' clipper', '').replace(' / lee', '')}<span class="n"></span></button>`).join('');
+  types.innerHTML = TYPES.map(t => `<button type="button" class="cc-btn st-chip" data-k="${t.k}" aria-pressed="true"><span class="dot" style="background:${t.col}"></span>${t.chip || t.name.replace(' clipper', '').replace(' / lee', '')}<span class="n"></span></button>`).join('');
   types.addEventListener('click', e => {
     const b = e.target.closest('.st-chip'); if (!b) return;
     const k = b.dataset.k;
@@ -2856,8 +2873,9 @@ async function exportPNG() {
   ctx.fillStyle = '#1E2320'; ctx.fillRect(0, 0, W, H); ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#948F82'; ctx.font = '700 14px "Courier Prime", monospace';
   ctx.fillText('CONTEXTCLIMATE  ·  STORM TRACKS', PAD, 40);
-  ctx.fillStyle = '#E8E4D9'; ctx.font = '700 32px "Zilla Slab", serif'; ctx.fillText(headTitle(), PAD, 78);
-  ctx.fillStyle = '#A6A499'; ctx.font = '16px "Courier Prime", monospace'; ctx.fillText(headSub(), PAD, 102);
+  ctx.fillStyle = '#E8E4D9'; ctx.font = '700 32px "Zilla Slab", serif';
+  if (S.sel && S.tab === 'tracks') { ctx.fillText(`${fmtSpan(S.sel.t0, S.sel.t1)} · ${stormHeadline(S.sel)}`, PAD, 78); drawChips(ctx, S.sel, PAD, 100, W - 2 * PAD, null); }
+  else { ctx.fillText(headTitle(), PAD, 78); ctx.fillStyle = '#A6A499'; ctx.font = '16px "Courier Prime", monospace'; ctx.fillText(headSub(), PAD, 102); }
   const mw = W - 2 * PAD, keep = S.view;
   const view = viewForSize(S.view, G.w, G.mapH, mw, MAPH);
   ctx.save(); ctx.translate(PAD, HEAD); ctx.beginPath(); ctx.rect(0, 0, mw, MAPH); ctx.clip();
@@ -2885,6 +2903,9 @@ async function exportPNG() {
 const ANIM_W = 960, ANIM_H = 600, GIF_MAX = 300;
 const AF = { PAD: 20, HEAD: 64, FOOT: 28 };
 AF.MAPH = ANIM_H - AF.HEAD - AF.FOOT - 6;
+// a storm gets a row of chips under its title
+function setAF() { AF.HEAD = S.sel && S.tab !== 'density' ? 98 : 64; AF.MAPH = ANIM_H - AF.HEAD - AF.FOOT - 6; }
+
 const XU = { open: false, fmt: 'gif', step: 6, fps: 8 };
 const EXP = { noVideo: false, vidLabel: 'MP4' };
 let expJob = null;
@@ -2892,10 +2913,12 @@ let expJob = null;
 const STORM_FPS = { gif: 12, mp4: 30 };
 function expPlan() {
   const s = S.sel; if (!s) return null;
+  setAF();
   return camPlan(s, ANIM_W - 2 * AF.PAD, AF.MAPH, S.follow);
 }
 function expFps() { return S.sel && S.tab !== 'density' ? STORM_FPS[XU.fmt] : XU.fps; }
 function expTimes() {
+  setAF();
   if (S.sel && S.tab !== 'density') {
     const c = expPlan(), fps = STORM_FPS[XU.fmt], n = Math.ceil(c.total * fps) + 1, out = [];
     for (let k = 0; k < n; k++) out.push(Math.min(c.total, k / fps));
@@ -2907,6 +2930,7 @@ function expTimes() {
   return out;
 }
 function makeAnim(list) {
+  setAF();
   const mw = ANIM_W - 2 * AF.PAD, view = viewForSize(S.view, G.w, G.mapH, mw, AF.MAPH);
   const plan = S.sel && S.tab !== 'density' ? expPlan() : null;
   expBase = null;
@@ -2929,9 +2953,14 @@ function drawAnimFrame(ctx, scale) {
   ctx.fillStyle = '#948F82'; ctx.font = '700 12px "Courier Prime", monospace';
   ctx.fillText(`CONTEXTCLIMATE  ·  STORM TRACKS${S.tab === 'bench' ? "  ·  NOR'EASTERS" : ''}`, P, 24);
   ctx.fillStyle = '#E8E4D9'; ctx.font = '700 24px "Zilla Slab", serif';
-  ctx.fillText(S.sel ? `${fmtSpan(S.sel.t0, S.sel.t1)} · ${TYPE[S.sel.ty].name}${S.sel.ty === 'T' ? '' : ' low'}${S.sel.tc && S.sel.tc !== 'Unnamed' ? ' · ' + S.sel.tc : ''}` : periodLabel(), P, 53);
-  ctx.font = '700 16px "Courier Prime", monospace'; ctx.textAlign = 'right';
-  ctx.fillText(S.sel ? `lowest ${S.sel.pm} mb` : S.T == null ? `${S.list.length} storms` : fmtH(S.T, { year: true }), W - P, 53); ctx.textAlign = 'left';
+  if (S.sel) {
+    ctx.fillText(`${fmtSpan(S.sel.t0, S.sel.t1)} · ${stormHeadline(S.sel)}`, P, 53);
+    drawChips(ctx, S.sel, P, 79, W - 2 * P, S.cam && S.tau != null ? S.tau : null);
+  } else {
+    ctx.fillText(periodLabel(), P, 53);
+    ctx.font = '700 16px "Courier Prime", monospace'; ctx.textAlign = 'right';
+    ctx.fillText(S.T == null ? `${S.list.length} storms` : fmtH(S.T, { year: true }), W - P, 53); ctx.textAlign = 'left';
+  }
   const mw = W - 2 * P;
   ctx.save(); ctx.translate(P, AF.HEAD); ctx.beginPath(); ctx.rect(0, 0, mw, AF.MAPH); ctx.clip();
   renderMap(ctx, mw, AF.MAPH, scale, { exporting: true });
@@ -2942,6 +2971,25 @@ function drawAnimFrame(ctx, scale) {
   while (fs > 8 && ctx.measureText(footText()).width > mw - rw - 20) { fs -= 0.5; ctx.font = `${fs}px "Public Sans", sans-serif`; }
   ctx.fillStyle = '#948F82'; ctx.fillText(footText(), P, H - 10);
   ctx.font = '11px "Public Sans", sans-serif'; ctx.textAlign = 'right'; ctx.fillText(right, W - P, H - 10); ctx.textAlign = 'left';
+}
+// chips under a storm's title: dim until their moment in the animation, then lit (tau null: all lit)
+function drawChips(ctx, s, x0, y, maxW, tau) {
+  const c = tau != null ? S.cam : null;
+  let x = x0;
+  ctx.save(); ctx.font = '700 12px "Courier Prime", monospace'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  for (const ch of stormChips(s)) {
+    const txt = ch.txt.toUpperCase(), tw = ctx.measureText(txt).width, dot = ch.col ? 14 : 0, w = tw + 18 + dot, h = 22;
+    if (x + w > x0 + maxW) break;
+    const te = c ? tauOf(c, ch.t) : -1, lit = c ? smooth01(te - 0.05, te + 0.3, tau) : 1, flash = c && tau >= te ? 1 - smooth01(te, te + 1.2, tau) : 0;
+    ctx.beginPath(); ctx.roundRect(x, y - h / 2, w, h, 4);
+    ctx.fillStyle = `rgba(232,228,217,${0.03 + 0.07 * lit + 0.12 * flash})`; ctx.fill();
+    ctx.lineWidth = 1 + 1.5 * flash; ctx.strokeStyle = `rgba(232,228,217,${0.16 + 0.44 * lit + 0.4 * flash})`; ctx.stroke();
+    if (dot) { ctx.beginPath(); ctx.arc(x + 12, y, 4, 0, 2 * Math.PI); ctx.globalAlpha = 0.3 + 0.7 * lit; ctx.fillStyle = ch.col; ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.fillStyle = lit > 0.5 ? `rgba(232,228,217,${0.35 + 0.65 * lit})` : `rgba(148,143,130,${0.55 + 0.45 * lit})`;
+    ctx.fillText(txt, x + 9 + dot, y + 0.5);
+    x += w + 8;
+  }
+  ctx.restore();
 }
 function syncExpUI() {
   $('expRow').hidden = !XU.open;
