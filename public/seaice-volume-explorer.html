@@ -166,6 +166,7 @@
     <div class="cc-segmented hemi" id="hemi">
       <button class="cc-segmented-btn" data-h="V">Volume</button>
       <button class="cc-segmented-btn" data-h="T" title="Mean thickness where ice is thicker than 0.15 m">Thickness</button>
+      <button class="cc-segmented-btn" data-h="C" title="Weekly volume from CryoSat-2 and SMOS satellite thickness (AWI), October to April" hidden>Satellite</button>
     </div>
     <div class="cc-app-spacer"></div>
     <div class="exp">
@@ -283,7 +284,12 @@ const HEM = {
     trend: false, k: 1.15, win: { max: [slotOf(3, 20), slotOf(5, 20)], min: [slotOf(8, 25), slotOf(10, 10)] }, thr: [4, 6, 8, 10, 12], thrDef: 6 },
   T: { name: 'Thickness', key: 'thickness', unit: 'metres, mean where ice > 0.15 m', short: 'm', dec: 2, chgScale: 100, chgUnit: 'cm per day, 5-day change', chgShort: 'cm/day', chgDec: 1,
     trend: false, k: 1.15, win: { max: [slotOf(4, 15), slotOf(6, 25)], min: [slotOf(8, 20), slotOf(12, 10)] }, thr: [0.9, 1, 1.2, 1.4, 1.6], thrDef: 1.2 },
+  // CryoSat-2/SMOS: weekly windows, Oct–Apr; daily values interpolated between window centres
+  C: { name: 'Satellite volume', key: 'satellite-volume', unit: 'thousand km³, CryoSat-2/SMOS', short: '×10³ km³', dec: 2, chgScale: 1000, chgUnit: 'km³ per day, 5-day change', chgShort: 'km³/day', chgDec: 0,
+    trend: false, k: null, base: [2011, 2020], seasonOnly: true, win: { max: [slotOf(3, 1), slotOf(4, 30)], min: [slotOf(10, 1), slotOf(11, 15)] }, thr: [10, 15, 20], thrDef: 15 },
 };
+const baseOf = h => HEM[h].base || BASE;
+const BL = (h = S.h) => `${baseOf(h)[0]}–${baseOf(h)[1]}`;
 // Calendar order of each hemisphere's two extremes
 const KINDS = h => (HEM[h].win.max[0] < HEM[h].win.min[0] ? ['max', 'min'] : ['min', 'max']);
 
@@ -322,7 +328,17 @@ function gapFill(raw) {
 }
 function buildSeries() {
   for (const h of ['V', 'T']) { const s = seriesFromJson(RAW.piomas[HEM[h].key]); s.v = gapFill(s.raw); SER[h] = s; }
-  for (const h of ['V', 'T']) {
+  const wk = RAW.cryosat2 && RAW.cryosat2.weekly;
+  if (wk && wk.length > 50) {
+    const pts = wk.filter(w => ok(w.volume)).map(w => [dnOf(+w.start.slice(0, 4), +w.start.slice(4, 6), +w.start.slice(6, 8)) + 3, w.volume]);
+    const d0 = pts[0][0], d1 = pts[pts.length - 1][0], v = new Float64Array(d1 - d0 + 1).fill(NaN), raw = new Float64Array(d1 - d0 + 1).fill(NaN);
+    for (let k = 0; k < pts.length; k++) {
+      const [a, x] = pts[k]; raw[a - d0] = x; v[a - d0] = x;
+      if (k + 1 < pts.length && pts[k + 1][0] - a <= 8) { const [b, y] = pts[k + 1]; for (let d = a + 1; d < b; d++) v[d - d0] = x + (y - x) * (d - a) / (b - a); }
+    }
+    SER.C = { d0, last: d1, v, raw, end: RAW.cryosat2.updated_through };
+  }
+  for (const h of Object.keys(SER)) {
     const s = SER[h];
     let l = s.v.length - 1; while (l > 0 && !Number.isFinite(s.v[l])) l--;
     s.last = s.d0 + l;
@@ -347,7 +363,7 @@ function model(h) {
   M.years = [...M.F.ext.keys()].sort((a, b) => a - b);
   M.first = M.years[0]; M.lastYear = dateOf(s.last).y; M.lastSlot = slotOfDn(s.last);
   M.fullFirst = M.first;
-  const Y = M.F.ext, inBase = y => y >= BASE[0] && y <= BASE[1];
+  const B0 = baseOf(h), Y = M.F.ext, inBase = y => y >= B0[0] && y <= B0[1];
   // 1991–2020 mean (±POOL) and σ (±SD_POOL) per slot
   M.mean = new Float32Array(N); M.sd = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -417,7 +433,7 @@ function model(h) {
   }
   M.decades.forEach((d, i) => { d.color = decadeColor(i, M.decades.length); });
   M.stale = Date.now() / DAY - s.last > 30;   // projection only on current data
-  M.proj = M.stale ? null : projection(M);
+  M.proj = M.stale || !HEM[h].k ? null : projection(M);
   MODELS[h] = M;
   return M;
 }
@@ -429,7 +445,7 @@ function stats(M, f) {
   for (let i = 0; i < N; i++) {
     const pool = [];
     for (const y of M.years) {
-      if (y < BASE[0] || y > BASE[1]) continue;
+      if (y < baseOf(M.h)[0] || y > baseOf(M.h)[1]) continue;
       for (let k = -POOL; k <= POOL; k++) { const v = poolAt(A, y, i, k); if (ok(v)) pool.push(v); }
     }
     pool.sort((a, b) => a - b);
@@ -445,6 +461,11 @@ function stats(M, f) {
     for (let i = 0; i < N; i++) { let sm = 0, n = 0; for (const y of d.ys) { const v = A.get(y)[i]; if (ok(v)) { sm += v; n++; } } if (n >= Math.max(2, d.ys.length * 0.5)) a[i] = sm / n; }
     return a;
   });
+  // partial-season records (satellite): keep only dates most seasons cover
+  if (HEM[M.h].seasonOnly) {
+    let mx = 0; for (let i = 0; i < N; i++) mx = Math.max(mx, M.cnt[i]);
+    for (let i = 0; i < N; i++) if (M.cnt[i] < 0.75 * mx) { QS.forEach(q => { P[q][i] = NaN; }); recLo.v[i] = NaN; recHi.v[i] = NaN; dec.forEach(a => { a[i] = NaN; }); }
+  }
   return (M.stats[f] = { P, recLo, recHi, dec });
 }
 
@@ -587,11 +608,12 @@ const S = {
 let M = null;                                    // model of the variable shown
 const U = () => HEM[S.h].short;
 const VN = () => HEM[S.h].name.toLowerCase();
-const SRC = () => `PIOMAS ${RAW.piomas.version}, UW Polar Science Center`;
+const SRC = () => (S.h === 'C' ? 'AWI CS2SMOS v300 (CryoSat-2 + SMOS)' : `PIOMAS ${RAW.piomas.version}, UW Polar Science Center`);
 function applyUnits() {
   const H = HEM[S.h];
   Object.assign(FIELDS.ext, { label: H.name, unit: H.unit, short: H.short, dec: H.dec });
-  Object.assign(FIELDS.anom, { unit: `${H.short} vs 1991–2020 mean`, short: H.short, dec: H.dec });
+  Object.assign(FIELDS.anom, { unit: `${H.short} vs ${BL()} mean`, short: H.short, dec: H.dec });
+  FIELDS.z.unit = `standard deviations vs ${BL()}`;
   Object.assign(FIELDS.chg, { unit: H.chgUnit, short: H.chgShort, dec: H.chgDec });
 }
 
@@ -649,11 +671,14 @@ function seasonDomain(f) {
 }
 function geomSeason(x, y, w, h) {
   const g = { x0: x + 62, x1: x + w - 18, yt: y + 30, yb: y + h - 58 };
-  g.dw = (g.x1 - g.x0) / N;
+  // satellite record: crop to its October–April season
+  g.p0 = 0; g.p1 = N - 1;
+  if (HEM[S.h].seasonOnly && S.ax === 'jul') { g.p0 = posOf(slotOf(9, 25)); g.p1 = posOf(slotOf(5, 5)); }
+  g.dw = (g.x1 - g.x0) / (g.p1 - g.p0 + 1);
   const [lo, hi] = seasonDomain(S.field), pad = (hi - lo) * 0.04, step = niceStep(hi - lo + 2 * pad, Math.max(4, Math.round((g.yb - g.yt) / 60)));
   g.lo = Math.floor((lo - pad) / step) * step; g.hi = Math.ceil((hi + pad) / step) * step; g.step = step;
   if (S.field === 'ext') g.lo = Math.max(0, g.lo);
-  g.X = p => g.x0 + (p + 0.5) * g.dw;
+  g.X = p => g.x0 + (p - g.p0 + 0.5) * g.dw;
   g.Y = v => g.yb - (v - g.lo) / (g.hi - g.lo) * (g.yb - g.yt);
   g.rb = [g.yb + 9, g.yb + 22];
   return g;
@@ -726,9 +751,11 @@ function drawSeason(c, x, y, w, h, frame) {
   c.textAlign = 'center'; c.font = `13px ${FONT.mono}`;
   for (let k = 0; k < 12; k++) {
     const mi = S.ax === 'jul' ? (k + 6) % 12 : k, s0 = MSTART[mi], e = mi === 11 ? N : MSTART[mi + 1];
-    const xa = g.x0 + posOf(s0) * g.dw, xb = xa + (e - s0) * g.dw;
-    if (k) { c.strokeStyle = C.grid; c.beginPath(); c.moveTo(Math.round(xa) + .5, g.yt); c.lineTo(Math.round(xa) + .5, g.yb); c.stroke(); }
-    c.fillStyle = C.text2; c.fillText(xb - xa < 34 ? MON[mi][0] : MON[mi], (xa + xb) / 2, g.yb + 44);
+    const pa = posOf(s0), pb = pa + (e - s0);
+    if (pb <= g.p0 || pa > g.p1) continue;
+    const xa = g.x0 + (Math.max(pa, g.p0) - g.p0) * g.dw, xb = g.x0 + (Math.min(pb, g.p1 + 1) - g.p0) * g.dw;
+    if (pa > g.p0) { c.strokeStyle = C.grid; c.beginPath(); c.moveTo(Math.round(xa) + .5, g.yt); c.lineTo(Math.round(xa) + .5, g.yb); c.stroke(); }
+    if (xb - xa > 20) { c.fillStyle = C.text2; c.fillText(xb - xa < 34 ? MON[mi][0] : MON[mi], (xa + xb) / 2, g.yb + 44); }
   }
   c.strokeStyle = C.axis; c.beginPath(); c.moveTo(g.x0, g.yb + .5); c.lineTo(g.x1, g.yb + .5); c.stroke();
   c.save(); c.beginPath(); c.rect(g.x0, g.yt - 4, g.x1 - g.x0, g.yb - g.yt + 8); c.clip();
@@ -808,7 +835,8 @@ function drawSeason(c, x, y, w, h, frame) {
       let i = slotAt(p); const cy = yearAt(S.yr, p), r = M.rank.get(cy);
       if (i === LEAP && !isLeap(cy) && r && r[i - 1] && r[i + 1]) i = i - 1;
       if (!r || !r[i]) continue;
-      c.fillStyle = rankColor(r[i], M.cnt[i]); c.fillRect(g.x0 + p * g.dw, g.rb[0], Math.ceil(g.dw) + 0.4, g.rb[1] - g.rb[0]);
+      if (p < g.p0 || p > g.p1) continue;
+      c.fillStyle = rankColor(r[i], M.cnt[i]); c.fillRect(g.x0 + (p - g.p0) * g.dw, g.rb[0], Math.ceil(g.dw) + 0.4, g.rb[1] - g.rb[0]);
     }
   }
   if (S.play) {
@@ -849,14 +877,14 @@ function ro(l, v, n, dot, cls) {
 }
 function headSeason() {
   const H = HEM[S.h], s = M.s, t = s.last, i = M.lastSlot, x = vAt(s, t), r = M.rank.get(M.lastYear)[i];
-  $('hd-title').textContent = `Arctic sea ice ${VN()}`;
-  $('hd-period').textContent = `${M.first}–${M.lastYear} · daily · PIOMAS ${RAW.piomas.version}`;
+  $('hd-title').textContent = S.h === 'C' ? 'Arctic sea ice volume from satellites' : `Arctic sea ice ${VN()}`;
+  $('hd-period').textContent = S.h === 'C' ? `${M.first}–${M.lastYear} · weekly windows · AWI CS2SMOS v300` : `${M.first}–${M.lastYear} · daily · PIOMAS ${RAW.piomas.version}`;
   const an = x - M.mean[i], z = an / M.sd[i];
   const x7 = vAt(s, t - 7), d7 = x - x7, n7 = M.mean[i] - M.mean[(i - 7 + N) % N];
   const P = M.proj, out = [
     ro(`${M.stale ? 'Last day' : 'Latest'} · ${slotLabel(i)}`, `${x.toFixed(2)}<small>${U()}</small>`, fmtDn(t), CUR),
     ro('Rank', `${ord(r)} lowest`, `of ${M.cnt[i]} years on ${slotLabel(i)}`),
-    ro('vs 1991–2020', `${fmtA(an)}`, `${fmtV(z, 'z')}`),
+    ro(`vs ${BL()}`, `${fmtA(an)}`, `${fmtV(z, 'z')}`),
     ro('7-day change', fmtA(d7), `normal ${fmtA(n7)}`, null, 'opt'),
   ];
   if (P) out.push(ro(`Projected ${P.kind}`, `${P.q.med.toFixed(2)}<small>${U()}</small>`, `${P.q.lo.toFixed(2)}–${P.q.hi.toFixed(2)} · 80%`));
@@ -872,7 +900,7 @@ function legendItemsSeason() {
     for (const l of linesShown()) if (l.kind !== 'sel') it.push({ t: 'line', col: l.col, label: yLabel(l.Y) });
     if (projOn()) it.push({ t: 'fan', label: 'Projection · 80% range' });
   }
-  if (S.show.median) it.push({ t: 'line', col: C.text, label: '1991–2020 median' });
+  if (S.show.median) it.push({ t: 'line', col: C.text, label: `${BL()} median` });
   if (S.show.bands) it.push({ t: 'band', label: 'Middle 50% · 80%' });
   if (S.show.records) { it.push({ t: 'line', col: C.low, label: 'Record low' }); it.push({ t: 'line', col: C.high, label: 'Record high' }); }
   if (S.show.decades && !S.play) it.push({ t: 'dots', cols: M.decades.map(d => d.color), label: `Decade means ${M.decades[0].d0}s–${M.decades[M.decades.length - 1].d0}s` });
@@ -880,6 +908,7 @@ function legendItemsSeason() {
   return it;
 }
 function noteSeason() {
+  if (S.h === 'C') { $('note').hidden = false; $('note').textContent = `CryoSat-2/SMOS (AWI): whole Arctic ice cover, October–April, weekly windows from ${M.first}; not comparable with PIOMAS.`; return; }
   const n = RAW.piomas.status_note;
   $('note').hidden = !(n && M.stale);
   if (n && M.stale) $('note').textContent = `${n} Data end ${fmtDn(M.s.last)}.`;
@@ -897,7 +926,7 @@ function cardSeason() {
   linesShown().filter(l => l.kind !== 'sel').forEach(l => yrRow(l.Y, l.col));
   const pq = projPts(f).find(q => q.p === p && !ok(val(f, S.yr, p)));
   if (pq) rows.push(`<tr><td>Projected</td><td><b>${fmtV(pq.med)}</b></td><td><span class="sub">${fmtV(pq.lo)} to ${fmtV(pq.hi)}</span></td></tr>`);
-  rows.push(`<tr><td>1991–2020 median</td><td><b>${fmtV(st.P[50][i])}</b></td><td></td></tr>`);
+  rows.push(`<tr><td>${BL()} median</td><td><b>${fmtV(st.P[50][i])}</b></td><td></td></tr>`);
   rows.push(`<tr><td>Middle 80%</td><td colspan="2">${fmtV(st.P[10][i])} to ${fmtV(st.P[90][i])}</td></tr>`);
   rows.push(`<tr><td>Record low</td><td><b>${fmtV(st.recLo.v[i])}</b></td><td><span class="sub">${st.recLo.y[i] || ''}</span></td></tr>`);
   rows.push(`<tr><td>Record high</td><td><b>${fmtV(st.recHi.v[i])}</b></td><td><span class="sub">${st.recHi.y[i] || ''}</span></td></tr>`);
@@ -918,7 +947,7 @@ function cardSeason() {
       80% range <b>${P.q.lo.toFixed(2)}–${P.q.hi.toFixed(2)}</b> · would rank <b>${ord(Math.min(P.rank.lo, P.rank.hi))}–${ord(Math.max(P.rank.lo, P.rank.hi))}</b> lowest of ${P.n}
       <div class="pj-strip" id="pj-wrap"><canvas id="pj"></canvas></div></div>`;
   }
-  const how = `Bands, median and σ use ${BASE[0]}–${BASE[1]}, pooling ±${POOL} days (σ ±${SD_POOL}). PIOMAS runs a 365-day year; Feb 29 is filled linearly. ` +
+  const how = `Bands, median and σ use ${BL()}, pooling ±${POOL} days (σ ±${SD_POOL}). PIOMAS runs a 365-day year; Feb 29 is filled linearly. ` +
     `Ranks compare every year with data on that calendar date. Projection: for each day ahead, a regression over the previous ${FIT_YEARS} years of that day's value on today's` +
     `${HEM[S.h].trend ? ' plus a year trend' : ''}; the range is widened to the coverage found when the method is run on past years.`;
   $('card').innerHTML = `<div class="rd-head"><span class="rd-date">${slotLabel(i)}</span><span class="rd-tag">${S.yr != null ? esc(yLabel(S.yr)) : ''}${pinned ? ' · pinned' : ''}</span><span class="rd-hint">${pinned ? 'esc to unpin' : 'click to pin'}</span></div>
@@ -1722,7 +1751,11 @@ function renderLegend() { $('legend').innerHTML = legendItems().map(o => `<span 
 function renderTabs() {
   document.querySelectorAll('#tabs .cc-tab').forEach(b => { const on = b.dataset.tab === S.tab; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on); });
   const varTab = S.tab === 'season' || S.tab === 'miles';
-  document.querySelectorAll('#hemi .cc-segmented-btn').forEach(b => { b.classList.toggle('is-active', varTab && b.dataset.h === S.h); b.disabled = !varTab; });
+  document.querySelectorAll('#hemi .cc-segmented-btn').forEach(b => {
+    b.hidden = !SER[b.dataset.h];
+    b.classList.toggle('is-active', varTab && b.dataset.h === S.h);
+    b.disabled = !varTab || (S.tab === 'miles' && HEM[b.dataset.h].seasonOnly);
+  });
   const anim = S.tab === 'season';
   $('gif-btn').hidden = !anim; $('mp4-btn').hidden = !anim || EXP.noVideo;
   $('ov').style.cursor = S.tab === 'season' ? 'crosshair' : S.tab === 'loops' ? 'default' : 'pointer';
@@ -1744,14 +1777,14 @@ function renderCard() { ({ season: cardSeason, miles: cardMiles, split: cardSpli
 function setHemisphere(h, keep) {
   stopPlay(true);
   S.h = h; M = model(h); applyUnits();
-  if (!S.axUser) S.ax = M.proj && M.proj.yy > dateOf(M.proj.t0).y ? 'jul' : 'jan';
+  if (!S.axUser || HEM[h].seasonOnly) S.ax = HEM[h].seasonOnly || (M.proj && M.proj.yy > dateOf(M.proj.t0).y) ? 'jul' : 'jan';
   if (!keep || S.yr == null || S.yr > latestSeason() || S.yr < firstSeason()) S.yr = latestSeason();
   S.cmp = S.cmp.filter(Y => Y >= firstSeason() && Y <= latestSeason() && Y !== S.yr);
   S.hover = S.pin = null; S.ms.hover = S.ms.pin = null;
   
   renderAll();
 }
-function setTab(t) { if (t === S.tab) return; stopPlay(true); S.tab = t; S.hover = S.pin = null; S.ms.hover = S.ms.pin = null; SP.hover = SP.pin = null; LP.hover = null; renderAll(); }
+function setTab(t) { if (t === S.tab) return; stopPlay(true); S.tab = t; S.hover = S.pin = null; S.ms.hover = S.ms.pin = null; SP.hover = SP.pin = null; LP.hover = null; if (t !== 'season' && HEM[S.h].seasonOnly) { setHemisphere('V', true); return; } renderAll(); }
 function syncURL() {
   try {
     const q = new URLSearchParams();
@@ -1781,7 +1814,7 @@ function posFromEvent(ev) {
   if (!GEO || S.tab !== 'season') return null;
   const [x, y] = evXY(ev), g = GEO;
   if (x < g.x0 - 6 || x > g.x1 + 6 || y < g.yt - 16 || y > g.rb[1] + 30) return null;
-  return clamp(Math.floor((x - g.x0) / g.dw), 0, N - 1);
+  return clamp(Math.floor((x - g.x0) / g.dw) + (g.p0 || 0), g.p0 || 0, g.p1 != null ? g.p1 : N - 1);
 }
 function yearFromEvent(ev) {
   if (!GEO || S.tab !== 'miles') return null;
@@ -1870,8 +1903,8 @@ function titleLine() {
   return `Arctic Sea Ice · Extent vs Volume — ${LP.yr}`;
 }
 function subLine() {
-  const src = `PIOMAS ${RAW.piomas.version}`, end = `data end ${fmtDn(SER.V.last)}`;
-  if (S.tab === 'season') return [src, end, S.show.bands || S.show.median ? 'bands 1991–2020' : '', FIELDS[S.field].unit].filter(Boolean).join('  ·  ');
+  const src = S.h === 'C' ? 'AWI CS2SMOS v300' : `PIOMAS ${RAW.piomas.version}`, end = `data end ${fmtDn(M.s.last)}`;
+  if (S.tab === 'season') return [src, end, S.show.bands || S.show.median ? `bands ${BL()}` : '', FIELDS[S.field].unit].filter(Boolean).join('  ·  ');
   if (S.tab === 'split') return [src, end, `${spMonLabel()} mean vs 1991–2020`, '×10³ km³'].join('  ·  ');
   if (S.tab === 'loops') return ['NSIDC Sea Ice Index v4 extent', `${src} volume`, '5-day means'].join('  ·  ');
   return [src, '5-day trailing mean', end].join('  ·  ');
@@ -1923,7 +1956,7 @@ function buildPNG() {
     drawSidePanel(c, sx, top, side, ch);
   }
   c.font = `14px ${FONT.mono}`; c.fillStyle = C.muted; c.textAlign = 'left';
-  c.fillText(S.tab === 'loops' ? `Data: ${SRC()}; NSIDC Sea Ice Index v4 (G02135)` : `Data: ${SRC()} (Zhang & Rothrock 2003)`, 36, H - 22);
+  c.fillText(S.tab === 'loops' ? `Data: ${SRC()}; NSIDC Sea Ice Index v4 (G02135)` : S.h === 'C' ? `Data: ${SRC()} (Ricker et al. 2017)` : `Data: ${SRC()} (Zhang & Rothrock 2003)`, 36, H - 22);
   c.textAlign = 'right'; c.fillStyle = C.text2; c.font = `700 15px ${FONT.mono}`; c.fillText('contextclimate.io', W - 36, H - 22);
   return cv;
 }
@@ -1942,7 +1975,7 @@ $('csv-btn').onclick = () => {
   const f3 = v => (ok(v) ? (Math.round(v * 1000) / 1000).toString() : '');
   if (S.tab === 'season') {
     const f = S.field, st = stats(M, f), u = FIELDS[f].unit;
-    lines.push(`# ${H}, ${FIELDS[f].label} (${u}). ${SRC()}. Percentiles and median pool +/-${POOL} days over ${BASE[0]}-${BASE[1]}; records over all years. Feb 29 filled linearly.`);
+    lines.push(`# ${H}, ${FIELDS[f].label} (${u}). ${SRC()}. Percentiles and median pool +/-${POOL} days over ${BL().replace('–', '-')}; records over all years. Feb 29 filled linearly.`);
     const head = ['month', 'day', ...QS.map(q => `p${q}_1991_2020`), 'record_low', 'record_low_year', 'record_high', 'record_high_year'];
     const ls = linesShown(); ls.forEach(l => head.push(`y${yLabel(l.Y).replace("–", "-")}`));
     if (projOn()) head.push('projected_median', 'projected_p10', 'projected_p90');
@@ -2486,8 +2519,9 @@ function fixWebmDuration(blob, durationMs) {
     return;
   }
   st.hidden = true;
+  if (h === 'C' && (!SER.C || S.tab !== 'season')) h = 'V';
   S.h = h; M = model(h); applyUnits();
-  if (!S.axUser) S.ax = M.proj && M.proj.yy > dateOf(M.proj.t0).y ? 'jul' : 'jan';
+  if (!S.axUser || HEM[h].seasonOnly) S.ax = HEM[h].seasonOnly || (M.proj && M.proj.yy > dateOf(M.proj.t0).y) ? 'jul' : 'jan';
   const L = loopsModel(), full = L.full;
   const yr = +q.get('yr');
   if (S.tab === 'loops') LP.yr = L.years.includes(yr) ? yr : full[full.length - 1];
