@@ -420,12 +420,12 @@ const SECTIONS = [
         thumb:      '/CloudCoverTrend_thumbnail.png',
       },
       {
-        tags:       ['Arctic', 'Antarctic', 'Daily'],
-        title:      'Sea Ice Extent Explorer',
-        description:'Daily Arctic and Antarctic sea ice extent since 1979 — isolate any year, compare it against decade averages, and see how today stacks up against the full historical record.',
-        footerTags: ['NSIDC G02135', '1979–Present', 'Arctic ⇄ Antarctic'],
+        tags:       ['Arctic', 'Antarctic', 'Global', 'Daily'],
+        title:      'Sea Ice Explorer',
+        description:'Daily Arctic, Antarctic and global sea ice since 1978 — rank every day against the record, see where this season is headed with a projected maximum or minimum, and track annual extremes and days below key thresholds.',
+        footerTags: ['NSIDC G02135', 'Projection', 'Milestones'],
         to:         '/seaice-extent-explorer',
-        thumb:      '/SeaIceExtent_thumbnail.png',
+        thumb:      '/SeaIceExplorer_thumbnail.png',
       },
       {
         tags:       ['Sea Ice Area', 'Arctic / Antarctic'],
