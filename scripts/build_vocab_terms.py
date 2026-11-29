@@ -29,6 +29,7 @@ CHAPTERS = [
                                      "The Sun’s Path in Sea Cliff", "The Sun’s Path at Other Latitudes"]),
     (4, "Solar System & Orbits", ["Objects in the Solar System", "How the Solar System Formed", "Gravity: Two Models",
                                   "Kepler’s Laws & Eccentricity", "Putting It Together"]),
+    (5, "The Earth–Moon System", ["The Moon’s Motions", "Phases of the Moon", "Eclipses", "Tides"]),
 ]
 
 # Tool link name (as typed in the Sheet) -> route on contextclimate.io
@@ -51,6 +52,12 @@ TOOLS = {
     "ESSRT pp. 6–7 Geologic History": "/ESSRT_6_7",
     "ESSRT pp. 8–10 Bedrock Map": "/ESSRT_8_9_10",
     "ESSRT p. 11 Earth’s Interior": "/ESSRT_11",
+    "Tracking the Moon": "/earthandspace/tracking-the-moon",
+    "Lunar Phase Simulator": "/earthandspace/moon-phase-simulator",
+    "Sidereal vs Synodic Month": "/earthandspace/sidereal-synodic-month",
+    "Tidal Locking": "/earthandspace/tidal-locking",
+    "Tidal Rhythm": "/earthandspace/tidal-rhythm",
+    "Eclipse Explorer": "/earthandspace/eclipse-explorer",
 }
 
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
