@@ -422,8 +422,8 @@ const SECTIONS = [
       {
         tags:       ['Arctic', 'Antarctic', 'Global', 'Daily'],
         title:      'Sea Ice Explorer',
-        description:'Daily Arctic, Antarctic and global sea ice since 1978 — rank every day against the record, see where this season is headed with a projected maximum or minimum, and track annual extremes and days below key thresholds.',
-        footerTags: ['NSIDC G02135', 'Projection', 'Milestones'],
+        description:'Arctic, Antarctic and global sea ice — rank every day against the record, project the coming maximum or minimum, see which seas are behind on a regional map, and put today in a record reaching back to 1850.',
+        footerTags: ['NSIDC', 'Regions', 'Since 1850'],
         to:         '/seaice-extent-explorer',
         thumb:      '/SeaIceExplorer_thumbnail.png',
       },
@@ -438,8 +438,8 @@ const SECTIONS = [
       {
         tags:       ['Arctic', 'Daily'],
         title:      'Sea Ice Volume Explorer',
-        description:'Daily Arctic sea ice volume and thickness since 1979 — compare years against decade averages, and trace each year through extent and volume together.',
-        footerTags: ['PIOMAS', '1979–Present', 'Extent vs Volume'],
+        description:'Daily Arctic sea ice volume and thickness since 1979 — rank every day against the record, track annual extremes, split each year’s missing volume into thinner ice versus less ice, and trace extent and volume together.',
+        footerTags: ['PIOMAS', 'Thinner or Smaller?', 'Extent vs Volume'],
         to:         '/seaice-volume-explorer',
         thumb:      '/SeaIceVolumeExplorer_thumbnail.png',
       },

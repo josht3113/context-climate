@@ -19,19 +19,24 @@ PIOMAS (Arctic, model reanalysis, daily, 1979 onward)
     value goes on the same 366-slot template as seaice-extent.json, so the
     Feb 29 slot is always empty.
 
-CryoSat-2 (Arctic, satellite, monthly, Oct-Apr from Nov 2010)
-    Optional. Fetched by fetch_cryosat2(); if that fails the previous
-    cryosat2 block in the existing JSON is kept, so a satellite outage never
-    blanks the satellite layer and never blocks the PIOMAS update.
+CryoSat-2 / SMOS (AWI CS2SMOS v300, Arctic, weekly windows, Oct-Apr from 2010)
+    Optional. fetch_cryosat2() adds any new weekly windows to the existing
+    block (one 7-day window starting each Monday, plus the newest window);
+    volume = sum(thickness x concentration x 12.5 km cell area) over cells with
+    concentration >= 15 %. If it fails, the previous block is kept, so a
+    satellite outage never blanks the layer and never blocks the PIOMAS update.
 
 Output: public/seaice-volume.json
 """
 
+import datetime
 import gzip
 import io
 import json
 import re
+import subprocess
 import sys
+import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -198,13 +203,110 @@ def validate(volume, thickness, last_vol, last_thk, monthly):
     return errors
 
 
-def fetch_cryosat2():
+CS2_BASE = "ftp://ftp.awi.de/sea_ice/product/cryosat2_smos/v300/nh/"
+CS2_CELL_KM2 = 12.5 * 12.5
+CS2_CITATION = ("Ricker, R., Hendricks, S., Kaleschke, L., Tian-Kunze, X., King, J., & Haas, C. (2017). "
+                "A weekly Arctic sea-ice thickness data record from merged CryoSat-2 and SMOS satellite data. "
+                "The Cryosphere, 11, 1607-1623. https://doi.org/10.5194/tc-11-1607-2017")
+CS2_RE = re.compile(r"_(\d{8})_(\d{8})_\w+_v300_\d+_l4sit\.nc$")
+
+
+def _ftp_list(url):
+    p = subprocess.run(["curl", "-sS", "--max-time", "120", "--retry", "3", "--list-only", url],
+                       capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError(f"listing {url}: {p.stderr.strip()[:120]}")
+    return p.stdout.split()
+
+
+def _cs2_window(url):
+    import numpy as np, netCDF4
+    tmp = Path(tempfile.gettempdir()) / "cs2.nc"
+    p = subprocess.run(["curl", "-sS", "--max-time", "600", "--retry", "3", "-o", str(tmp), url], capture_output=True, text=True)
+    if p.returncode:
+        raise RuntimeError(f"download {url}: {p.stderr.strip()[:120]}")
+    try:
+        with netCDF4.Dataset(tmp) as ds:
+            sit = np.ma.filled(ds["sea_ice_thickness"][0].astype("f8"), np.nan)
+            sic = np.ma.filled(ds["sea_ice_concentration"][0].astype("f8"), np.nan)
+    finally:
+        tmp.unlink(missing_ok=True)
+    ice = np.isfinite(sic) & (sic >= 15)
+    have = ice & np.isfinite(sit)
+    area = float((sic[ice] / 100).sum() * CS2_CELL_KM2)
+    area_t = float((sic[have] / 100).sum() * CS2_CELL_KM2)
+    vol = float((sit[have] * sic[have] / 100).sum() * CS2_CELL_KM2 / 1000)            # km3
+    return {"volume": round(vol / 1000, 4), "thickness": round(vol * 1000 / area_t, 4) if area_t else None,
+            "ice_area": round(area / 1e6, 4), "thickness_coverage": round(area_t / area, 4) if area else None}
+
+
+def fetch_cryosat2(previous):
     """
-    Monthly Arctic CryoSat-2 sea ice volume (10^3 km^3), Oct-Apr, Nov 2010 on.
-    Returns a dict for the JSON's cryosat2 block, or raises.
-    Not yet wired: the source host has to be verified against real files first.
+    Weekly Arctic sea ice volume (10^3 km^3) and mean thickness (m) from CS2SMOS v300.
+    Keeps every week already in the previous block and adds new ones. Returns the block, or raises.
     """
-    raise NotImplementedError("CryoSat-2 source not configured")
+    old = {w["start"]: w for w in (previous or {}).get("weekly", []) if "volume" in w}
+    names = []
+    today = datetime.date.today()
+    folders = [f"LATEST/"]
+    for y in {today.year, today.year - 1}:
+        try:
+            months = [m for m in _ftp_list(f"{CS2_BASE}{y}/") if re.fullmatch(r"\d\d", m)]
+        except RuntimeError:
+            continue
+        folders += [f"{y}/{m}/" for m in months]
+    for f in folders:
+        for n in _ftp_list(CS2_BASE + f):
+            r = CS2_RE.search(n)
+            if r:
+                names.append((r.group(1), r.group(2), CS2_BASE + f + n))
+    if not names:
+        raise RuntimeError("no CS2SMOS files listed")
+    files = {}
+    for s, e, u in sorted(names):
+        files.setdefault(s, (s, e, u))
+    monday = datetime.date(2010, 1, 4)
+    want = [f for s, f in files.items() if (datetime.datetime.strptime(s, "%Y%m%d").date() - monday).days % 7 == 0]
+    newest = max(files.values())
+    if newest not in want:
+        want.append(newest)
+    # drop an earlier non-Monday "newest" window once it is superseded
+    for s in list(old):
+        if (datetime.datetime.strptime(s, "%Y%m%d").date() - monday).days % 7 and s != newest[0]:
+            del old[s]
+    added = 0
+    for s, e, u in want:
+        if s in old and s != newest[0]:
+            continue
+        rec = _cs2_window(u)
+        if rec["thickness_coverage"] is not None and rec["thickness_coverage"] < 0.95:
+            print(f"  CS2SMOS {s}: thickness covers {rec['thickness_coverage']:.0%} of the ice area; skipped")
+            continue
+        if not (0.5 <= rec["volume"] <= 40):
+            raise RuntimeError(f"CS2SMOS {s}: implausible volume {rec['volume']}")
+        old[s] = {"start": s, "end": e, **rec}
+        added += 1
+    weekly = [old[k] for k in sorted(old)]
+    if len(weekly) < 100:
+        raise RuntimeError(f"only {len(weekly)} CS2SMOS weeks; expected the 2010-on backfill")
+    monthly = {}
+    for w in weekly:
+        mid = datetime.datetime.strptime(w["start"], "%Y%m%d").date() + datetime.timedelta(days=3)
+        monthly.setdefault(f"{mid.year}-{mid.month:02d}", []).append(w)
+    monthly = {k: {"volume": round(sum(w["volume"] for w in v) / len(v), 3),
+                   "thickness": round(sum(w["thickness"] for w in v) / len(v), 3)}
+               for k, v in monthly.items() if len(v) >= 3}
+    last = weekly[-1]
+    print(f"  CS2SMOS: {added} windows added; {len(weekly)} total through {last['end']}")
+    return {
+        "source": "AWI CS2SMOS v300, merged CryoSat-2 and SMOS weekly sea ice thickness",
+        "source_url": "https://spaces.awi.de/confluence/x/DwVmEQ",
+        "citation": CS2_CITATION,
+        "updated_through": f"{last['end'][:4]}-{last['end'][4:6]}-{last['end'][6:]}",
+        "note": "Whole Northern Hemisphere ice cover on the CS2SMOS grid, October-April only; not the PIOMAS model domain.",
+        "weekly": weekly,
+        "monthly": monthly,
+    }
 
 
 def main():
@@ -228,7 +330,7 @@ def main():
             previous = {}
 
     try:
-        cryosat2 = fetch_cryosat2()
+        cryosat2 = fetch_cryosat2(previous.get("cryosat2"))
     except Exception as exc:
         print(f"  CryoSat-2 not updated ({exc}); keeping previous block")
         cryosat2 = previous.get("cryosat2")
