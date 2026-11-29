@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sea Ice Explorer | ContextClimate</title>
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="coastlines-110m.js"></script>
 <style>
   :root { --tool-accent: var(--accent-climate); --cc-card-width: 340px; --current: #FFF200; }
   [hidden] { display: none !important; }
@@ -156,9 +157,9 @@
     <h1 class="cc-app-title">Sea Ice Explorer</h1>
     <div class="cc-tab-bar" id="tabs" role="tablist">
       <button class="cc-tab" data-tab="season" role="tab">Season</button>
-      <button class="cc-tab" data-tab="where" role="tab" hidden>Where</button>
+      <button class="cc-tab" data-tab="where" role="tab">Where</button>
       <button class="cc-tab" data-tab="miles" role="tab">Milestones</button>
-      <button class="cc-tab" data-tab="long" role="tab" hidden>Long View</button>
+      <button class="cc-tab" data-tab="long" role="tab">Long View</button>
     </div>
     <div class="cc-segmented hemi" id="hemi">
       <button class="cc-segmented-btn" data-h="N">Arctic</button>
@@ -1306,6 +1307,459 @@ function barMiles() {
 }
 
 /* ════════════════════════════════════════════════════════════════════
+   Where: regional extent (NSIDC regional workbooks, 5-day trailing means)
+   Arctic regions from the Meier et al. (2007) mask; Antarctic sectors by
+   longitude. "Elsewhere" is the hemisphere total minus the named regions.
+   ════════════════════════════════════════════════════════════════════ */
+const WH = { metric: 'anom', dn: null, hover: null, pin: null, play: null };
+let REG = null, RMASK = null, REGP = null;
+const RM = {};
+const MCOLS = 304, MROWS = 448;
+const DIV_SCALE = { vals: [-1, -0.5, -0.15, 0, 0.15, 0.5, 1], cols: ['#A8281E', '#E04A30', '#F0A070', '#5E635C', '#7DB0EA', '#3B78D8', '#1F4FA8'] };
+DIV_SCALE.rgb = DIV_SCALE.cols.map(hexRGB);
+const LAND = [58, 64, 59], OCEAN = [38, 43, 39];
+function loadWhere() {
+  if (!REGP) REGP = Promise.all(['seaice-regions.json', 'seaice-region-mask.json'].map(u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(u); return r.json(); })))
+    .then(([R, Mk]) => {
+      REG = R; RMASK = new Uint8Array(MCOLS * MROWS);
+      let k = 0; for (let i = 0; i < Mk.rle.length; i += 2) { RMASK.fill(Mk.rle[i], k, k + Mk.rle[i + 1]); k += Mk.rle[i + 1]; }
+    });
+  return REGP;
+}
+function regModel(h) {
+  if (RM[h]) return RM[h];
+  const MH = model(h), list = REG.regions[h].map(r => ({ ...r })), inBase = y => y >= BASE[0] && y <= BASE[1];
+  for (const r of list) {
+    r.Y = new Map();
+    for (const [ys, a] of Object.entries(REG.data[h][r.key])) r.Y.set(+ys, Float32Array.from(a, v => (v == null ? NaN : v / 1000)));
+  }
+  if (h === 'N') {     // remainder of the hemisphere's 5-day extent
+    const el = { key: 'Elsewhere', name: 'Elsewhere', code: null, Y: new Map() };
+    for (const y of list[0].Y.keys()) {
+      const a = new Float32Array(N).fill(NaN);
+      for (let i = 0; i < N; i++) {
+        if (i === LEAP && !isLeap(y)) continue;
+        let s = 0, good = true; for (const r of list) { const v = r.Y.get(y)[i]; if (!ok(v)) { good = false; break; } s += v; }
+        const f = MH.fiveAt(dnOfSlot(y, i));
+        if (good && ok(f)) a[i] = f - s;
+      }
+      el.Y.set(y, a);
+    }
+    list.push(el);
+  }
+  for (const r of list) {
+    r.mean = new Float32Array(N); r.P = { 10: new Float32Array(N), 50: new Float32Array(N), 90: new Float32Array(N) };
+    for (let i = 0; i < N; i++) {
+      const pool = [];
+      for (const y of r.Y.keys()) { if (!inBase(y)) continue; for (let k = -POOL; k <= POOL; k++) { const v = poolAt(r.Y, y, i, k); if (ok(v)) pool.push(v); } }
+      pool.sort((a, b) => a - b);
+      r.mean[i] = pool.length ? pool.reduce((a, b) => a + b, 0) / pool.length : NaN;
+      for (const q of [10, 50, 90]) r.P[q][i] = quantile(pool, q / 100);
+    }
+  }
+  const out = { h, list };
+  if (h === 'N') {     // centroids and outlines of each Arctic region on the mask grid
+    out.cent = {}; out.seg = {};
+    const acc = {};
+    for (let r = 0; r < MROWS; r++) for (let c = 0; c < MCOLS; c++) {
+      const v = RMASK[r * MCOLS + c];
+      if (v >= 2 && v <= 15) { (acc[v] = acc[v] || [0, 0, 0]); acc[v][0] += c; acc[v][1] += r; acc[v][2]++; }
+      const right = c + 1 < MCOLS ? RMASK[r * MCOLS + c + 1] : v, down = r + 1 < MROWS ? RMASK[(r + 1) * MCOLS + c] : v;
+      if (right !== v) { for (const code of [v, right]) (out.seg[code] = out.seg[code] || []).push([c + 1, r, c + 1, r + 1]); }
+      if (down !== v) { for (const code of [v, down]) (out.seg[code] = out.seg[code] || []).push([c, r + 1, c + 1, r + 1]); }
+    }
+    for (const [code, a] of Object.entries(acc)) out.cent[code] = [a[0] / a[2], a[1] / a[2]];
+    // a few labels sit better off-centroid (curved or split regions)
+    let c0 = MCOLS, c1 = 0, r0 = MROWS, r1 = 0;
+    for (let r = 0; r < MROWS; r++) for (let c = 0; c < MCOLS; c++) { const v = RMASK[r * MCOLS + c]; if (v >= 2 && v <= 15) { c0 = Math.min(c0, c); c1 = Math.max(c1, c); r0 = Math.min(r0, r); r1 = Math.max(r1, r); } }
+    out.crop = [Math.max(0, c0 - 6), Math.max(0, r0 - 6), Math.min(MCOLS, c1 + 7), Math.min(MROWS, r1 + 7)];
+  }
+  return (RM[h] = out);
+}
+const whereLast = h => { const a = dnOf(+REG.updated_through.slice(0, 4), +REG.updated_through.slice(5, 7), +REG.updated_through.slice(8, 10)); return h === 'N' ? Math.min(a, SER.N.last) : a; };
+const whereDn = () => (WH.dn != null ? WH.dn : whereLast(S.h));
+function regAt(r, dn) {
+  const o = dateOf(dn), i = slotOf(o.m, o.d), a = r.Y.get(o.y), v = a ? a[i] : NaN, mean = r.mean[i];
+  const quiet = !(mean >= 0.005) && !(v >= 0.005);                  // no ice expected or present
+  let rank = null, n = 0;
+  if (ok(v)) { n = 0; let lower = 0; for (const [, b] of r.Y) { const x = b[i]; if (ok(x)) { n++; if (x < v) lower++; } } rank = lower + 1; }
+  let rec = null; for (const [y, b] of r.Y) { const x = b[i]; if (ok(x) && (!rec || x < rec.v)) rec = { v: x, y }; }
+  return { r, v, mean, anom: v - mean, pct: mean >= 0.02 ? 100 * (v / mean - 1) : NaN, rank, n, quiet, rec };
+}
+function whereRows(dn) {
+  const RMh = regModel(S.h), rows = RMh.list.map(r => regAt(r, dn));
+  const tot = rows.reduce((a, q) => ({ v: a.v + (ok(q.v) ? q.v : 0), mean: a.mean + (ok(q.mean) ? q.mean : 0) }), { v: 0, mean: 0 });
+  tot.anom = tot.v - tot.mean; tot.pct = 100 * (tot.v / tot.mean - 1);
+  return { rows, tot };
+}
+function metricColor(q) {
+  if (q.quiet || !ok(q.v)) return null;
+  if (WH.metric === 'rank') return scaleColor(RANK_SCALE, q.n > 1 ? (q.rank - 1) / (q.n - 1) : 0.5);
+  if (WH.metric === 'pct') return ok(q.pct) ? scaleColor(DIV_SCALE, clamp(q.pct / 60, -1, 1)) : DIV_SCALE.cols[3];
+  return scaleColor(DIV_SCALE, clamp(q.anom / 0.3, -1, 1));
+}
+const fmtK3 = v => (ok(v) ? (v > 0.0005 ? '+' : v < -0.0005 ? '−' : '±') + Math.abs(Math.round(v * 1000)) : '—');
+const fmtMetric = q => (WH.metric === 'rank' ? (q.rank ? ord(q.rank) : '—') : WH.metric === 'pct' ? (ok(q.pct) ? `${q.pct > 0 ? '+' : q.pct < 0 ? '−' : '±'}${Math.abs(q.pct).toFixed(0)}%` : '—') : fmtK3(q.anom));
+
+/* ── Geometry ── */
+function geomWhere(x, y, w, h) {
+  const g = { x, y, w, h }, mapW = Math.min(w * 0.58, h - 40);
+  g.map = { x0: x + 14, y0: y + 18, w: mapW, h: h - 36 };
+  g.bars = { x0: x + 14 + mapW + 34, x1: x + w - 16, yt: y + 34, yb: y + h - 30 };
+  if (S.h === 'N') {
+    const RMh = regModel('N'), [c0, r0, c1, r1] = RMh.crop, cw = c1 - c0, ch = r1 - r0;
+    const sc = Math.min(g.map.w / cw, g.map.h / ch);
+    g.sc = sc; g.ox = g.map.x0 + (g.map.w - cw * sc) / 2 - c0 * sc; g.oy = g.map.y0 + (g.map.h - ch * sc) / 2 - r0 * sc;
+    g.P = (c, r) => [g.ox + c * sc, g.oy + r * sc];
+  } else {
+    const R = Math.min(g.map.w, g.map.h) / 2, cx = g.map.x0 + g.map.w / 2, cy = g.map.y0 + g.map.h / 2;
+    const rho = lat => Math.tan((90 + lat) * Math.PI / 360), rmax = rho(-55);
+    g.S = (lon, lat) => { const r = rho(lat) / rmax * R, a = lon * Math.PI / 180; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
+    g.cx = cx; g.cy = cy; g.R = R; g.rho = lat => rho(lat) / rmax * R;
+  }
+  return g;
+}
+function drawWhere(c, x, y, w, h) {
+  if (!REG) return null;
+  const g = geomWhere(x, y, w, h), dn = whereDn(), { rows, tot } = whereRows(dn), act = whereActive(rows);
+  c.save();
+  if (S.h === 'N') {
+    const RMh = regModel('N'), [c0, r0, c1, r1] = RMh.crop, cw = c1 - c0, ch = r1 - r0;
+    const img = new ImageData(cw, ch), byCode = {};
+    for (const q of rows) if (q.r.code) { const col = metricColor(q); byCode[q.r.code] = col ? col.match(/\d+/g).map(Number) : OCEAN; }
+    for (let r = r0; r < r1; r++) for (let cc = c0; cc < c1; cc++) {
+      const v = RMASK[r * MCOLS + cc], k = ((r - r0) * cw + (cc - c0)) * 4;
+      const col = v >= 2 && v <= 15 ? byCode[v] : v === 1 ? OCEAN : LAND;
+      img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = 255;
+    }
+    const oc = document.createElement('canvas'); oc.width = cw; oc.height = ch; oc.getContext('2d').putImageData(img, 0, 0);
+    c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+    c.drawImage(oc, g.ox + c0 * g.sc, g.oy + r0 * g.sc, cw * g.sc, ch * g.sc);
+    // outlines: all regions faint, the active one bright
+    c.lineWidth = 0.8; c.strokeStyle = 'rgba(30,35,32,0.55)'; c.beginPath();
+    for (let code = 2; code <= 15; code++) for (const s of RMh.seg[code] || []) { const [a, b] = g.P(s[0], s[1]), [e, f] = g.P(s[2], s[3]); c.moveTo(a, b); c.lineTo(e, f); }
+    c.stroke();
+    if (act && act.r.code) { c.lineWidth = 2; c.strokeStyle = C.text; c.beginPath(); for (const s of RMh.seg[act.r.code] || []) { const [a, b] = g.P(s[0], s[1]), [e, f] = g.P(s[2], s[3]); c.moveTo(a, b); c.lineTo(e, f); } c.stroke(); }
+    // labels
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const q of rows) {
+      if (!q.r.code) continue;
+      const [lx, ly] = g.P(...RMh.cent[q.r.code]);
+      c.font = `700 ${g.sc > 1.6 ? 12 : 11}px ${FONT.mono}`; c.fillStyle = C.text;
+      haloText(c, q.quiet ? '' : fmtMetric(q), lx, ly, 'rgba(30,35,32,0.85)', 3);
+    }
+  } else {
+    // sectors from 50°S to the pole, then the continent on top
+    for (const q of rows) {
+      const [a, b] = REG.regions.S.find(r => r.key === q.r.key).code, a1 = a, b1 = b < a ? b + 360 : b;
+      const col = metricColor(q) || `rgb(${OCEAN})`;
+      c.beginPath(); c.moveTo(g.cx, g.cy);
+      for (let lon = a1; lon <= b1; lon += 1) { const [px, py] = g.S(lon, -55); c.lineTo(px, py); }
+      c.closePath(); c.fillStyle = col; c.fill();
+      if (act && act.r.key === q.r.key) { c.lineWidth = 2; c.strokeStyle = C.text; c.stroke(); } else { c.lineWidth = 1; c.strokeStyle = 'rgba(30,35,32,0.6)'; c.stroke(); }
+    }
+    c.fillStyle = `rgb(${LAND})`; c.strokeStyle = 'rgba(232,228,217,0.25)'; c.lineWidth = 1;
+    for (const ring of window.COASTLINES || []) {
+      if (!ring.some(p => p[1] < -60)) continue;
+      c.beginPath(); ring.forEach((p, k) => { const [px, py] = g.S(p[0], Math.max(p[1], -89.9)); k ? c.lineTo(px, py) : c.moveTo(px, py); }); c.closePath(); c.fill(); c.stroke();
+    }
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const q of rows) {
+      const [a, b] = REG.regions.S.find(r => r.key === q.r.key).code, mid = (a + (b < a ? b + 360 : b)) / 2, [lx, ly] = g.S(mid, -60);
+      c.font = `700 12px ${FONT.mono}`; c.fillStyle = C.text; haloText(c, fmtMetric(q), lx, ly, 'rgba(30,35,32,0.85)', 3);
+    }
+  }
+  drawWhereBars(c, g, rows, tot, act);
+  c.restore();
+  return g;
+}
+function barRows(rows, tot) {
+  const keep = rows.filter(q => !q.quiet && ok(q.v));
+  const order = WH.metric === 'rank' ? (a, b) => a.rank / a.n - b.rank / b.n : WH.metric === 'pct' ? (a, b) => (ok(a.pct) ? a.pct : 0) - (ok(b.pct) ? b.pct : 0) : (a, b) => a.anom - b.anom;
+  const named = keep.filter(q => q.r.code != null).sort(order), el = keep.find(q => q.r.key === 'Elsewhere');
+  return { named, el, tot };
+}
+function drawWhereBars(c, g, rows, tot, act) {
+  const B = g.bars, { named, el } = barRows(rows, tot), list = [...named, ...(el ? [el] : [])];
+  const nRows = list.length + 1.6, rh = Math.min(30, (B.yb - B.yt) / nRows), labW = 190, valW = 64;
+  B.rh = rh; B.list = list; B.labW = labW;
+  const bx0 = B.x0 + labW, bx1 = B.x1 - valW;
+  let mx;
+  if (WH.metric === 'anom') mx = Math.max(0.05, ...list.map(q => Math.abs(q.anom)));
+  else if (WH.metric === 'pct') mx = Math.max(10, ...list.map(q => Math.abs(ok(q.pct) ? q.pct : 0)));
+  const zero = WH.metric === 'rank' ? bx0 : (bx0 + bx1) / 2, X = v => zero + v / mx * (bx1 - bx0) / 2;
+  c.font = `12px ${FONT.mono}`; c.fillStyle = C.muted; c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  c.fillText(WH.metric === 'anom' ? 'vs 1991–2020 · thousand km²' : WH.metric === 'pct' ? 'vs 1991–2020 · % of normal' : 'rank on this date · lowest on the left', B.x0, B.yt - 14);
+  c.strokeStyle = 'rgba(232,228,217,0.3)'; c.beginPath(); c.moveTo(Math.round(zero) + .5, B.yt - 4); c.lineTo(Math.round(zero) + .5, B.yt + list.length * rh + 4); c.stroke();
+  list.forEach((q, k) => {
+    const yy = B.yt + k * rh, mid = yy + rh / 2, on = act && act.r.key === q.r.key;
+    if (on) { c.fillStyle = 'rgba(232,228,217,0.07)'; c.fillRect(B.x0 - 6, yy, B.x1 - B.x0 + 12, rh); }
+    c.font = `${on ? 700 : 400} 14px ${FONT.mono}`; c.fillStyle = on ? C.text : C.text2; c.textAlign = 'left'; c.textBaseline = 'middle';
+    let nm = q.r.name; while (nm.length > 4 && c.measureText(nm).width > labW - 12) nm = nm.slice(0, -2).trimEnd() + '…';
+    c.fillText(nm, B.x0, mid);
+    const col = metricColor(q) || C.muted, bh = Math.max(4, rh * 0.56);
+    c.fillStyle = col;
+    if (WH.metric === 'rank') { const t = q.n > 1 ? (q.rank - 1) / (q.n - 1) : 0; c.fillRect(bx0, mid - bh / 2, Math.max(3, t * (bx1 - bx0)), bh); }
+    else { const v = WH.metric === 'pct' ? (ok(q.pct) ? q.pct : 0) : q.anom; const a = X(Math.min(0, v)), b = X(Math.max(0, v)); c.fillRect(a, mid - bh / 2, Math.max(1.5, b - a), bh); }
+    c.textAlign = 'right'; c.font = `700 14px ${FONT.mono}`; c.fillStyle = C.text; c.fillText(fmtMetric(q), B.x1, mid);
+  });
+  // total
+  const yT = B.yt + list.length * rh + rh * 0.4, midT = yT + rh / 2;
+  c.strokeStyle = C.axis; c.beginPath(); c.moveTo(B.x0, yT); c.lineTo(B.x1, yT); c.stroke();
+  c.font = `700 15px ${FONT.mono}`; c.fillStyle = C.text; c.textAlign = 'left'; c.fillText(`${HEM[S.h].name} total`, B.x0, midT + 4);
+  if (WH.metric !== 'rank') {
+    const v = WH.metric === 'pct' ? tot.pct : tot.anom, a = X(Math.max(-mx, Math.min(0, v))), b = X(Math.min(mx, Math.max(0, v)));
+    c.fillStyle = C.text; c.fillRect(a, midT + 4 - rh * 0.3, Math.max(1.5, b - a), rh * 0.6);
+    if (Math.abs(v) > mx) { const ex = v < 0 ? a : b, d = v < 0 ? -1 : 1; c.fillStyle = C.surface; c.beginPath(); c.moveTo(ex - d * 9, midT + 4 - rh * 0.34); c.lineTo(ex - d * 3, midT + 4); c.lineTo(ex - d * 9, midT + 4 + rh * 0.34); c.lineTo(ex - d * 6, midT + 4); c.closePath(); c.fill(); }
+    c.textAlign = 'right'; c.fillStyle = C.text; c.fillText(WH.metric === 'pct' ? `${tot.pct > 0 ? '+' : '−'}${Math.abs(tot.pct).toFixed(1)}%` : fmtK3(tot.anom), B.x1, midT + 4);
+  } else {
+    const M0 = model(S.h), i = slotOfDn(dnClamp(whereDn())), r = M0.rank.get(dateOf(whereDn()).y);
+    c.textAlign = 'right'; c.fillText(r && r[i] ? `${ord(r[i])} lowest` : '—', B.x1, midT + 4);
+  }
+}
+const dnClamp = dn => Math.min(dn, model(S.h).s.last);
+function whereActive(rows) {
+  const key = WH.hover || WH.pin;
+  if (key) return rows.find(q => q.r.key === key) || null;
+  const named = rows.filter(q => !q.quiet && ok(q.v) && q.r.code != null);
+  return named.sort((a, b) => a.anom - b.anom)[0] || null;
+}
+function whereHit(ev) {
+  const [x, y] = evXY(ev), g = GEO; if (!g) return null;
+  const B = g.bars;
+  if (B.list && x >= B.x0 - 6 && x <= B.x1 + 6 && y >= B.yt && y < B.yt + B.list.length * B.rh) return B.list[Math.floor((y - B.yt) / B.rh)].r.key;
+  if (S.h === 'N') {
+    const c = Math.floor((x - g.ox) / g.sc), r = Math.floor((y - g.oy) / g.sc);
+    if (c < 0 || r < 0 || c >= MCOLS || r >= MROWS) return null;
+    const v = RMASK[r * MCOLS + c]; if (v < 2 || v > 15) return null;
+    return REG.regions.N.find(q => q.code === v).key;
+  }
+  const dx = x - g.cx, dy = y - g.cy, rr = Math.hypot(dx, dy); if (rr > g.R) return null;
+  let lon = Math.atan2(dx, -dy) * 180 / Math.PI;
+  for (const q of REG.regions.S) { const [a, b] = q.code; const inS = b > a ? lon >= a && lon < b : lon >= a || lon < b; if (inS) return q.key; }
+  return null;
+}
+
+/* ── Head, legend, card, bar ── */
+function headWhere() {
+  const dn = whereDn(), { rows, tot } = whereRows(dn), named = rows.filter(q => !q.quiet && ok(q.v) && q.r.code != null);
+  $('hd-title').textContent = `${HEM[S.h].name} sea ice by region`;
+  $('hd-period').textContent = `${fmtDn(dn)} · 5-day mean · NSIDC Sea Ice Index regional data`;
+  const worst = [...named].sort((a, b) => a.anom - b.anom)[0], best = [...named].sort((a, b) => b.anom - a.anom)[0];
+  const lowest = named.filter(q => q.rank === 1).map(q => q.r.name);
+  const out = [ro('Total vs 1991–2020', `${fmtK3(tot.anom)}<small>K km²</small>`, `${tot.v.toFixed(2)} vs ${tot.mean.toFixed(2)} M km²`, C.text)];
+  if (worst) out.push(ro('Largest deficit', esc(worst.r.name), `${fmtK3(worst.anom)} K km² · ${ok(worst.pct) ? Math.round(worst.pct) + '%' : ''}`));
+  if (best && best.anom > 0) out.push(ro('Largest surplus', esc(best.r.name), `${fmtK3(best.anom)} K km²`, null, 'opt'));
+  out.push(ro('At record low', String(lowest.length), lowest.length ? esc(lowest.slice(0, 2).join(', ') + (lowest.length > 2 ? '…' : '')) : 'regions on this date', null, 'opt'));
+  $('readouts').innerHTML = out.join('');
+}
+function legendItemsWhere() {
+  const it = [];
+  if (WH.metric === 'rank') it.push({ t: 'grad', cols: RANK_SCALE.cols, label: 'Rank on this date: lowest → highest' });
+  else it.push({ t: 'grad', cols: DIV_SCALE.cols, label: WH.metric === 'pct' ? 'vs 1991–2020: −60% → +60%' : 'vs 1991–2020: −300 → +300 thousand km²' });
+  it.push({ t: 'block', col: `rgb(${OCEAN})`, label: 'No ice expected' });
+  return it;
+}
+function cardWhere() {
+  const dn = whereDn(), { rows } = whereRows(dn), q = whereActive(rows), pinned = WH.pin && !WH.hover;
+  const how = 'Regional extents are NSIDC 5-day trailing means. Normal = 1991–2020 mean for the date (±2 days). Elsewhere = the hemisphere 5-day extent minus the named regions.';
+  const src = `<div class="cc-card-src">Data: NSIDC Sea Ice Index v4 regional data; regions from Meier et al. (2007) · <span title="${esc(how)}">Methods</span></div>`;
+  if (!q) { $('card').innerHTML = src; return; }
+  const rows2 = [
+    `<tr><td>Extent</td><td><b>${ok(q.v) ? (q.v * 1000).toFixed(0) : '—'}</b></td><td><span class="sub">thousand km²</span></td></tr>`,
+    `<tr><td>1991–2020 normal</td><td><b>${(q.mean * 1000).toFixed(0)}</b></td><td></td></tr>`,
+    `<tr><td>vs normal</td><td><b>${fmtK3(q.anom)}</b></td><td><span class="sub">${ok(q.pct) ? `${q.pct > 0 ? '+' : '−'}${Math.abs(q.pct).toFixed(0)}%` : ''}</span></td></tr>`,
+    `<tr><td>Rank</td><td><b>${q.rank ? ord(q.rank) : '—'}</b></td><td><span class="sub">lowest of ${q.n}</span></td></tr>`,
+    `<tr><td>Record low</td><td><b>${q.rec ? (q.rec.v * 1000).toFixed(0) : '—'}</b></td><td><span class="sub">${q.rec ? q.rec.y : ''}</span></td></tr>`,
+  ];
+  $('card').innerHTML = `<div class="rd-head"><span class="rd-date">${esc(q.r.name)}</span><span class="rd-tag">${slotLabel(slotOfDn(dn))}${pinned ? ' · pinned' : ''}</span></div>
+    <table class="rd-t">${rows2.join('')}</table>
+    <div class="sec-h">${dateOf(dn).y} vs 1991–2020 · thousand km²</div>
+    <div class="pj-strip" id="wh-wrap" style="height:170px"><canvas id="wh-cv"></canvas></div>${src}`;
+  drawRegionMini(q.r, dn);
+}
+function drawRegionMini(r, dn) {
+  const wr = $('wh-wrap'); if (!wr) return;
+  const w = wr.offsetWidth, h = wr.offsetHeight, c = sizeCanvas($('wh-cv'), w, h), y = dateOf(dn).y;
+  const g = { x0: 34, x1: w - 4, yt: 6, yb: h - 18 }, a = r.Y.get(y), p = r.Y.get(y - 1);
+  let hi = 0; for (let i = 0; i < N; i++) for (const v of [r.P[90][i], a ? a[i] : NaN, p ? p[i] : NaN]) if (ok(v) && v > hi) hi = v;
+  const step = niceStep(hi * 1000, 4) / 1000, top = Math.ceil(hi / step) * step || 1;
+  const X = i => g.x0 + (i + 0.5) / N * (g.x1 - g.x0), Y = v => g.yb - v / top * (g.yb - g.yt);
+  c.font = `11px ${FONT.mono}`; c.fillStyle = C.muted; c.textAlign = 'right'; c.textBaseline = 'middle';
+  for (let v = 0; v <= top + 1e-9; v += step) { c.strokeStyle = C.grid; c.beginPath(); c.moveTo(g.x0, Y(v)); c.lineTo(g.x1, Y(v)); c.stroke(); c.fillText(String(Math.round(v * 1000)), g.x0 - 4, Y(v)); }
+  c.textAlign = 'center'; c.textBaseline = 'top'; for (const m of [0, 3, 6, 9]) c.fillText(MON[m], X(MSTART[m] + 14), g.yb + 4);
+  c.fillStyle = 'rgba(232,228,217,0.12)'; c.beginPath();
+  for (let i = 0; i < N; i++) { const v = r.P[90][i]; if (ok(v)) i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v)); }
+  for (let i = N - 1; i >= 0; i--) { const v = r.P[10][i]; if (ok(v)) c.lineTo(X(i), Y(v)); }
+  c.closePath(); c.fill();
+  const line = (arr, col, wd, yy) => { if (!arr) return; c.strokeStyle = col; c.lineWidth = wd; c.beginPath(); let pen = false; for (let i = 0; i < N; i++) { if (i === LEAP && !isLeap(yy)) continue; const v = arr[i]; if (!ok(v)) { pen = false; continue; } pen ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v)); pen = true; } c.stroke(); };
+  line(r.P[50], C.text, 1.3, 2000); line(p, PREV, 1.4, y - 1); line(a, CUR, 2.2, y);
+  const i0 = slotOfDn(dn); if (a && ok(a[i0])) { c.beginPath(); c.arc(X(i0), Y(a[i0]), 3.5, 0, 7); c.fillStyle = CUR; c.fill(); }
+}
+function barWhere() {
+  const last = whereLast(S.h), dn = whereDn(), iso = isoDn(dn);
+  $('bar').innerHTML = `
+    <div class="grp" id="grp-wm"><button class="cc-btn${WH.metric === 'anom' ? ' is-active' : ''}" data-m="anom" title="Thousand km² vs 1991–2020">Anomaly</button><button class="cc-btn${WH.metric === 'pct' ? ' is-active' : ''}" data-m="pct">% of normal</button><button class="cc-btn${WH.metric === 'rank' ? ' is-active' : ''}" data-m="rank">Rank</button></div>
+    <div class="cc-scene-bar-sep"></div>
+    <div class="grp"><span class="grp-l">Date</span><button class="cc-btn" id="wd-prev" title="Previous day">◀</button><input type="date" class="cc-select" id="wd-in" value="${iso}" min="1979-01-01" max="${isoDn(last)}" style="width:150px"><button class="cc-btn" id="wd-next" title="Next day"${dn >= last ? ' disabled' : ''}>▶</button><button class="cc-btn${WH.dn == null ? ' is-active' : ''}" id="wd-last">Latest</button></div>
+    <div class="cc-scene-bar-sep"></div>
+    <div class="grp"><button class="cc-btn play-btn${WH.play ? ' is-active' : ''}" id="wplay-btn" title="The last 12 months, every third day">${WH.play ? '■ Stop' : '▶ Replay year'}</button></div>`;
+  $('grp-wm').querySelectorAll('.cc-btn').forEach(b => b.onclick = () => { WH.metric = b.dataset.m; renderAll(); });
+  const set = d => { WH.dn = d >= last ? null : Math.max(dnOf(1979, 1, 3), d); renderAll(); };
+  $('wd-prev').onclick = () => set(dn - 1); $('wd-next').onclick = () => set(dn + 1); $('wd-last').onclick = () => set(last);
+  $('wd-in').onchange = e => { const v = e.target.value; if (v) set(dnOf(+v.slice(0, 4), +v.slice(5, 7), +v.slice(8, 10))); };
+  $('wplay-btn').onclick = () => (WH.play ? stopWherePlay() : startWherePlay());
+}
+function startWherePlay() {
+  stopWherePlay(true);
+  const last = whereLast(S.h); WH.play = { k: 0, n: 122, start: last - 363 };
+  const step = () => {
+    if (!WH.play) return;
+    WH.dn = WH.play.start + WH.play.k * 3;
+    if (WH.play.k >= WH.play.n - 1) { WH.dn = null; WH.play = null; renderAll(); return; }
+    WH.play.k++; headWhere(); cardWhere(); draw();
+    WH.play.timer = setTimeout(step, 110);
+  };
+  renderAll(); WH.play.timer = setTimeout(step, 200);
+}
+function stopWherePlay(silent) { if (!WH.play) return; clearTimeout(WH.play.timer); WH.play = null; WH.dn = null; if (!silent) renderAll(); }
+
+/* ════════════════════════════════════════════════════════════════════
+   Long View: Arctic monthly extent since 1850 (G10010 v2 shifted onto
+   the Sea Ice Index over 1979–2017; Sea Ice Index from 1979)
+   ════════════════════════════════════════════════════════════════════ */
+const LV = { months: [8, 2], smooth: true, hover: null, pin: null };
+let LONG = null, LONGP = null;
+// one hue per month: winter blues → summer warm
+const MCOL = ['#5AA0E6', '#4F8FE0', '#3CA3AE', '#3CC8C8', '#8FD16A', '#D9C36A', '#F0A070', '#F59E3B', '#E8664F', '#E07BC8', '#B48CF2', '#7F7FE8', '#E8E4D9'];
+function loadLong() {
+  if (!LONGP) LONGP = fetch('seaice-longview.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('seaice-longview.json'); return r.json(); }).then(d => { LONG = d; });
+  return LONGP;
+}
+const lvYears = () => Object.keys(LONG.extent).map(Number).sort((a, b) => a - b);
+function lvVal(y, m) {
+  const a = LONG.extent[String(y)]; if (!a) return NaN;
+  if (m === 12) { if (a.some(v => v == null)) return NaN; return a.reduce((s, v) => s + v, 0) / 12; }
+  return a[m] == null ? NaN : a[m];
+}
+function lvObs(y, m) {
+  const a = LONG.observed_share[String(y)]; if (!a) return NaN;
+  if (m === 12) { const v = a.filter(x => x != null); return v.length === 12 ? v.reduce((s, x) => s + x, 0) / 12 : NaN; }
+  return a[m] == null ? NaN : a[m];
+}
+const lvLabel = m => (m === 12 ? 'Annual mean' : MONL[m]);
+function lvSmooth(m) {
+  const ys = lvYears(), out = new Map();
+  for (const y of ys) { let s = 0, n = 0; for (let k = y - 5; k <= y + 4; k++) { const v = lvVal(k, m); if (ok(v)) { s += v; n++; } } if (n >= 8) out.set(y, s / n); }
+  return out;
+}
+function lvRank(y, m) { const v = lvVal(y, m); if (!ok(v)) return null; let lo = 1, n = 0; for (const k of lvYears()) { const x = lvVal(k, m); if (ok(x)) { n++; if (x < v) lo++; } } return { r: lo, n }; }
+const lvRef = m => { let s = 0, n = 0; for (let y = 1850; y <= 1900; y++) { const v = lvVal(y, m); if (ok(v)) { s += v; n++; } } return s / n; };
+
+function geomLong(x, y, w, h) {
+  const ys = lvYears(), g = { x0: x + 62, x1: x + w - 24, yt: y + 30 };
+  const stripH = 11 * LV.months.length + 6;
+  g.yb = y + h - 46 - stripH; g.sy = g.yb + 30;
+  let lo = Infinity, hi = -Infinity;
+  for (const m of LV.months) for (const k of ys) { const v = lvVal(k, m); if (ok(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+  if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+  const step = niceStep(hi - lo, 6); g.lo = Math.max(0, Math.floor(lo / step) * step); g.hi = Math.ceil(hi / step) * step; g.step = step;
+  g.y0 = ys[0]; g.y1 = ys[ys.length - 1]; g.cw = (g.x1 - g.x0) / (g.y1 - g.y0 + 1);
+  g.X = yr => g.x0 + (yr - g.y0 + 0.5) * g.cw; g.Y = v => g.yb - (v - g.lo) / (g.hi - g.lo) * (g.yb - g.yt);
+  return g;
+}
+function drawLong(c, x, y, w, h) {
+  if (!LONG) return null;
+  const g = geomLong(x, y, w, h), ys = lvYears(), hy = LV.hover != null ? LV.hover : LV.pin;
+  c.save();
+  yGridL(c, g);
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.font = `12px ${FONT.mono}`; c.fillStyle = C.muted; c.fillText('Arctic extent · million km²', g.x0 - 52, g.yt - 14);
+  c.textAlign = 'center'; c.textBaseline = 'top'; c.font = `13px ${FONT.mono}`; c.fillStyle = C.text2;
+  for (let yr = Math.ceil(g.y0 / 25) * 25; yr <= g.y1; yr += 25) { const X = g.X(yr); c.fillText(String(yr), X, g.yb + 8); c.strokeStyle = C.grid; c.beginPath(); c.moveTo(Math.round(X) + .5, g.yt); c.lineTo(Math.round(X) + .5, g.yb); c.stroke(); }
+  // satellite era
+  const xs = g.X(1979) - g.cw / 2;
+  c.fillStyle = 'rgba(232,228,217,0.035)'; c.fillRect(xs, g.yt, g.x1 - xs, g.yb - g.yt);
+  c.strokeStyle = 'rgba(232,228,217,0.35)'; c.setLineDash([3, 4]); c.beginPath(); c.moveTo(Math.round(xs) + .5, g.yt); c.lineTo(Math.round(xs) + .5, g.yb); c.stroke(); c.setLineDash([]);
+  c.font = `12px ${FONT.mono}`; c.fillStyle = C.text2; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText('Satellite record →', xs + 6, g.yt + 4);
+  c.textAlign = 'right'; c.fillText('← Historical charts and analyses (G10010)', xs - 6, g.yt + 4);
+  if (hy != null) { c.fillStyle = 'rgba(232,228,217,0.08)'; c.fillRect(g.X(hy) - Math.max(2, g.cw) / 2, g.yt, Math.max(2, g.cw), g.yb - g.yt); }
+  c.lineJoin = 'round';
+  LV.months.forEach(m => {
+    const col = MCOL[m];
+    c.strokeStyle = col; c.lineWidth = LV.smooth ? 1 : 1.6; c.globalAlpha = LV.smooth ? 0.45 : 1;
+    c.beginPath(); let pen = false; for (const yr of ys) { const v = lvVal(yr, m); if (!ok(v)) { pen = false; continue; } pen ? c.lineTo(g.X(yr), g.Y(v)) : c.moveTo(g.X(yr), g.Y(v)); pen = true; } c.stroke();
+    c.globalAlpha = 1;
+    if (LV.smooth) {
+      const sm = lvSmooth(m); c.strokeStyle = col; c.lineWidth = 2.6; c.beginPath(); let p2 = false;
+      for (const yr of ys) { const v = sm.get(yr); if (!ok(v)) { p2 = false; continue; } p2 ? c.lineTo(g.X(yr), g.Y(v)) : c.moveTo(g.X(yr), g.Y(v)); p2 = true; } c.stroke();
+    }
+    if (hy != null) { const v = lvVal(hy, m); if (ok(v)) { c.beginPath(); c.arc(g.X(hy), g.Y(v), 4.5, 0, 7); c.fillStyle = col; c.fill(); c.lineWidth = 1.5; c.strokeStyle = C.surface; c.stroke(); } }
+  });
+  // share of each month's extent from observations
+  c.font = `700 11px ${FONT.mono}`; c.fillStyle = C.text2; c.textAlign = 'right'; c.textBaseline = 'middle';
+  c.fillText('OBSERVED', g.x0 - 8, g.sy + 5);
+  LV.months.forEach((m, k) => {
+    const yy = g.sy + k * 11;
+    for (const yr of ys) { const o = lvObs(yr, m); if (!ok(o)) continue; c.fillStyle = `rgba(232,228,217,${(0.06 + 0.8 * o).toFixed(3)})`; c.fillRect(g.X(yr) - g.cw / 2, yy, Math.ceil(g.cw) + 0.3, 9); }
+    c.fillStyle = MCOL[m]; c.fillRect(g.x1 + 6, yy, 8, 9);
+  });
+  c.restore();
+  return g;
+}
+function yGridL(c, g) {
+  c.font = `13px ${FONT.mono}`; c.textAlign = 'right'; c.textBaseline = 'middle';
+  for (let v = g.lo; v <= g.hi + 1e-9; v += g.step) { const Yv = Math.round(g.Y(v)) + .5; c.strokeStyle = C.grid; c.beginPath(); c.moveTo(g.x0, Yv); c.lineTo(g.x1, Yv); c.stroke(); c.fillStyle = C.text2; c.fillText(String(+v.toFixed(1)), g.x0 - 10, Yv); }
+}
+function longYearFromEvent(ev) {
+  const [x, y] = evXY(ev), g = GEO; if (!g || x < g.x0 || x > g.x1 || y < g.yt || y > g.sy + 11 * LV.months.length) return null;
+  return clamp(Math.round(g.y0 + (x - g.x0) / g.cw - 0.5), g.y0, g.y1);
+}
+function headLong() {
+  const ys = lvYears(), out = [];
+  $('hd-title').textContent = 'Arctic sea ice since 1850';
+  $('hd-period').textContent = `${ys[0]} to ${MON[+LONG.updated_through.slice(5, 7) - 1]} ${LONG.updated_through.slice(0, 4)} · monthly extent · NSIDC G10010 v2 and Sea Ice Index v4`;
+  for (const m of LV.months.slice(0, 2)) {
+    let ly = ys[ys.length - 1]; while (ly > ys[0] && !ok(lvVal(ly, m))) ly--;
+    const v = lvVal(ly, m), rk = lvRank(ly, m), ref = lvRef(m);
+    out.push(ro(`${m === 12 ? 'Annual' : MON[m]} ${ly}`, `${v.toFixed(2)}<small>M km²</small>`, `${ord(rk.r)} lowest since ${ys[0]} · ${fmtA(v - ref)} vs 1850–1900`, MCOL[m]));
+  }
+  $('readouts').innerHTML = out.join('');
+}
+function legendItemsLong() {
+  const it = LV.months.map(m => ({ t: 'line', col: MCOL[m], label: lvLabel(m) }));
+  if (LV.smooth) it.push({ t: 'thick', col: C.text2, label: '10-year mean' });
+  it.push({ t: 'grad', cols: ['rgba(232,228,217,0.06)', 'rgba(232,228,217,0.86)'], label: 'Share of extent from observations: none → all' });
+  return it;
+}
+function cardLong() {
+  const ys = lvYears(), y = LV.hover != null ? LV.hover : LV.pin != null ? LV.pin : ys[ys.length - 1], pinned = LV.pin != null && LV.hover == null;
+  const how = `${LONG.method} Offsets by month: ${LONG.offsets_by_month.map(v => v.toFixed(2)).join(', ')} M km². Observed share: fraction of the extent from observational sources rather than landmask or analog fill.`;
+  const rows = LV.months.map(m => {
+    const v = lvVal(y, m), rk = lvRank(y, m), o = lvObs(y, m);
+    return `<tr><td class="yr"><i style="background:${MCOL[m]}"></i>${m === 12 ? 'Annual' : MON[m]}</td><td><b>${ok(v) ? v.toFixed(2) : '—'}</b></td><td><span class="sub">${rk ? `${ord(rk.r)} lowest` : ''}${ok(o) && y < 1979 ? ` · ${Math.round(o * 100)}% obs.` : ''}</span></td></tr>`;
+  }).join('');
+  const m0 = LV.months[0], ranked = ys.map(k => [k, lvVal(k, m0)]).filter(q => ok(q[1])).sort((a, b) => a[1] - b[1]).slice(0, 10);
+  const vmax = Math.max(...ys.map(k => lvVal(k, m0)).filter(ok)), vmin = ranked[0][1], base = vmin - (vmax - vmin) * 0.1;
+  const list = ranked.map(([k, v], i) => `<div class="rk-row${k === y ? ' sel' : ''}" data-y="${k}"><span class="n">${i + 1}</span><span class="y">${k}</span><span class="bar" style="width:${(100 * (v - base) / (vmax - base)).toFixed(1)}%"></span><span class="v">${v.toFixed(2)}</span></div>`).join('');
+  $('card').innerHTML = `<div class="rd-head"><span class="rd-date">${y}</span><span class="rd-tag">${y < 1979 ? 'G10010' : 'Sea Ice Index'}${pinned ? ' · pinned' : ''}</span><span class="rd-hint">${pinned ? 'esc to unpin' : 'click to pin'}</span></div>
+    <table class="rd-t">${rows}</table>
+    <div class="sec-h">Lowest ${esc(lvLabel(m0))} since ${ys[0]} · M km²</div><div class="rk">${list}</div>
+    <div class="cc-card-src">Data: NSIDC G10010 v2 (Walsh et al. 2017); NSIDC Sea Ice Index v4 · <span title="${esc(how)}">Methods</span></div>`;
+  $('card').querySelectorAll('.rk-row').forEach(el => el.addEventListener('click', () => { LV.pin = +el.dataset.y; renderAll(); }));
+}
+function barLong() {
+  $('bar').innerHTML = `<div class="grp" id="grp-lm"><span class="grp-l opt">Months</span>${MON.map((m, k) => `<button class="cc-btn${LV.months.includes(k) ? ' is-active' : ''}" data-m="${k}">${m}</button>`).join('')}<button class="cc-btn${LV.months.includes(12) ? ' is-active' : ''}" data-m="12">Annual</button></div>
+    <div class="cc-scene-bar-sep"></div>
+    <div class="grp"><button class="cc-btn${LV.smooth ? ' is-active' : ''}" id="lv-smooth" title="Centred 10-year mean">10-yr mean</button></div>`;
+  $('grp-lm').querySelectorAll('.cc-btn').forEach(b => b.onclick = () => {
+    const m = +b.dataset.m, k = LV.months.indexOf(m);
+    if (k >= 0) { if (LV.months.length > 1) LV.months.splice(k, 1); } else { LV.months.push(m); if (LV.months.length > 4) LV.months.shift(); }
+    renderAll();
+  });
+  $('lv-smooth').onclick = () => { LV.smooth = !LV.smooth; renderAll(); };
+}
+
+/* ════════════════════════════════════════════════════════════════════
    Rendering
    ════════════════════════════════════════════════════════════════════ */
 let dpr = window.devicePixelRatio || 1, stageWH = [0, 0], GEO = null;
@@ -1313,6 +1767,8 @@ function sizeCanvas(cv, w, h) { cv.width = Math.round(w * dpr); cv.height = Math
 function drawTab(c, x, y, w, h) {
   if (S.tab === 'season') return drawSeason(c, x, y, w, h);
   if (S.tab === 'miles') return S.ms.view === 'peaks' ? drawPeaks(c, x, y, w, h) : drawBelow(c, x, y, w, h);
+  if (S.tab === 'where') return drawWhere(c, x, y, w, h);
+  if (S.tab === 'long') return drawLong(c, x, y, w, h);
   return null;
 }
 function draw() {
@@ -1328,7 +1784,7 @@ function drawOverlay() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, stageWH[0], stageWH[1]);
   if (M && GEO && S.tab === 'season') overlaySeason(c, GEO);
 }
-const legendItems = () => (S.tab === 'season' ? legendItemsSeason() : legendItemsMiles());
+const legendItems = () => ({ season: legendItemsSeason, miles: legendItemsMiles, where: legendItemsWhere, long: legendItemsLong })[S.tab]();
 function swatchHTML(o) {
   switch (o.t) {
     case 'thick': return `<span class="sw-line thick" style="border-color:${o.col}"></span>`;
@@ -1340,6 +1796,7 @@ function swatchHTML(o) {
     case 'dots': return `<span class="sw-dots" style="background-image:radial-gradient(circle,${o.cols[Math.floor(o.cols.length / 2)]} 1.4px,transparent 1.7px)"></span>`;
     case 'ring': return `<span class="sw-ring" style="border-color:${o.col}"></span>`;
     case 'whisk': return `<span class="sw-ring" style="border-color:${o.col};box-shadow:0 -6px 0 -4px ${o.col},0 6px 0 -4px ${o.col}"></span>`;
+    case 'block': return `<span style="width:14px;height:12px;background:${o.col};flex-shrink:0;border-radius:2px;box-shadow:0 0 0 1px rgba(232,228,217,.25)"></span>`;
     case 'tick': return `<span style="width:0;height:13px;border-left:2px solid ${o.col};flex-shrink:0"></span>`;
   }
   return '';
@@ -1347,19 +1804,31 @@ function swatchHTML(o) {
 function renderLegend() { $('legend').innerHTML = legendItems().map(o => `<span class="lg-item">${swatchHTML(o)}${esc(o.label)}</span>`).join(''); }
 function renderTabs() {
   document.querySelectorAll('#tabs .cc-tab').forEach(b => { const on = b.dataset.tab === S.tab; b.classList.toggle('is-active', on); b.setAttribute('aria-selected', on); });
-  document.querySelectorAll('#hemi .cc-segmented-btn').forEach(b => { b.classList.toggle('is-active', b.dataset.h === S.h); });
-  const anim = S.tab === 'season';
+  document.querySelectorAll('#hemi .cc-segmented-btn').forEach(b => {
+    b.classList.toggle('is-active', b.dataset.h === S.h);
+    b.disabled = (S.tab === 'where' && b.dataset.h === 'G') || (S.tab === 'long' && b.dataset.h !== 'N');
+  });
+  const anim = S.tab === 'season' || S.tab === 'where';
   $('gif-btn').hidden = !anim; $('mp4-btn').hidden = !anim || EXP.noVideo;
-  $('ov').style.cursor = S.tab === 'season' ? 'crosshair' : 'pointer';
+  $('ov').style.cursor = S.tab === 'season' || S.tab === 'long' ? 'crosshair' : 'pointer';
 }
 function renderAll() {
   if (!M) return;
   renderTabs();
+  const lazy = S.tab === 'where' ? (REG ? null : loadWhere) : S.tab === 'long' ? (LONG ? null : loadLong) : null;
+  if (lazy) {
+    const st = $('state'); st.hidden = false; st.innerHTML = '<div class="spinner"></div><div>Loading…</div>';
+    lazy().then(() => { st.hidden = true; renderAll(); }).catch(e => { st.innerHTML = `<div class="err">Could not load this view (${esc(e.message || e)})</div>`; });
+    return;
+  }
+  $('state').hidden = true;
   if (S.tab === 'season') { headSeason(); noteSeason(); barSeason(); cardSeason(); }
-  else { headMiles(); $('note').hidden = true; barMiles(); cardMiles(); }
+  else if (S.tab === 'miles') { headMiles(); $('note').hidden = true; barMiles(); cardMiles(); }
+  else if (S.tab === 'where') { headWhere(); $('note').hidden = true; barWhere(); cardWhere(); }
+  else { headLong(); $('note').hidden = true; barLong(); cardLong(); }
   renderLegend(); draw(); syncURL();
 }
-function renderCard() { if (S.tab === 'season') cardSeason(); else cardMiles(); }
+function renderCard() { ({ season: cardSeason, miles: cardMiles, where: cardWhere, long: cardLong })[S.tab](); }
 
 /* ════════════════════════════════════════════════════════════════════
    Hemisphere / tab switching
@@ -1374,7 +1843,12 @@ function setHemisphere(h, keep) {
   try { localStorage.setItem('cc-seaice-h', h); } catch (e) {}
   renderAll();
 }
-function setTab(t) { if (t === S.tab) return; stopPlay(true); S.tab = t; S.hover = S.pin = null; S.ms.hover = S.ms.pin = null; renderAll(); }
+function setTab(t) {
+  if (t === S.tab) return; stopPlay(true); stopWherePlay(true);
+  S.tab = t; S.hover = S.pin = null; S.ms.hover = S.ms.pin = null; WH.hover = null; LV.hover = null;
+  if ((t === 'where' && S.h === 'G') || (t === 'long' && S.h !== 'N')) { setHemisphere('N', true); return; }
+  renderAll();
+}
 function syncURL() {
   try {
     const q = new URLSearchParams();
@@ -1385,7 +1859,9 @@ function syncURL() {
       if (S.axUser) q.set('ax', S.ax);
       if (S.yr !== latestSeason()) q.set('yr', S.yr);
       if (S.cmp.length) q.set('cmp', S.cmp.join(','));
-    } else {
+    } else if (S.tab === 'where') { if (WH.dn != null) q.set('d', isoDn(WH.dn)); if (WH.metric !== 'anom') q.set('m', WH.metric); }
+    else if (S.tab === 'long') { q.set('mo', LV.months.join(',')); }
+    else {
       if (S.ms.view !== 'peaks') q.set('v', S.ms.view);
       if (S.ms.view === 'below') { q.set('thr', S.ms.thr[S.h]); if (S.ms.ax) q.set('ax', S.ms.ax); }
     }
@@ -1424,15 +1900,21 @@ const ov = $('ov');
 ov.addEventListener('pointermove', ev => {
   if (!M || S.play) return;
   if (S.tab === 'season') { const p = posFromEvent(ev); if (p !== S.hover) { S.hover = p; cardSeason(); drawOverlay(); } }
+  else if (S.tab === 'where') { if (!REG || WH.play) return; const k = whereHit(ev); if (k !== WH.hover) { WH.hover = k; cardWhere(); draw(); } }
+  else if (S.tab === 'long') { if (!LONG) return; const y = longYearFromEvent(ev); if (y !== LV.hover) { LV.hover = y; cardLong(); draw(); } }
   else { const y = yearFromEvent(ev); if (y !== S.ms.hover) { S.ms.hover = y; cardMiles(); draw(); } }
 });
 ov.addEventListener('pointerleave', () => {
   if (S.tab === 'season' && S.hover != null) { S.hover = null; cardSeason(); drawOverlay(); }
   if (S.tab === 'miles' && S.ms.hover != null) { S.ms.hover = null; cardMiles(); draw(); }
+  if (S.tab === 'where' && WH.hover != null) { WH.hover = null; cardWhere(); draw(); }
+  if (S.tab === 'long' && LV.hover != null) { LV.hover = null; cardLong(); draw(); }
 });
 ov.addEventListener('click', ev => {
   if (!M || S.play) return;
   if (S.tab === 'season') { const p = posFromEvent(ev); S.pin = p == null || S.pin === p ? null : p; cardSeason(); drawOverlay(); }
+  else if (S.tab === 'where') { const k = whereHit(ev); WH.pin = k == null || WH.pin === k ? null : k; cardWhere(); draw(); }
+  else if (S.tab === 'long') { const y = longYearFromEvent(ev); LV.pin = y == null || LV.pin === y ? null : y; cardLong(); draw(); }
   else { const y = yearFromEvent(ev); S.ms.pin = y == null || S.ms.pin === y ? null : y; cardMiles(); draw(); }
   ov.focus({ preventScroll: true });
 });
@@ -1442,11 +1924,13 @@ ov.addEventListener('keydown', ev => {
   if (d) {
     ev.preventDefault();
     if (S.tab === 'season') { const base = S.pin != null ? S.pin : activePos(); S.pin = clamp(base + d, 0, N - 1); S.hover = null; cardSeason(); drawOverlay(); }
+    else if (S.tab === 'where') { const last = whereLast(S.h), dn = whereDn() + d; WH.dn = dn >= last ? null : dn; renderAll(); }
+    else if (S.tab === 'long') { const ys = lvYears(), b = LV.pin != null ? LV.pin : ys[ys.length - 1]; LV.pin = clamp(b + d, ys[0], ys[ys.length - 1]); LV.hover = null; cardLong(); draw(); }
     else { const base = msActiveYear() != null ? msActiveYear() : M.lastYear; S.ms.pin = base + d; S.ms.hover = null; cardMiles(); draw(); }
   } else if (ev.key === 'Escape') unpin();
 });
-function unpin() { S.pin = null; S.ms.pin = null; renderCard(); draw(); }
-document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && (S.pin != null || S.ms.pin != null) && document.activeElement !== ov) unpin(); });
+function unpin() { S.pin = null; S.ms.pin = null; WH.pin = null; LV.pin = null; renderCard(); draw(); }
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && (S.pin != null || S.ms.pin != null || WH.pin != null || LV.pin != null) && document.activeElement !== ov) unpin(); });
 document.querySelectorAll('#tabs .cc-tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
 document.querySelectorAll('#hemi .cc-segmented-btn').forEach(b => b.addEventListener('click', () => { if (b.dataset.h !== S.h) setHemisphere(b.dataset.h, true); }));
 
@@ -1457,7 +1941,7 @@ function drawLegendCanvas(c, x, y, maxW, items, fs = 14) {
   c.font = `${fs}px ${FONT.mono}`; c.textBaseline = 'middle'; c.textAlign = 'left';
   let cx = x, cy = y;
   for (const o of items) {
-    const sw = o.t === 'grad' ? 64 : o.t === 'ring' || o.t === 'whisk' ? 12 : o.t === 'tick' ? 4 : 22, w = sw + 8 + c.measureText(o.label).width + 22;
+    const sw = o.t === 'grad' ? 64 : o.t === 'ring' || o.t === 'whisk' ? 12 : o.t === 'block' ? 14 : o.t === 'tick' ? 4 : 22, w = sw + 8 + c.measureText(o.label).width + 22;
     if (cx + w > x + maxW) { cx = x; cy += 24; }
     c.save();
     if (o.t === 'band') { c.fillStyle = 'rgba(232,228,217,0.10)'; c.fillRect(cx, cy - 6, 22, 12); c.fillStyle = 'rgba(232,228,217,0.16)'; c.fillRect(cx, cy - 3, 22, 6); }
@@ -1465,6 +1949,7 @@ function drawLegendCanvas(c, x, y, maxW, items, fs = 14) {
     else if (o.t === 'grad') { const gr = c.createLinearGradient(cx, 0, cx + 64, 0); o.cols.forEach((col, k) => gr.addColorStop(k / (o.cols.length - 1), col)); c.fillStyle = gr; c.fillRect(cx, cy - 5, 64, 10); }
     else if (o.t === 'dots') { c.fillStyle = o.cols[Math.floor(o.cols.length / 2)]; for (let k = 0; k < 4; k++) { c.beginPath(); c.arc(cx + 2 + k * 6, cy, 1.6, 0, 7); c.fill(); } }
     else if (o.t === 'ring' || o.t === 'whisk') { c.strokeStyle = o.col; c.lineWidth = 2; c.beginPath(); c.arc(cx + 6, cy, 4.5, 0, 7); c.stroke(); if (o.t === 'whisk') { c.beginPath(); c.moveTo(cx + 6, cy - 10); c.lineTo(cx + 6, cy - 5); c.moveTo(cx + 6, cy + 5); c.lineTo(cx + 6, cy + 10); c.stroke(); } }
+    else if (o.t === 'block') { c.fillStyle = o.col; c.fillRect(cx, cy - 6, 14, 12); c.strokeStyle = 'rgba(232,228,217,0.25)'; c.strokeRect(cx + .5, cy - 5.5, 13, 11); }
     else if (o.t === 'tick') { c.strokeStyle = o.col; c.lineWidth = 2; c.beginPath(); c.moveTo(cx + 1, cy - 7); c.lineTo(cx + 1, cy + 7); c.stroke(); }
     else { c.strokeStyle = o.col; c.lineWidth = o.t === 'thick' ? 3 : 2; c.setLineDash(o.t === 'dash' ? [6, 5] : []); c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + 22, cy); c.stroke(); }
     c.restore();
@@ -1476,10 +1961,14 @@ function drawLegendCanvas(c, x, y, maxW, items, fs = 14) {
 function titleLine() {
   const H = HEM[S.h].name;
   if (S.tab === 'season') return `${H} Sea Ice ${S.field === 'ext' ? 'Extent' : FIELDS[S.field].label === 'σ' ? 'Extent · Standardized Anomaly' : 'Extent · ' + FIELDS[S.field].label} — ${yLabel(S.yr)}`;
+  if (S.tab === 'where') return `${H} Sea Ice by Region — ${fmtDn(whereDn())}`;
+  if (S.tab === 'long') return `Arctic Sea Ice Extent since 1850 — ${LV.months.map(lvLabel).join(', ')}`;
   return S.ms.view === 'peaks' ? `${H} Sea Ice · Annual Maximum & Minimum` : `${H} Sea Ice · Days Below ${S.ms.thr[S.h]} Million km²`;
 }
 function subLine() {
   if (S.tab === 'season') return [`NSIDC Sea Ice Index v4`, `latest ${fmtDn(M.s.last)}`, S.show.bands || S.show.median ? 'bands 1991–2020' : '', FIELDS[S.field].unit].filter(Boolean).join('  ·  ');
+  if (S.tab === 'where') return ['NSIDC Sea Ice Index v4 regional data', '5-day mean', WH.metric === 'anom' ? 'thousand km² vs 1991–2020' : WH.metric === 'pct' ? '% of 1991–2020 normal' : 'rank among all years'].join('  ·  ');
+  if (S.tab === 'long') return ['NSIDC G10010 v2 to 1978, Sea Ice Index v4 from 1979', 'monthly extent', LV.smooth ? '10-year mean' : ''].filter(Boolean).join('  ·  ');
   return [`NSIDC Sea Ice Index v4`, '5-day trailing mean', `through ${fmtDn(M.s.last)}`].join('  ·  ');
 }
 // right-hand panel for the Season PNG: ranked list and projection
@@ -1529,11 +2018,11 @@ function buildPNG() {
     drawSidePanel(c, sx, top, side, ch);
   }
   c.font = `14px ${FONT.mono}`; c.fillStyle = C.muted; c.textAlign = 'left';
-  c.fillText(`Data: NSIDC Sea Ice Index, Version 4 (G02135), doi:10.7265/a98x-0f50`, 36, H - 22);
+  c.fillText(S.tab === 'long' ? 'Data: NSIDC G10010 v2 (Walsh et al. 2017); NSIDC Sea Ice Index, Version 4 (G02135)' : S.tab === 'where' ? 'Data: NSIDC Sea Ice Index, Version 4 (G02135), regional data; regions from Meier et al. (2007)' : `Data: NSIDC Sea Ice Index, Version 4 (G02135), doi:10.7265/a98x-0f50`, 36, H - 22);
   c.textAlign = 'right'; c.fillStyle = C.text2; c.font = `700 15px ${FONT.mono}`; c.fillText('contextclimate.io', W - 36, H - 22);
   return cv;
 }
-const slug = () => `seaice-${{ N: 'arctic', S: 'antarctic', G: 'global' }[S.h]}-${S.tab === 'season' ? `${S.field}-${S.yr}` : S.ms.view === 'peaks' ? 'extremes' : `below-${S.ms.thr[S.h]}`}`;
+const slug = () => `seaice-${{ N: 'arctic', S: 'antarctic', G: 'global' }[S.h]}-${S.tab === 'season' ? `${S.field}-${S.yr}` : S.tab === 'where' ? `regions-${isoDn(whereDn())}` : S.tab === 'long' ? 'since-1850' : S.ms.view === 'peaks' ? 'extremes' : `below-${S.ms.thr[S.h]}`}`;
 function flash(btn, cls) { btn.classList.add(cls); setTimeout(() => btn.classList.remove(cls), 1600); }
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 $('png-btn').onclick = async () => { if (!M) return; await document.fonts.ready; buildPNG().toBlob(b => download(b, `${slug()}.png`), 'image/png'); };
@@ -1562,6 +2051,16 @@ $('csv-btn').onclick = () => {
       if (S.yr != null) { const rk = M.rank.get(yearAt(S.yr, p)); r.push(rk && rk[i] ? rk[i] : '', M.cnt[i]); }
       lines.push(r.join(','));
     }
+  } else if (S.tab === 'where') {
+    const dn = whereDn(), { rows, tot } = whereRows(dn);
+    lines.push(`# ${H} sea ice by region on ${isoDn(dn)}: NSIDC Sea Ice Index v4 regional 5-day mean extent, thousand km2; normal = ${BASE[0]}-${BASE[1]} mean for the date (+/-${POOL} days). Elsewhere = hemisphere total minus named regions.`);
+    lines.push('region,extent,normal,anomaly,pct_of_normal,rank_lowest,years,record_low,record_low_year');
+    for (const q of rows) lines.push([q.r.name, f3(q.v * 1000), f3(q.mean * 1000), f3(q.anom * 1000), ok(q.pct) ? q.pct.toFixed(1) : '', q.rank || '', q.n, q.rec ? f3(q.rec.v * 1000) : '', q.rec ? q.rec.y : ''].join(','));
+    lines.push([`${H} total`, f3(tot.v * 1000), f3(tot.mean * 1000), f3(tot.anom * 1000), tot.pct.toFixed(1), '', '', '', ''].join(','));
+  } else if (S.tab === 'long') {
+    lines.push(`# Arctic monthly sea ice extent, million km2. ${LONG.method} observed_share = fraction of extent from observational sources (G10010 years).`);
+    lines.push(['year', ...MON.map(m => m.toLowerCase()), ...MON.map(m => `obs_${m.toLowerCase()}`)].join(','));
+    for (const y of lvYears()) lines.push([y, ...LONG.extent[y].map(v => (v == null ? '' : v)), ...LONG.observed_share[y].map(v => (v == null ? '' : v))].join(','));
   } else if (S.ms.view === 'peaks') {
     const ms = msModel();
     lines.push(`# ${H} sea ice annual extremes: highest and lowest 5-day trailing mean within each season window. NSIDC Sea Ice Index v4 (G02135). million km2.`);
@@ -1609,22 +2108,45 @@ function replayAnim() {
     },
   };
 }
+function whereAnim() {
+  const last = whereLast(S.h), start = last - 363, n = 122;
+  return {
+    W: ANIM_W, H: ANIM_H, frames: n,
+    prepare: async k => k,
+    draw(ctx, k) {
+      const saved = WH.dn; WH.dn = start + k * 3;
+      ctx.save();
+      ctx.fillStyle = C.bg; ctx.fillRect(0, 0, ANIM_W, ANIM_H);
+      ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
+      ctx.font = `700 30px ${FONT.disp}`; ctx.fillStyle = C.text; ctx.fillText(`${HEM[S.h].name} Sea Ice by Region`, 28, 48);
+      ctx.textAlign = 'right'; ctx.fillStyle = CUR; ctx.fillText(fmtDn(WH.dn), ANIM_W - 28, 48);
+      ctx.textAlign = 'left'; ctx.font = `15px ${FONT.mono}`; ctx.fillStyle = C.text2; ctx.fillText(subLine(), 28, 74);
+      const ly = drawLegendCanvas(ctx, 28, 100, ANIM_W - 56, legendItemsWhere(), 13), top = ly + 8, ch = ANIM_H - top - 40;
+      ctx.fillStyle = C.surface; ctx.fillRect(20, top, ANIM_W - 40, ch);
+      drawWhere(ctx, 20, top + 4, ANIM_W - 40, ch - 6);
+      ctx.font = `13px ${FONT.mono}`; ctx.fillStyle = C.muted; ctx.textAlign = 'left'; ctx.fillText('Data: NSIDC Sea Ice Index v4 regional data; regions from Meier et al. (2007)', 28, ANIM_H - 14);
+      ctx.textAlign = 'right'; ctx.font = `700 14px ${FONT.mono}`; ctx.fillStyle = C.text2; ctx.fillText('contextclimate.io', ANIM_W - 28, ANIM_H - 14);
+      ctx.restore();
+      WH.dn = saved;
+    },
+  };
+}
 async function runAnimExport(fmt) {
   const btn = $(fmt === 'gif' ? 'gif-btn' : 'mp4-btn');
   if (expJob) { expJob.cancelled = true; return; }
-  if (!M || S.tab !== 'season') return;
-  stopPlay(true);
+  if (!M || (S.tab !== 'season' && S.tab !== 'where')) return;
+  stopPlay(true); stopWherePlay(true);
   const job = expJob = { cancelled: false }, label = btn.innerHTML;
   const pct = p => { btn.textContent = `${Math.round(clamp(p, 0, 1) * 100)}% · cancel`; };
   let outcome = 'ok';
   try {
     await document.fonts.ready;
-    const anim = replayAnim(); let res;
-    if (fmt === 'gif') res = { blob: await encodeGif(anim, ANIM_FPS, job, pct), ext: 'gif' };
+    const anim = S.tab === 'where' ? whereAnim() : replayAnim(), fps = S.tab === 'where' ? 12 : ANIM_FPS; let res;
+    if (fmt === 'gif') res = { blob: await encodeGif(anim, fps, job, pct), ext: 'gif' };
     else {
       const [W, H] = videoDims(anim), cfg = await pickAvcConfig(W, H);
-      if (cfg) res = { blob: await encodeMp4(anim, cfg, ANIM_FPS, job, pct), ext: 'mp4' };
-      else { const mime = recorderMime(); if (!mime) throw new Error('Video export is not supported in this browser'); res = await recordVideo(anim, mime, ANIM_FPS, job, pct); }
+      if (cfg) res = { blob: await encodeMp4(anim, cfg, fps, job, pct), ext: 'mp4' };
+      else { const mime = recorderMime(); if (!mime) throw new Error('Video export is not supported in this browser'); res = await recordVideo(anim, mime, fps, job, pct); }
     }
     download(res.blob, `${slug()}-replay.${res.ext}`);
   } catch (e) { outcome = e instanceof ExportCancelled ? 'cancel' : 'fail'; if (outcome === 'fail') console.error('Animated export:', e); }
@@ -2055,7 +2577,10 @@ function fixWebmDuration(blob, durationMs) {
   let h = 'N';
   try { const s = localStorage.getItem('cc-seaice-h'); if (HEM[s]) h = s; } catch (e) {}
   if (HEM[q.get('h')]) h = q.get('h');
-  if (['season', 'miles'].includes(q.get('tab'))) S.tab = q.get('tab');
+  if (['season', 'miles', 'where', 'long'].includes(q.get('tab'))) S.tab = q.get('tab');
+  if (q.get('d')) { const d = q.get('d'); WH.dn = dnOf(+d.slice(0, 4), +d.slice(5, 7), +d.slice(8, 10)); }
+  if (['anom', 'pct', 'rank'].includes(q.get('m'))) WH.metric = q.get('m');
+  if (q.get('mo')) { const mo = q.get('mo').split(',').map(Number).filter(m => m >= 0 && m <= 12); if (mo.length) LV.months = mo.slice(0, 4); }
   if (FIELDS[q.get('f')]) S.field = q.get('f');
   if (q.get('ax') === 'jan' || q.get('ax') === 'jul') { if (S.tab === 'season') { S.ax = q.get('ax'); S.axUser = true; } else S.ms.ax = q.get('ax'); }
   if (q.get('v') === 'below') S.ms.view = 'below';
@@ -2086,6 +2611,7 @@ function fixWebmDuration(blob, durationMs) {
     return;
   }
   st.hidden = true;
+  if ((S.tab === 'where' && h === 'G') || (S.tab === 'long' && h !== 'N')) h = 'N';
   S.h = h; M = model(h);
   if (!S.axUser) S.ax = M.proj && M.proj.yy > dateOf(M.proj.t0).y ? 'jul' : 'jan';
   const yr = +q.get('yr');

@@ -422,8 +422,8 @@ const SECTIONS = [
       {
         tags:       ['Arctic', 'Antarctic', 'Global', 'Daily'],
         title:      'Sea Ice Explorer',
-        description:'Daily Arctic, Antarctic and global sea ice since 1978 — rank every day against the record, see where this season is headed with a projected maximum or minimum, and track annual extremes and days below key thresholds.',
-        footerTags: ['NSIDC G02135', 'Projection', 'Milestones'],
+        description:'Arctic, Antarctic and global sea ice — rank every day against the record, project the coming maximum or minimum, see which seas are behind on a regional map, and put today in a record reaching back to 1850.',
+        footerTags: ['NSIDC', 'Regions', 'Since 1850'],
         to:         '/seaice-extent-explorer',
         thumb:      '/SeaIceExplorer_thumbnail.png',
       },
