@@ -256,6 +256,12 @@ function dnOfSlot(y, s) { const o = slotDate(s); if (o.m === 2 && o.d === 29 && 
 function dnSame(dn, y) { const o = dateOf(dn); const d = o.m === 2 && o.d === 29 && !isLeap(y) ? 28 : o.d; return dnOf(y, o.m, d); }
 const fmtDn = dn => { const o = dateOf(dn); return `${MON[o.m - 1]} ${o.d}, ${o.y}`; };
 const ok = v => v != null && Number.isFinite(v);
+// value at slot i + k of year y, stepping into the neighbouring year across Dec 31 / Jan 1
+function poolAt(A, y, i, k) {
+  let j = i + k, yy = y;
+  if (j < 0) { j += N; yy = y - 1; } else if (j >= N) { j -= N; yy = y + 1; }
+  const a = A.get(yy); return a ? a[j] : NaN;
+}
 const ord = n => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function quantile(sorted, q) {
@@ -316,7 +322,9 @@ function buildSeries() {
   const a = SER.N, b = SER.S, d0 = Math.max(a.d0, b.d0), last = Math.min(a.last, b.last);
   const v = new Float64Array(last - d0 + 1).fill(NaN);
   for (let dn = d0; dn <= last; dn++) { const x = a.v[dn - a.d0], y = b.v[dn - b.d0]; if (Number.isFinite(x) && Number.isFinite(y)) v[dn - d0] = x + y; }
-  SER.G = { d0, last, v };
+  const raw = new Float64Array(last - d0 + 1).fill(NaN);
+  for (let dn = d0; dn <= last; dn++) { const x = a.raw[dn - a.d0], y = b.raw[dn - b.d0]; if (Number.isFinite(x) && Number.isFinite(y)) raw[dn - d0] = x + y; }
+  SER.G = { d0, last, v, raw };
   for (const h of ['N', 'S', 'G']) {
     const s = SER[h];
     let l = s.v.length - 1; while (l > 0 && !Number.isFinite(s.v[l])) l--;
@@ -347,12 +355,12 @@ function model(h) {
   M.mean = new Float32Array(N); M.sd = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     let sm = 0, n = 0;
-    for (const y of M.years) { if (!inBase(y)) continue; const a = Y.get(y); for (let k = -POOL; k <= POOL; k++) { const v = a[(i + k + N) % N]; if (ok(v)) { sm += v; n++; } } }
+    for (const y of M.years) { if (!inBase(y)) continue; for (let k = -POOL; k <= POOL; k++) { const v = poolAt(Y, y, i, k); if (ok(v)) { sm += v; n++; } } }
     M.mean[i] = n ? sm / n : NaN;
   }
   for (let i = 0; i < N; i++) {
     let ss = 0, n = 0;
-    for (const y of M.years) { if (!inBase(y)) continue; const a = Y.get(y); for (let k = -SD_POOL; k <= SD_POOL; k++) { const j = (i + k + N) % N, v = a[j]; if (ok(v) && ok(M.mean[j])) { ss += (v - M.mean[j]) ** 2; n++; } } }
+    for (const y of M.years) { if (!inBase(y)) continue; for (let k = -SD_POOL; k <= SD_POOL; k++) { const j = (i + k + N) % N, v = poolAt(Y, y, i, k); if (ok(v) && ok(M.mean[j])) { ss += (v - M.mean[j]) ** 2; n++; } } }
     M.sd[i] = n > 2 ? Math.sqrt(ss / (n - 1)) : NaN;
   }
   for (const y of M.years) {
@@ -378,11 +386,13 @@ function model(h) {
     M.cnt[i] = arr.length; M.order[i] = arr;
   }
   // 5-day trailing mean, for annual extremes and thresholds
+  // NSIDC's 5-day value: trailing mean of the days that have data (unfilled), at least two
+  const src = s.raw || s.v;
   M.five = new Float64Array(s.v.length).fill(NaN);
   for (let i = 4; i < s.v.length; i++) {
-    let sm = 0, good = true;
-    for (let k = 0; k < 5; k++) { const v = s.v[i - k]; if (!Number.isFinite(v)) { good = false; break; } sm += v; }
-    if (good) M.five[i] = sm / 5;
+    let sm = 0, n = 0;
+    for (let k = 0; k < 5; k++) { const v = src[i - k]; if (Number.isFinite(v)) { sm += v; n++; } }
+    if (n >= 2) M.five[i] = sm / n;
   }
   M.fiveAt = dn => { const i = dn - s.d0; return i >= 0 && i < M.five.length ? M.five[i] : NaN; };
   // annual extremes
@@ -422,7 +432,7 @@ function stats(M, f) {
     const pool = [];
     for (const y of M.years) {
       if (y < BASE[0] || y > BASE[1]) continue;
-      const a = A.get(y); for (let k = -POOL; k <= POOL; k++) { const v = a[(i + k + N) % N]; if (ok(v)) pool.push(v); }
+      for (let k = -POOL; k <= POOL; k++) { const v = poolAt(A, y, i, k); if (ok(v)) pool.push(v); }
     }
     pool.sort((a, b) => a - b);
     if (pool.length >= 20) QS.forEach(q => { P[q][i] = quantile(pool, q / 100); });
@@ -1235,7 +1245,7 @@ function cardMiles() {
     `Trends: least squares over complete years, with the standard error widened for year-to-year autocorrelation.`;
   const src = `<div class="cc-card-src">Data: NSIDC Sea Ice Index v4 (G02135) · <a href="https://contextclimate.io/#/seaice-volume-explorer" target="_top" style="color:var(--tool-accent)">Volume ↗</a> · <span title="${esc(how)}">Methods</span></div>`;
   if (S.ms.view === 'peaks') {
-    const ms = msModel(), Y = msActiveYear() != null ? msActiveYear() : M.lastYear;
+    const ms = msModel(), Y = msActiveYear() != null ? msActiveYear() : Math.max(...ms.kinds.map(k => { const c = ms.K[k].comp; return c.length ? c[c.length - 1].y : 0; }));
     const rows = [];
     for (const kind of ms.kinds) {
       const K = ms.K[kind], p = K.pts.find(q => q.y === Y);

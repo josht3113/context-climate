@@ -438,8 +438,8 @@ const SECTIONS = [
       {
         tags:       ['Arctic', 'Daily'],
         title:      'Sea Ice Volume Explorer',
-        description:'Daily Arctic sea ice volume and thickness since 1979 — compare years against decade averages, and trace each year through extent and volume together.',
-        footerTags: ['PIOMAS', '1979–Present', 'Extent vs Volume'],
+        description:'Daily Arctic sea ice volume and thickness since 1979 — rank every day against the record, track annual extremes, split each year’s missing volume into thinner ice versus less ice, and trace extent and volume together.',
+        footerTags: ['PIOMAS', 'Thinner or Smaller?', 'Extent vs Volume'],
         to:         '/seaice-volume-explorer',
         thumb:      '/SeaIceVolumeExplorer_thumbnail.png',
       },
