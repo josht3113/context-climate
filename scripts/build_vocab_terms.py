@@ -29,7 +29,7 @@ CHAPTERS = [
                                      "The Sun’s Path in Sea Cliff", "The Sun’s Path at Other Latitudes"]),
     (4, "Solar System & Orbits", ["Objects in the Solar System", "How the Solar System Formed", "Gravity: Two Models",
                                   "Kepler’s Laws & Eccentricity", "Putting It Together"]),
-    (5, "The Earth–Moon System", ["The Moon’s Motions", "Phases of the Moon", "Eclipses", "Tides"]),
+    (5, "The Earth–Moon System", ["The Moon’s Motions", "Phases of the Moon", "Eclipses", "Tides", "The Moon’s Origin & Surface"]),
 ]
 
 # Tool link name (as typed in the Sheet) -> route on contextclimate.io
