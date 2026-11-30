@@ -112,6 +112,8 @@
   .st-nlist { max-height: 330px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
   .st-nrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; width: 100%; text-align: left; padding: 7px 10px; background: none; border: 0; border-bottom: 1px solid var(--color-border); color: var(--color-text-primary); cursor: pointer; font: inherit; }
   .st-nrow:last-child { border-bottom: 0; }
+  .st-nrow.is-notrack { cursor: default; } .st-nrow.is-notrack .nm { color: var(--color-text-secondary); font-weight: 500; }
+  .st-nrow.is-notrack:hover { background: none; }
   .st-nrow:hover, .st-nrow.is-active { background: rgba(232,228,217,.06); }
   .st-nrow.is-active { box-shadow: inset 3px 0 0 var(--tool-accent); }
   .st-nrow .nm { font-size: 14px; font-weight: 600; line-height: 1.25; }
@@ -339,7 +341,7 @@
         <button type="button" class="cc-btn" id="link" title="Copy a link to this view">&#128279; Copy link</button>
       </div>
 
-      <div class="cc-card-src" id="source">Storms shown: lows at least 8 mb below the pressure 470 mi around them for 24 h, plus bombs and tropical cyclones; tracks smoothed. Notable storms before 2003: ERA5 reanalysis (ECMWF / Copernicus), tracked the same way. NESIS: Kocin &amp; Uccellini (2004) and NCEI. Low centres from the NWS Weather Prediction Center surface analyses (coded surface bulletins, every 3 h, since 2003; positions to the whole degree before 2011), linked into tracks by ContextClimate. Tropical cyclone positions: <a href="https://www.ncei.noaa.gov/products/international-best-track-archive" target="_blank" rel="noopener">IBTrACS</a>. Bulletins via the <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">Iowa Environmental Mesonet</a>. Surrounding pressure: NCEP/NCAR Reanalysis 1 through March 2026, GFS analyses since. Station weather (Benchmark): hourly ASOS observations.</div>
+      <div class="cc-card-src" id="source">Storms shown: lows at least 8 mb below the pressure 470 mi around them for 24 h, plus bombs and tropical cyclones; tracks smoothed. Notable storms (1940 on): system tracks from the CNECT cyclone tracker (<a href="https://doi.org/10.1175/MWR-D-20-0417.1" target="_blank" rel="noopener">Crawford et al. 2021</a>; <a href="https://canwin-datahub.ad.umanitoba.ca/data/dataset/nsidc-extratropical-cyclone-tracking-cnect" target="_blank" rel="noopener">NSIDC/CanWIN</a>) on ERA5 (ECMWF / Copernicus), the months since the published record run by ContextClimate with the authors' code; storms in the NESIS (Kocin &amp; Uccellini 2004; NCEI) or the <a href="https://www.ncei.noaa.gov/access/monitoring/rsi/" target="_blank" rel="noopener">Regional Snowfall Index</a> (NCEI; matched to their lows with the NCEI Snowstorm Database), at or below 980 mb near the lower 48, or bombs of 1.5 Bergerons or more near the US. Low centres from the NWS Weather Prediction Center surface analyses (coded surface bulletins, every 3 h, since 2003; positions to the whole degree before 2011), linked into tracks by ContextClimate. Tropical cyclone positions: <a href="https://www.ncei.noaa.gov/products/international-best-track-archive" target="_blank" rel="noopener">IBTrACS</a>. Bulletins via the <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">Iowa Environmental Mesonet</a>. Surrounding pressure: NCEP/NCAR Reanalysis 1 through March 2026, GFS analyses since. Station weather (Benchmark): hourly ASOS observations.</div>
     </div>
   </div>
 </div>
@@ -386,6 +388,7 @@ const TYPES = [
 const LOW_NAME = { P: 'Pacific low', A: 'Alberta clipper', C: 'Colorado low', M: 'Midwest & Tennessee Valley low', G: 'Gulf low', E: 'East Coast low', N: 'Canadian low', T: 'Tropical cyclone', O: 'Low' };
 const FORMED = { P: 'the Pacific', A: 'Alberta', C: 'the lee of the Rockies', M: 'the Midwest & Tennessee Valley', G: 'the Gulf', E: 'the East Coast', N: 'Canada', T: 'the tropics' };
 function stormHeadline(s) {
+  if (s.tc && s.cnect) return s.tc === 'Unnamed' ? 'Post-tropical cyclone' : `Post-tropical ${s.tc}`;
   if (s.tc) return s.tc === 'Unnamed' ? 'Tropical cyclone' : `Tropical cyclone ${s.tc}`;
   if (s.nor) return s.bomb ? "Nor'easter · bomb cyclone" : "Nor'easter";
   if (s.bomb) return 'Bomb cyclone';
@@ -393,9 +396,17 @@ function stormHeadline(s) {
 }
 // the storm's chips, each with the hour it happened (they light up then in the animation)
 const NESIS_CAT = ['', 'Notable', 'Significant', 'Major', 'Crippling', 'Extreme'];
+const RSI_REG = { northeast: 'Northeast', 'ohio-valley': 'Ohio Valley', southeast: 'Southeast', south: 'South', 'upper-midwest': 'Upper Midwest', 'northern-rockies-and-plains': 'N. Rockies & Plains' };
+const rsiTop = r => r ? Math.max(...Object.values(r).map(v => v[1])) : 0;
+function rsiChips(r, t) {
+  if (!r) return [];
+  const e = Object.entries(r), [k, v] = e[0];
+  return [{ txt: `RSI ${v[1]} · ${RSI_REG[k] || k}${e.length > 1 ? ` +${e.length - 1}` : ''}`, t }];
+}
 function stormChips(s) {
   const out = [];
   if (s.ne) out.push({ txt: `NESIS ${s.ne[1]} · ${NESIS_CAT[s.ne[1]]}`, t: s.t0 - 1 });
+  out.push(...rsiChips(s.rsi, s.t0 - 1));
   if (FORMED[s.ty] && s.ty !== 'T') out.push({ txt: `Formed over ${FORMED[s.ty]}`, t: s.t0, col: TYPE[s.ty].col });
   if (s.nor) {
     let t = null;
@@ -520,6 +531,7 @@ function decodeStorm(r) {
     nor: f.includes('n'), bomb: f.includes('b'), jump: f.includes('j'), stat: f.includes('q'), merged: f.includes('m'),
     active: f.includes('a'), young: f.includes('y'),
     jumps: new Set(r.j || []), bw: r.bw || [], x: r.x || [], nm: r.nm || '', ne: r.ne || null, era5: r.src === 'e',
+    cnect: r.src === 'c', rsi: r.rsi || null, why: r.w || '', pt: !!r.pt, pu: r.pu ?? null,
     bm: r.bm ? { km: r.bm[0], t: r.t + r.bm[1] } : null,
     side: (r.sd || []).map(q => ({ t: q.h.map(h => r.t + h), lat: q.la.map(v => v / 10), lon: q.lo.map(v => v / 10), p: q.p })),
   };
@@ -543,16 +555,19 @@ function loadYear(y) {
   }
   return S.years.get(y);
 }
-// notable storms: ERA5 tracks before the bulletins, named WPC storms since
+// notable storms: the curated list (CNECT ERA5 tracks, 1940 on) when published; else the older notable file
+const dayH = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 3.6e6;
 function loadNotable() {
   if (!S.notableP) {
-    const v = S.index.stamp?.code;
-    S.notableP = fetchGz(`notable.json.gz${v ? `?v=${v}` : ''}`, { cache: v ? 'default' : 'no-cache' })
+    const v = S.index.stamp?.code, cur = !!S.index.curated;
+    S.notableP = fetchGz(`${cur ? 'curated' : 'notable'}.json.gz${v ? `?v=${v}` : ''}`, { cache: v ? 'default' : 'no-cache' })
       .then(doc => {
         const known = new Map();
-        for (const list of S.yearData.values()) for (const s of list) known.set(s.id, s);
+        if (!cur) for (const list of S.yearData.values()) for (const s of list) known.set(s.id, s);
         S.notable = doc.storms.map(r => known.get(r.id) || decodeStorm(r));
-        S.notableWin = [Math.min(...S.notable.map(s => s.t0)), S.latest];
+        S.events = (doc.events || []).map(e => ({ ...e, id: `e${e.a}`, t0: dayH(e.a), t1: dayH(e.b) + 21 }));
+        const end = doc.through ? dayH(doc.through) + +doc.through.slice(11, 13) : S.latest;
+        S.notableWin = [Math.min(...S.notable.map(s => s.t0)), Math.max(end, ...S.notable.map(s => s.t1))];
         return S.notable;
       })
       .catch(e => { console.error(e); S.notableP = null; return []; });
@@ -636,7 +651,10 @@ function windowOf(p, y) {
 }
 function periodWindow(p = curPeriod()) {
   let w;
-  if (p.type === 'notable') return S.notableWin || [S.first, S.latest];
+  if (p.type === 'notable') {
+    const W = S.notableWin || [S.first, S.latest];
+    return decOf(p) === 'all' ? W : [Math.max(W[0], hOf(decOf(p), 0)), Math.min(W[1], hOf(decOf(p) + 10, 0) - 3)];
+  }
   if (p.type === 'recent') w = [S.latest - p.days * 24, S.latest];
   else if (p.type === 'range') w = [p.a, p.b];
   else if (p.type === 'winter' && p.y === 'all') w = [S.first, S.latest];
@@ -653,14 +671,14 @@ function periodLabel(p = curPeriod()) {
     case 'winter': return p.y === 'all' ? `Every winter since ${firstY() - 1}–${String(firstY()).slice(2)}` : `Winter ${p.y - 1}–${String(p.y).slice(2)}`;
     case 'year': return `${p.y}`;
     case 'range': return fmtSpan(p.a, p.b);
-    case 'notable': return 'Notable storms';
+    case 'notable': return decOf(p) === 'all' ? 'Notable storms' : `Notable storms · ${decOf(p)}s`;
   }
   return '';
 }
 function periodSub(p = curPeriod()) {
   if (p.type === 'winter') return 'Oct–Apr';
   if (p.type === 'recent') return `to ${fmtH(S.latest)}`;
-  if (p.type === 'notable') return `${dOf(periodWindow(p)[0]).getUTCFullYear()} to now`;
+  if (p.type === 'notable') return decOf(p) === 'all' ? `${dOf(periodWindow(p)[0]).getUTCFullYear()} to now` : '';
   return '';
 }
 const isLive = () => { if (curPeriod().type === 'notable') return false; const w = periodWindow(); return w[1] >= S.latest - 3 && curPeriod().type !== 'winter' || (curPeriod().type === 'winter' && curPeriod().y !== 'all' && w[1] >= S.latest - 3); };
@@ -674,7 +692,7 @@ function defaultPeriod(type) {
     case 'winter': return { type, y: m >= 9 ? y + 1 : y };
     case 'year': return { type, y };
     case 'range': return { type, a: S.latest - 10 * 24, b: S.latest };
-    case 'notable': return { type };
+    case 'notable': return { type, d: NB_DECS[NB_DECS.length - 1] };
   }
 }
 // does the period fall within the record? (used by ◀ ▶)
@@ -683,8 +701,13 @@ function periodOk(p) {
   const w = p.type === 'recent' || p.type === 'range' ? null : windowOf(p, p.y);
   return !w || (w[1] >= S.first && w[0] <= S.latest);
 }
+// Notable: one decade at a time (or all)
+const NB_DECS = [1940, 1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
+const decOf = p => (p.d == null ? 'all' : p.d);
+const inDec = (p, s) => decOf(p) === 'all' || Math.floor(dOf(s.t0).getUTCFullYear() / 10) * 10 === decOf(p);
 function stepPeriod(p, dir) {
   const q = { ...p };
+  if (q.type === 'notable') { const i = NB_DECS.indexOf(decOf(q)); return i < 0 || !NB_DECS[i + dir] ? p : { ...q, d: NB_DECS[i + dir] }; }
   if (q.type === 'month') { q.m += dir; if (q.m < 0) { q.m = 11; q.y--; } if (q.m > 11) { q.m = 0; q.y++; } }
   else if (q.type === 'season') { q.s += dir; if (q.s < 0) { q.s = 3; q.y--; } if (q.s > 3) { q.s = 0; q.y++; } }
   else if (q.type === 'winter' || q.type === 'year') { if (q.y === 'all') return p; q.y += dir; }
@@ -1443,7 +1466,7 @@ async function refresh(o = {}) {
     if (p.type === 'notable') S.win = periodWindow(p);
     S.list = S.tab === 'bench'
       ? list.filter(s => s.nor && !s.stat && (!S.v2 || S.allLows || s.sig))
-      : p.type === 'notable' ? list.filter(s => inRegion(s) && S.types.has(s.ty) && (!S.nor || s.nor) && (!S.bomb || s.bomb) && (!S.pmax || s.pm <= S.pmax))
+      : p.type === 'notable' ? list.filter(s => inDec(p, s) && inRegion(s) && S.types.has(s.ty) && (!S.nor || s.nor) && (!S.bomb || s.bomb) && (!S.pmax || s.pm <= S.pmax))
       : list.filter(s => passes(s));
     if (S.sel && !S.list.includes(S.sel)) S.sel = o.keepSel ? (S.list.find(s => s.id === S.sel.id) || null) : null;
     $('map-msg').hidden = true;
@@ -1525,17 +1548,25 @@ function syncControls() {
   ['gif', 'mp4'].forEach(id => { $(id).disabled = !anim || !S.index || expJob != null || (id === 'mp4' && EXP.noVideo); });
 }
 // the dated list of notable storms (Notable period)
+function fmtDays(a, b) {
+  const A = new Date(a + 'T00:00Z'), B = new Date(b + 'T00:00Z'), y = A.getUTCFullYear();
+  return A.getUTCMonth() === B.getUTCMonth() && y === B.getUTCFullYear() ? `${MON[A.getUTCMonth()]} ${A.getUTCDate()}–${B.getUTCDate()}, ${y}`
+    : `${MON[A.getUTCMonth()]} ${A.getUTCDate()} – ${MON[B.getUTCMonth()]} ${B.getUTCDate()}, ${B.getUTCFullYear()}`;
+}
 function renderNotableList() {
   const on = S.tab === 'tracks' && curPeriod().type === 'notable';
   $('nb-sec').hidden = !on;
   if (!on) return;
-  const list = S.list.slice().sort((a, b) => a.t0 - b.t0);
+  const nofilter = S.region === 'us' && !S.nor && !S.bomb && !S.pmax && S.types.size === TYPES.length;
+  const list = S.list.concat(nofilter ? (S.events || []).filter(e => inDec(curPeriod(), e)) : []).sort((a, b) => a.t0 - b.t0);
   $('nb-n').textContent = `${list.length}`;
+  const badge = s => s.ne ? `<span class="ne" title="NESIS ${s.ne[0]}">NESIS ${s.ne[1]}</span>` : s.rsi ? `<span class="ne" title="Regional Snowfall Index">RSI ${rsiTop(s.rsi)}</span>` : '';
   let html = '', dec = null;
   for (const s of list) {
     const d = Math.floor(dOf(s.t0).getUTCFullYear() / 10) * 10;
     if (d !== dec) { html += `${dec != null ? '</div>' : ''}<div class="st-ngrp"><div class="st-ndec">${d}s</div>`; dec = d; }
-    html += `<button type="button" class="st-nrow${s === S.sel ? ' is-active' : ''}" data-id="${s.id}" role="listitem"><span class="nm">${s.nm || stormHeadline(s)}</span><span class="dt">${fmtSpan(s.t0, s.t1)} · ${s.pm} mb</span>${s.ne ? `<span class="ne" title="NESIS ${s.ne[0]}">NESIS ${s.ne[1]}</span>` : ''}</button>`;
+    if (s.n == null) { html += `<div class="st-nrow is-notrack" role="listitem"><span class="nm">${s.nm}</span><span class="dt">${fmtDays(s.a, s.b)} · no track</span>${badge(s)}</div>`; continue; }
+    html += `<button type="button" class="st-nrow${s === S.sel ? ' is-active' : ''}" data-id="${s.id}" role="listitem"><span class="nm">${s.nm || stormHeadline(s)}</span><span class="dt">${fmtSpan(s.t0, s.t1)} · ${s.pm} mb</span>${badge(s)}</button>`;
   }
   if (dec != null) html += '</div>';
   const box = $('nb-list'), keep = box.scrollTop;
@@ -1561,6 +1592,7 @@ function renderStormCard() {
     `<div class="sc-tile"><div class="l">${s.active ? 'So far' : 'Lasted'}</div><div class="v">${days < 2 ? Math.round(days * 24) + '<small>h</small>' : days.toFixed(1) + '<small>days</small>'}</div></div>` +
     `<div class="sc-tile"><div class="l">Travelled</div><div class="v">${fmtN(s.L / KM_MI)}<small>mi</small></div></div>` +
     `</div>`;
+  if (s.rsi && Object.keys(s.rsi).length > 1) html += `<div class="sc-line">Regional Snowfall Index: ${Object.entries(s.rsi).map(([k, v]) => `${RSI_REG[k] || k} <b>${v[1]}</b>`).join(' · ')}</div>`;
   if (S.tab === 'bench' && s.bm) {
     const mi = Math.round(Math.abs(s.bm.km) / KM_MI), side = benchSide(s.bm.km);
     html += `<div class="sc-line">${side === 'over' ? `Passed <b>over the benchmark</b> (${mi} mi)` : `Passed <b>${mi} mi ${side}</b> the benchmark`} · ${fmtH(s.bm.t)}</div>`;
@@ -1719,7 +1751,7 @@ function renderPick() {
     const yrs = []; for (let y = ly; y >= fy; y--) yrs.push(opt(y, y, y === p.y));
     html = arrows(`<select class="st-select" id="pk-y">${yrs.join('')}</select>`);
   } else if (p.type === 'notable') {
-    html = '';
+    html = arrows(`<select class="st-select" id="pk-d"><option value="all"${decOf(p) === 'all' ? ' selected' : ''}>All decades</option>${NB_DECS.slice().reverse().map(d => opt(d, `${d}s`, d === decOf(p))).join('')}</select>`);
   } else {
     const d = h => dOf(h).toISOString().slice(0, 10), mn = d(S.first), mx = d(S.latest);
     html = `<input type="date" class="st-date" id="pk-a" min="${mn}" max="${mx}" value="${d(p.a)}" aria-label="From"><span class="where-sub">to</span><input type="date" class="st-date" id="pk-b" min="${mn}" max="${mx}" value="${d(p.b)}" aria-label="To">`;
@@ -1731,6 +1763,7 @@ function renderPick() {
   $('pk-days')?.addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) go({ type: 'recent', days: +b.dataset.d }); });
   $('pk-m')?.addEventListener('change', e => go({ ...curPeriod(), m: +e.target.value }));
   $('pk-s')?.addEventListener('change', e => go({ ...curPeriod(), s: +e.target.value }));
+  $('pk-d')?.addEventListener('change', e => go({ type: 'notable', d: e.target.value === 'all' ? null : +e.target.value }));
   $('pk-y')?.addEventListener('change', e => go({ ...curPeriod(), y: e.target.value === 'all' ? 'all' : +e.target.value }));
   const dates = () => {
     const a = Date.parse($('pk-a').value + 'T00:00Z') / HOUR, b = Date.parse($('pk-b').value + 'T21:00Z') / HOUR;
@@ -2004,7 +2037,7 @@ function encPeriod(p) {
     case 'winter': return `winter:${p.y}`;
     case 'year': return `year:${p.y}`;
     case 'range': return `range:${dOf(p.a).toISOString().slice(0, 10)}_${dOf(p.b).toISOString().slice(0, 10)}`;
-    case 'notable': return 'notable:all';
+    case 'notable': return `notable:${decOf(p)}`;
   }
 }
 function decPeriod(s, bench) {
@@ -2016,7 +2049,7 @@ function decPeriod(s, bench) {
   else if (t === 'season') { const [y, k] = v.split('-'); const s2 = SEASONS.findIndex(x => x.k === k); if (+y && s2 >= 0) p = { type: t, y: +y, s: s2 }; }
   else if (t === 'winter') p = v === 'all' ? (bench ? { type: t, y: 'all' } : null) : (+v ? { type: t, y: +v } : null);
   else if (t === 'year' && +v) p = { type: t, y: +v };
-  else if (t === 'notable' && !bench) p = { type: t };
+  else if (t === 'notable' && !bench) p = { type: t, d: NB_DECS.includes(+v) ? +v : null };
   else if (t === 'range') { const [a, b] = v.split('_').map(x => Date.parse(x + 'T00:00Z') / HOUR); if (isFinite(a) && isFinite(b) && b >= a) p = { type: t, a: Math.max(S.first, a), b: Math.min(S.latest, b + 21) }; }
   return p && periodOk(p) ? p : null;
 }
@@ -2921,6 +2954,8 @@ function footText() {
   if (S.tab === 'density') return `${base} · ENSO/NAO/PNA: NOAA CPC`;
   if (S.tab === 'bench' && S.station) return `${base} · ${S.station.id} hourly ASOS observations`;
   if (S.sel && S.sel.era5) return 'Low centres: ERA5 reanalysis (ECMWF / Copernicus) · tracks: ContextClimate';
+  if ((S.sel && S.sel.cnect) || (!S.sel && S.tab === 'tracks' && curPeriod().type === 'notable' && S.index?.curated))
+    return 'Tracks: CNECT (Crawford et al. 2021) on ERA5 (ECMWF / Copernicus) · NESIS & RSI: NOAA NCEI · tropical: IBTrACS';
   return `${base} · tropical positions: IBTrACS`;
 }
 function headTitle() {
