@@ -216,8 +216,14 @@ def read_roster():
 
 # ── build ──────────────────────────────────────────────────────────────
 def season_year_today():
+    """Season year of the newest possible data (yesterday), plus today.
+
+    Daily means for today don't exist yet, so on Dec 1 the latest data still
+    belong to the season year that just ended, and that year gets its Nov 30.
+    """
     t = dt.datetime.now(dt.timezone(dt.timedelta(hours=-5))).date()   # US Eastern (standard)
-    return sy_of(t.year, t.month - 1), t
+    y = t - dt.timedelta(days=1)
+    return sy_of(y.year, y.month - 1), t
 
 def means_for(days, sy, end):
     start = dt.date(sy, 12, 1)
@@ -253,6 +259,7 @@ def pick_end(raw_by_id, sy, today):
 
 def build_full(roster, workers):
     sy, today = season_year_today()
+    cur_sy = sy                       # shares always use years before the calendar's season year
     raw, failed = {}, []
     def job(st):
         return st['id'], parse_rows(acis(st['id'], 'por', 'por'))
@@ -266,6 +273,10 @@ def build_full(roster, workers):
                 failed.append(str(e))
     print(f'Fetched {len(raw)} of {len(roster)} stations ({len(failed)} failed)')
     end = pick_end(raw, sy, today)
+    if end is None:                   # new season year with no data yet: keep showing the last one
+        print(f'No data yet for season year {sy}; building {sy - 1} instead.')
+        sy -= 1
+        end = pick_end(raw, sy, today)
     if end is None:
         sys.exit('No current season-year data at all — not writing.')
     out = []
@@ -279,7 +290,7 @@ def build_full(roster, workers):
             if t is None:
                 break
             thr[str(p)] = t
-            blocks, nc = shares(days, t, sy)
+            blocks, nc = shares(days, t, cur_sy)
             shr[str(p)] = enc_shares(blocks)
             ncomp = nc
         if len(thr) != len(PERIODS):
@@ -291,9 +302,10 @@ def build_full(roster, workers):
 def build_daily(roster, prev, workers):
     sy, today = season_year_today()
     keep = {s['id']: s for s in prev['stations']}
+    first = min(sy, prev.get('seasonYear', sy))   # across a rollover, fetch both season years
     raw, failed = {}, []
     def job(st):
-        return st['id'], parse_rows(acis(st['id'], f'{sy}-12-01', today.isoformat()))
+        return st['id'], parse_rows(acis(st['id'], f'{first}-12-01', today.isoformat()))
     todo = [s for s in roster if s['id'] in keep]
     with cf.ThreadPoolExecutor(workers) as ex:
         for fut in cf.as_completed([ex.submit(job, s) for s in todo]):
@@ -304,6 +316,10 @@ def build_daily(roster, prev, workers):
                 failed.append(str(e))
     print(f'Fetched {len(raw)} of {len(todo)} stations ({len(failed)} failed)')
     end = pick_end(raw, sy, today)
+    if end is None and prev.get('seasonYear') == sy - 1:   # new season year with no data yet
+        print(f'No data yet for season year {sy}; keeping {sy - 1}.')
+        sy -= 1
+        end = pick_end(raw, sy, today)
     if end is None:
         sys.exit('No current season-year data at all — not writing.')
     out = []
