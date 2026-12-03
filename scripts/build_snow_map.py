@@ -13,11 +13,18 @@ the same record the Snow Frequency tool loads):
     in 1991-2020, per field.
   * This season: daily snowfall (hail screen applied) and snow depth from
     Jul 1 of the current season to the latest day.
+  * To date (from Jul 1): the 1991-2020 average snowfall to date (`nt`), the
+    median first date of each threshold (`fm`), and for every day of this
+    season a rank category of snowfall to date (`rs`) and of days with >= 1"
+    on the ground (`rc`) against the station's own complete seasons. Rules
+    are mirrored in public/snow-map.html (the station card recomputes ranks
+    from the same ACIS record).
 
 Modes
   --mode full   period-of-record fetch per station; rebuilds everything
                 (monthly, or when no data file exists yet).
-  --mode daily  fetches only the current season per station; normals are kept.
+  --mode daily  fetches the record too (ranks need every season) but keeps the
+                smoothed chance normals from the last full build.
   --selftest    checks the frequency code on synthetic data.
   --acis-dir    read <dir>/<ID>.json instead of calling ACIS (tests).
 
@@ -52,6 +59,12 @@ B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 MISSING, TRACE_CODE = 4095, 4094
 Q = 20                                            # chance stored in 0.05 % steps
 MIN_STATIONS = 300
+
+# to date (season totals from Jul 1)
+SEP1 = 62                                         # completeness window starts Sep 1
+MAX_MISS, MAX_GAP = 0.15, 5                       # site rule: <= 15% missing, no gap > 5 days
+MIN_RANK = 20                                     # seasons needed to rank a day
+CAT_INCOMPLETE, CAT_NONE = '7', '8'               # rank codes 0..6: record low .. record high
 EASTERN = dt.timezone(dt.timedelta(hours=-5))
 
 
@@ -185,6 +198,153 @@ def encode_layer(curve):
     return lo, ''.join(enc_chance(curve[i]) for i in range(lo, hi + 1))
 
 
+# ── to date ────────────────────────────────────────────────────────────
+def base_seasons(S, key, cur_sy):
+    return [sy for sy in sorted(S) if BASE[0] <= sy <= BASE[1] and sy < cur_sy and month_complete(S[sy][key], sy)]
+
+def increments(arr, field):
+    """Per slot (366, Feb 29 at 365): the amount a day adds to the season total
+    (snowfall >= 0.1", or 1 for a day with >= 1" on the ground); NaN = missing."""
+    if field == 'snow':
+        return [x if math.isnan(x) else (x if x >= 0.1 - 1e-6 else 0.0) for x in arr]
+    return [x if math.isnan(x) else (1.0 if x >= 1 - 1e-6 else 0.0) for x in arr]
+
+def to_date(inc):
+    """Season total to date at each slot 0..364 (Feb 29 counts from Mar 1) and
+    whether that total is complete: Sep 1 .. slot has <= 15% of days missing
+    and no run of more than 5 missing days."""
+    cum, ok = [0.0] * NS, [False] * NS
+    t = miss = run = runmax = 0
+    f29 = 0.0 if math.isnan(inc[FEB29]) else inc[FEB29]
+    for i in range(NS):
+        x = inc[i]
+        if not math.isnan(x):
+            t += x
+        if i == 243:
+            t += f29
+        if i >= SEP1:
+            if math.isnan(x):
+                miss += 1; run += 1; runmax = max(runmax, run)
+            else:
+                run = 0
+            ok[i] = miss <= MAX_MISS * (i - SEP1 + 1) + 1e-9 and runmax <= MAX_GAP
+        cum[i] = t
+    return cum, ok
+
+def rnd(field, v):
+    return round(v, 1) if field == 'snow' else round(v)
+
+def rank_category(v, base, allv):
+    """'0' record low .. '6' record high. Records: against every complete season;
+    bands: mid-percentile against 1991-2020, ties resolved toward 50% so a
+    common value (0" in early December) reads as near normal."""
+    if len(base) < MIN_RANK:
+        return CAT_NONE
+    if len(allv) >= MIN_RANK:                       # a record, or a tie with one other season
+        mx, mn = max(allv), min(allv)
+        if v > 0 and (v > mx or (v == mx and allv.count(mx) == 1)):
+            return '6'
+        if v < mn or (v == mn and allv.count(mn) == 1):
+            return '0'
+    n = len(base)
+    lo = sum(1 for b in base if b < v) / n * 100
+    hi = sum(1 for b in base if b <= v) / n * 100
+    p = min(max(50.0, lo), hi)
+    return '1' if p < 10 else '2' if p < 100 / 3 else '3' if p <= 200 / 3 else '4' if p <= 90 else '5'
+
+def normal_to_date(S, sys_):
+    """1991-2020 average snowfall to date at each slot: the running sum of the
+    mean daily snowfall of the base seasons."""
+    cum, t = [0.0] * NS, 0.0
+    f29 = sum(x for sy in sys_ for x in [increments(S[sy]['v'], 'snow')[FEB29]] if not math.isnan(x)) / len(sys_)
+    incs = [increments(S[sy]['v'], 'snow') for sy in sys_]
+    for i in range(NS):
+        vals = [a[i] for a in incs if not math.isnan(a[i])]
+        t += sum(vals) / len(vals) if vals else 0.0
+        if i == 243:
+            t += f29
+        cum[i] = t
+    return cum
+
+def encode_cum(cum):
+    """Tenths, 2 chars per slot from Jul 1, trimmed where the total stops rising."""
+    q = [min(4093, int(round(x * 10))) for x in cum]
+    L = next(i for i in range(NS) if q[i] == q[-1]) + 1          # monotone: constant from here on
+    return ''.join(enc2(x) for x in q[:L])
+
+def first_median(S, sys_, key, mn):
+    """Slot by which half the base seasons had reached the threshold
+    (-1 when fewer than half ever do)."""
+    order = list(range(FEB28 + 1)) + [FEB29] + list(range(FEB28 + 1, NS))   # calendar order
+    firsts = []
+    for sy in sys_:
+        a = S[sy][key]
+        f = next((i for i in order if not math.isnan(a[i]) and a[i] >= mn - 1e-6), None)
+        firsts.append(math.inf if f is None else (FEB28 if f == FEB29 else f))
+    firsts.sort()
+    m = firsts[math.ceil(len(firsts) / 2) - 1]
+    return -1 if m == math.inf else m
+
+def season_slots(rows, sy, end):
+    """This season (Jul 1 .. end) as a 366-slot season like seasons_from_rows,
+    plus the slot of each real day."""
+    S = seasons_from_rows([r for r in rows if dt.date(sy, 7, 1).isoformat() <= r[0] <= end.isoformat()])
+    e = S.get(sy, {'v': [math.nan] * 366, 'd': [math.nan] * 366})
+    days = []
+    day = dt.date(sy, 7, 1)
+    while day <= end:
+        days.append(slot_of(day.month, day.day))
+        day += dt.timedelta(days=1)
+    return e, days
+
+def rank_codes(S, cur, days, field, cur_sy):
+    """One code per day of this season for the season total to date."""
+    key = 'v' if field == 'snow' else 'd'
+    hist = []
+    for sy in sorted(S):
+        if sy >= cur_sy:
+            continue
+        cum, ok = to_date(increments(S[sy][key], field))
+        hist.append((sy, cum, ok))
+    inc = increments(cur[key], field)
+    cum, ok = to_date(inc)
+    out = []
+    for sl in days:
+        if sl == FEB29:                                   # Feb 29: ranked against Feb 28, total includes the day
+            i, v = FEB28, cum[FEB28] + (0.0 if math.isnan(inc[FEB29]) else inc[FEB29])
+        else:
+            i, v = sl, cum[sl]
+        if i < SEP1:
+            out.append(CAT_NONE)
+            continue
+        if not ok[i]:
+            out.append(CAT_INCOMPLETE)
+            continue
+        allv = [rnd(field, c[i]) for _, c, o in hist if o[i]]
+        base = [rnd(field, c[i]) for sy, c, o in hist if o[i] and BASE[0] <= sy <= BASE[1]]
+        out.append(rank_category(rnd(field, v), base, allv))
+    return ''.join(out)
+
+def station_to_date(rows, cur_sy, end, has):
+    """nt / fm / rs / rc for one station; `has` = [snowfall normal?, cover normal?]."""
+    S = seasons_from_rows(rows)
+    cur, days = season_slots(rows, cur_sy, end)
+    out = {'fm': {}}
+    for fi, field in enumerate(('snow', 'cover')):
+        if not has[fi]:
+            continue
+        key = 'v' if field == 'snow' else 'd'
+        sys_ = base_seasons(S, key, cur_sy)
+        if len(sys_) < MIN_SEASONS:
+            continue
+        if field == 'snow':
+            out['nt'] = encode_cum(normal_to_date(S, sys_))
+        for name, mn in LAYERS[field]:
+            out['fm'][name] = first_median(S, sys_, key, mn)
+        out['rs' if field == 'snow' else 'rc'] = rank_codes(S, cur, days, field, cur_sy)
+    return out
+
+
 # ── fetch ──────────────────────────────────────────────────────────────
 ACIS_DIR = None
 
@@ -232,7 +392,10 @@ def obs_for(rows, sy, end):
     start = dt.date(sy, 7, 1)
     n = (end - start).days + 1
     v, d = [math.nan] * n, [math.nan] * n
+    lo = start.isoformat()
     for r in rows:
+        if r[0] < lo:
+            continue
         day = dt.date.fromisoformat(r[0])
         k = (day - start).days
         if not 0 <= k < n:
@@ -248,8 +411,11 @@ def pick_end(rows_by_id, sy, today):
     snowfall that week (airport snowfall arrives later in the morning than temperature)."""
     start = dt.date(sy, 7, 1)
     have = {}
+    lo = start.isoformat()
     for sid, rows in rows_by_id.items():
         for r in rows:
+            if r[0] < lo:
+                continue
             if math.isnan(parse_val(r[1])):
                 continue
             day = dt.date.fromisoformat(r[0])
@@ -315,14 +481,17 @@ def build_full(roster, workers):
         s = dict(st)
         s.update(station_normals(rows, sy))
         s['ov'], s['od'] = obs_for(rows, sy, end)
+        s.update(station_to_date(rows, sy, end, ['s01' in s['cv'], 'c1' in s['cv']]))
         out.append(s)
     return dict(seasonYear=sy, start=f'{sy}-07-01', end=end.isoformat(), base=list(BASE), stations=out), failed
 
 def build_daily(roster, prev, workers):
+    """The record is fetched every day (ranks need every season); the smoothed
+    chance normals are kept from the last full build."""
     sy, today = season_today()
     keep = {s['id']: s for s in prev['stations']}
     todo = [s for s in roster if s['id'] in keep]
-    raw, failed = fetch_all(todo, f'{sy}-07-01', workers)
+    raw, failed = fetch_all(todo, 'por', workers)
     print(f'Fetched {len(raw)} of {len(todo)} stations ({len(failed)} failed)')
     end = pick_end(raw, sy, today)
     if end is None:
@@ -332,14 +501,22 @@ def build_daily(roster, prev, workers):
     for st in todo:
         s = dict(keep[st['id']])
         s.update(id=st['id'], name=st['name'], st=st['st'], lat=st['lat'], lon=st['lon'])
+        s.pop('rs', None)
+        s.pop('rc', None)
         if st['id'] in raw:
-            s['ov'], s['od'] = obs_for(raw[st['id']], sy, end)
-        elif prev.get('seasonYear') == sy:
-            pad = enc2(MISSING) * n
-            s['ov'] = (s['ov'] + pad)[:2 * n]
-            s['od'] = (s['od'] + pad)[:2 * n]
+            rows = raw[st['id']]
+            s['ov'], s['od'] = obs_for(rows, sy, end)
+            for k in ('nt', 'fm'):
+                s.pop(k, None)
+            s.update(station_to_date(rows, sy, end, ['s01' in s['cv'], 'c1' in s['cv']]))
         else:
-            s['ov'] = s['od'] = enc2(MISSING) * n
+            pad = enc2(MISSING) * n
+            same = prev.get('seasonYear') == sy
+            s['ov'] = (s['ov'] + pad)[:2 * n] if same else pad
+            s['od'] = (s['od'] + pad)[:2 * n] if same else pad
+            for k, has in (('rs', 's01' in s['cv']), ('rc', 'c1' in s['cv'])):
+                if has and 'fm' in s:
+                    s[k] = CAT_INCOMPLETE * n
         out.append(s)
     return dict(seasonYear=sy, start=f'{sy}-07-01', end=end.isoformat(), base=list(BASE), stations=out), failed
 
@@ -350,6 +527,7 @@ def validate(data, min_stations=MIN_STATIONS):
     n = (dt.date.fromisoformat(data['end']) - dt.date.fromisoformat(data['start'])).days + 1
     with_snow = sum(1 for s in st if 's01' in s['cv'])
     with_cover = sum(1 for s in st if 'c1' in s['cv'])
+    with_rank = sum(1 for s in st if 'rs' in s)
     for s in st:
         if len(s['ov']) != 2 * n or len(s['od']) != 2 * n:
             sys.exit(f"{s['id']}: obs length {len(s['ov'])}/{len(s['od'])} != {2 * n}")
@@ -361,9 +539,21 @@ def validate(data, min_stations=MIN_STATIONS):
                 v = (B64.index(s['cv'][name][2 * i]) << 6) | B64.index(s['cv'][name][2 * i + 1])
                 if v > 2000:
                     sys.exit(f"{s['id']}: {name} chance {v / Q}% out of range")
+        for k, lay in (('rs', 's01'), ('rc', 'c1')):
+            if k in s and (len(s[k]) != n or set(s[k]) - set('012345678') or lay not in s['cv']):
+                sys.exit(f"{s['id']}: bad {k} ({len(s[k])} codes for {n} days)")
+        if 'nt' in s:
+            q = [(B64.index(s['nt'][2 * i]) << 6) | B64.index(s['nt'][2 * i + 1]) for i in range(len(s['nt']) // 2)]
+            if not q or len(q) > NS or any(b < a for a, b in zip(q, q[1:])) or q[-1] > 4093:
+                sys.exit(f"{s['id']}: bad normal to date")
+        for name, sl in s.get('fm', {}).items():
+            if not -1 <= sl < NS:
+                sys.exit(f"{s['id']}: bad first-date median for {name}")
     if with_snow < 0.25 * len(st):
         sys.exit(f'Only {with_snow} of {len(st)} stations have snowfall normals — not writing.')
-    print(f"OK: {len(st)} stations ({with_snow} with snowfall normals, {with_cover} with snow-cover normals), "
+    if with_rank < 0.8 * with_snow:
+        sys.exit(f'Only {with_rank} of {with_snow} stations with snowfall normals have ranks — not writing.')
+    print(f"OK: {len(st)} stations ({with_snow} with snowfall normals, {with_cover} with snow-cover normals, {with_rank} ranked), "
           f"{data['start']} → {data['end']} ({n} days)")
 
 
@@ -400,6 +590,41 @@ def selftest():
     a, b = obs_for(rows, 2021, dt.date(2022, 6, 30))
     assert len(a) == len(b) == 2 * 365
     assert enc_snow(TRACE) == enc2(TRACE_CODE) and enc_depth(0.0) == enc2(0)
+    # to date: 3" every Jan 15 (+ the Feb 29s) -> normal to Jan 15 = 3.0, to Jun 30 = 3 + 8 * 1 / 30
+    sys_ = base_seasons(S, 'v', 2026)
+    nt = normal_to_date(S, sys_)
+    assert abs(nt[j15 - 1]) < 1e-9 and abs(nt[j15] - 3.0) < 1e-9 and abs(nt[-1] - (3 + 8 / 30)) < 1e-9, (nt[j15], nt[-1])
+    q = encode_cum(nt)
+    assert len(q) // 2 == 244, len(q)                   # rises on Mar 1 (Feb 29s), flat after
+    assert first_median(S, sys_, 'v', 3.0) == j15 and first_median(S, sys_, 'v', 6.0) == -1
+    assert first_median(S, sys_, 'v', 1.0) == j15            # Feb 29 never comes before Jan 15
+    # completeness: 6 missing days in a row fails; 5 passes
+    inc = [0.0] * 366
+    for i in range(100, 105):
+        inc[i] = math.nan
+    _, ok = to_date(inc)
+    assert ok[104] and ok[200]
+    inc[105] = math.nan
+    _, ok = to_date(inc)
+    assert not ok[105] and not ok[300]
+    inc = [0.0] * 366
+    inc[62] = math.nan
+    _, ok = to_date(inc)
+    assert not ok[62] and not ok[67] and ok[68]           # 1 of 7 days missing = 14%
+    # categories: ties lean to normal; records against all seasons
+    base = [0.0] * 18 + [1.0] * 6 + [5.0] * 6
+    assert rank_category(0.0, base, base) == '3'          # 60% of seasons had nothing
+    assert rank_category(9.0, base, base + [8.0]) == '6' and rank_category(5.0, base, base + [8.0]) == '4'
+    assert rank_category(1.0, base, base) == '3' and rank_category(0.0, base[:10], base) == CAT_NONE
+    lin = [float(x) for x in range(30)]
+    assert [rank_category(v, lin, lin + [-1.0, 99.0]) for v in (0, 3, 10, 15, 25, 29)] == ['1', '2', '3', '3', '4', '5']
+    assert rank_category(-2.0, lin, lin) == '0' and rank_category(29.0, lin, lin) == '6' and rank_category(0.0, lin, lin) == '0'
+    assert rank_category(5.0, base, base + [5.0]) == '4'      # tied with 7 seasons: not a record
+    # rank codes on the synthetic record: this season = 2021, through Jan 20
+    cur, days = season_slots(rows, 2021, dt.date(2022, 1, 20))
+    codes = rank_codes(S, cur, days, 'snow', 2021)
+    assert len(codes) == len(days) and codes[0] == CAT_NONE
+    assert codes[days.index(j15) - 1] == '3' and codes[days.index(j15)] == '3', codes[-10:]
     print('selftest OK')
 
 

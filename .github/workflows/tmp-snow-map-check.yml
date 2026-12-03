@@ -1,0 +1,33 @@
+# TEMPORARY (snow-map-to-date branch only): real full + daily builds and ACIS
+# fixtures as artifacts. Removed before merge.
+on:
+  push:
+    branches: [snow-map-to-date]
+    paths: ['scripts/build_snow_map.py', '.github/workflows/tmp-snow-map-check.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python3 scripts/build_snow_map.py --selftest
+      - name: Full build
+        run: |
+          mkdir -p out
+          /usr/bin/time -v python3 scripts/build_snow_map.py --mode full --out out/full.json 2>&1 | tail -40
+      - name: Daily build on top of it
+        run: |
+          cp out/full.json out/daily.json
+          /usr/bin/time -v python3 scripts/build_snow_map.py --mode daily --out out/daily.json 2>&1 | tail -40
+      - name: ACIS fixtures
+        run: |
+          mkdir -p out/acis
+          for s in KISP KBUF KDEN KATL KMSP KBOS KNYC PANC KSYR KMQT KBTV KORD; do
+            curl -s -X POST https://data.rcc-acis.org/StnData -H 'Content-Type: application/json' \
+              -d "{\"sid\":\"$s\",\"sdate\":\"por\",\"edate\":\"por\",\"elems\":[{\"name\":\"snow\"},{\"name\":\"mint\"},{\"name\":\"snwd\"}]}" > out/acis/$s.json
+            ls -la out/acis/$s.json
+          done
+      - uses: actions/upload-artifact@v4
+        with: {name: snow-map-check, path: out}
