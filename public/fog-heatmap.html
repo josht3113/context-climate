@@ -326,6 +326,8 @@
 </div>
 
 <script src="iem-climo.js"></script>
+<script src="hourly-qc.js"></script>
+<script src="hourly-archive.js"></script>
 <script>
 'use strict';
 // ═══════════════════════════════════════════════════════════════
@@ -449,6 +451,8 @@ let tsCount     = null;   // fog-only counts [doy][hour]
 let dataCount   = null;
 let brCount     = null;   // mist-only additional counts [doy][hour]
 let includeBR   = false;  // default: FG only
+let singleToken = 0;      // bumped each loadSingleYear() call
+let singleFromArchive = false; // single year came from the archive (mist then loads from IEM on demand)
 
 // Auto-scale: stretch the color gradient to this view's actual max probability
 // instead of the fixed 0–MAX_PROB range, so low-frequency stations aren't
@@ -576,6 +580,31 @@ function parseIEM(text) {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// HOURLY ARCHIVE (hourly-archive.js) — every year this tool shows is archived.
+// One entry per clock hour that has any report (routine METARs and SPECIs),
+// with the weather-code bits of every report in that hour: fog (FG, incl. MIFG/BCFG/PRFG/VCFG/FZFG); mist (BR) is not in the archive and comes from IEM when switched on.
+// Quality-controlled on load. Returns obs in parseIEM's shape, or null when the
+// archive can't supply the year (the IEM path is then used instead).
+// ═══════════════════════════════════════════════════════════════
+const WX = { rain: 1, snow: 2, fzra: 4, sleet: 8, ts: 16, fog: 32, smoke: 64, haze: 128 };
+async function archiveObs(year, id = activeStationId) {
+  try {
+    if (!(await HourlyArchive.covers(id, year))) return null;
+    const cy = await HourlyArchive.clockYear(id, STATIONS[id].tz, year);
+    if (!cy) return null;
+    const out = [], t0 = Date.UTC(year, 0, 1);
+    for (let i = 0; i < cy.n; i++) {
+      const w = cy.wx[i];
+      if (w !== w) continue;                       // no report this hour
+      const d = new Date(t0 + i * 3600000);
+      const doy = getDOY0(year, d.getUTCMonth() + 1, d.getUTCDate()), hour = d.getUTCHours();
+      out.push({ doy, hour, hasTS: (w & WX.fog) !== 0, hasBR: false });
+    }
+    return out;
+  } catch (e) { return null; }
+}
+
+// ═══════════════════════════════════════════════════════════════
 // DATA AGGREGATION
 // ═══════════════════════════════════════════════════════════════
 function initGrids() {
@@ -604,7 +633,7 @@ function processYear(obs, grids) {
       if (yData[idx]) {
         dataCount[d][h]++;
         if (yFG[idx]) tsCount[d][h]++;
-        if (yBR[idx]) brCount[d][h]++;
+        else if (yBR[idx]) brCount[d][h]++;   // mist hours without fog, so fog + mist never double-counts
       }
     }
   }
@@ -958,6 +987,20 @@ async function loadClimatology() {
   document.getElementById('title-period').textContent  = `${CLIMO_START}–${CLIMO_END}`;
   document.getElementById('footer-tz').textContent     = `${st.tzLabel} Local Time`;
 
+  if (!climoCache.has(requestStationId) && await HourlyArchive.station(requestStationId).catch(() => null)) {
+    const aG = initGrids();
+    showLoading(`Loading ${CLIMO_START}–${CLIMO_END}…`);
+    let ok = true;
+    for (let y = CLIMO_START; y <= CLIMO_END && ok; y++) {
+      const obs = await archiveObs(y, requestStationId);
+      if (myToken !== loadToken) return;
+      if (obs) processYear(obs, aG);
+      else ok = await HourlyArchive.lstYear(requestStationId, y).then(L => !L).catch(() => false);   // a year the archive has no record for (e.g. a station gap) is not a failure
+      setProgress(Math.round(100 * (y - CLIMO_START + 1) / TOTAL_YEARS), `Loading ${CLIMO_START}–${CLIMO_END}… ${y - CLIMO_START + 1} of ${TOTAL_YEARS} years`);
+    }
+    if (ok) { climoCache.set(requestStationId, { tsCount: aG.tsCount, dataCount: aG.dataCount, brCount: aG.brCount, mist: false }); hideLoading(); }
+  }
+
   // Return cached data immediately if available
   if (!climoCache.has(requestStationId)) {
     const saved = await IEMClimo.cacheGet(CLIMO_TOOL, requestStationId, CLIMO_START, CLIMO_END);
@@ -968,6 +1011,7 @@ async function loadClimatology() {
     const c = climoCache.get(requestStationId);
     tsCount = c.tsCount; dataCount = c.dataCount; brCount = c.brCount;
     renderHeatmap(); renderLegend(); updateStats();
+    if (includeBR && c.mist === false) loadMistClimatology();
     return;
   }
 
@@ -1024,10 +1068,15 @@ async function loadSingleYear(year) {
   document.getElementById('footer-tz').textContent     = `${st.tzLabel} Local Time`;
   showLoading(`Loading ${year} data…`);
 
+  const myToken = ++singleToken;
   try {
-    const csv = await IEMClimo.fetchRangeChunked(fetchRangeCSV, year, year);
-    const byYear = parseIEM(csv);
-    const obs = byYear.get(year) || [];
+    let obs = await archiveObs(year);
+    singleFromArchive = !!obs;
+    if (!obs) {
+      const csv = await IEMClimo.fetchRangeChunked(fetchRangeCSV, year, year);
+      obs = parseIEM(csv).get(year) || [];
+    }
+    if (myToken !== singleToken) return;
 
     singleGrid   = new Uint8Array(366 * 24);
     singleGridBR = new Uint8Array(366 * 24);
@@ -1035,16 +1084,112 @@ async function loadSingleYear(year) {
       if (hasTS) singleGrid[doy * 24 + hour] = 1;
       if (hasTS || hasBR) singleGridBR[doy * 24 + hour] = 1;
     }
+    if (singleFromArchive && mistSingle.has(activeStationId + '|' + year)) addMistSingle(mistSingle.get(activeStationId + '|' + year));
 
     hideLoading();
     renderHeatmap();
     renderLegend();
     updateStats();
+    if (includeBR && singleFromArchive && !mistSingle.has(activeStationId + '|' + year)) loadMistSingle(year);
   } catch (err) {
     document.getElementById('loading-text').textContent = 'Failed to load data.';
     document.getElementById('error-text').textContent = err.message;
     document.getElementById('error-text').style.display = 'block';
     console.error(err);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MIST (BR) ON DEMAND — the archive has fog but no mist code, so mist hours
+// come from IEM only while "Include mist" is on. Same report set as the
+// archive (routine METARs + SPECIs). A mist hour adds to the fog count only
+// where the archive shows a report and no fog, so the two never double-count.
+// ═══════════════════════════════════════════════════════════════
+const MIST_TOOL  = CLIMO_TOOL + '-mist';     // IndexedDB namespace for mist-only counts
+const mistSingle = new Map();                // "ICAO|year" -> Uint8Array(366*24) mist hours
+let mistToken = 0, mistLoading = false;
+
+async function fetchMistCSV(y1, y2) {
+  const resp = await fetch(buildIEMUrl(y1, y2) + '&report_type=3&report_type=4');
+  if (!resp.ok) { const e = new Error(`HTTP ${resp.status}`); e.status = resp.status; throw e; }
+  return resp.text();
+}
+
+function mistHours(obs) {
+  const br = new Uint8Array(366 * 24);
+  for (const o of obs || []) if (o.hasBR) br[o.doy * 24 + o.hour] = 1;
+  return br;
+}
+
+function addMistSingle(br) {
+  for (let i = 0; i < br.length; i++) if (br[i]) singleGridBR[i] = 1;
+}
+
+async function loadMistClimatology() {
+  const id = activeStationId, c = climoCache.get(id);
+  if (!c || c.mist !== false) return;
+  const my = ++mistToken;
+  const stale = () => my !== mistToken || id !== activeStationId || mode !== 'climatology' || !includeBR;
+  mistLoading = true;
+  try {
+    let saved = await IEMClimo.cacheGet(MIST_TOOL, id, CLIMO_START, CLIMO_END);
+    if (stale()) return;
+    if (!saved) {
+      showLoading(`Fetching mist reports ${CLIMO_START}–${CLIMO_END} from IEM…`);
+      const csv = await IEMClimo.fetchRangeChunked(fetchMistCSV, CLIMO_START, CLIMO_END, {
+        isStale: stale,
+        onProgress: (done, total) => setProgress(Math.round(90 * done / total),
+          `Fetching mist reports ${CLIMO_START}–${CLIMO_END} from IEM… ${done} of ${total} years`),
+      });
+      if (csv === null || stale()) return;
+      const byYear = parseIEM(csv);
+      const br = Array.from({ length: 366 }, () => new Int16Array(24));
+      for (let y = CLIMO_START; y <= CLIMO_END; y++) {
+        const fg = await archiveObs(y, id);       // decade files are already in memory
+        if (stale()) return;
+        if (!fg) continue;
+        const state = new Uint8Array(366 * 24);  // 1 = report, no fog · 2 = fog
+        for (const o of fg) state[o.doy * 24 + o.hour] = o.hasTS ? 2 : 1;
+        const m = mistHours(byYear.get(y));
+        for (let i = 0; i < m.length; i++) if (m[i] && state[i] === 1) br[(i / 24) | 0][i % 24]++;
+      }
+      saved = { brCount: br };
+      IEMClimo.cacheSet(MIST_TOOL, id, CLIMO_START, CLIMO_END, saved);
+    }
+    c.brCount = saved.brCount; c.mist = true;
+    if (stale()) return;
+    brCount = c.brCount;
+    hideLoading();
+    renderHeatmap(); renderLegend(); updateStats();
+  } catch (e) {
+    if (stale()) return;
+    showError(`Failed to load mist reports: ${e.message}`);
+    console.error('Mist load failed:', e);
+  } finally {
+    if (my === mistToken) mistLoading = false;
+  }
+}
+
+async function loadMistSingle(year) {
+  const id = activeStationId, key = id + '|' + year;
+  const my = ++mistToken, sTok = singleToken;
+  const stale = () => my !== mistToken || sTok !== singleToken || id !== activeStationId || mode !== 'single' || !includeBR;
+  mistLoading = true;
+  try {
+    showLoading(`Fetching ${year} mist reports from IEM…`);
+    const csv = await IEMClimo.fetchRangeChunked(fetchMistCSV, year, year, { isStale: stale });
+    if (csv === null || stale()) return;
+    const br = mistHours(parseIEM(csv).get(year));
+    mistSingle.set(key, br);
+    addMistSingle(br);
+    hideLoading();
+    renderHeatmap(); renderLegend(); updateStats();
+  } catch (e) {
+    if (stale()) return;
+    showError(`Failed to load mist reports: ${e.message}`);
+    console.error('Mist load failed:', e);
+  } finally {
+    if (my === mistToken) mistLoading = false;
   }
 }
 
@@ -1071,6 +1216,13 @@ function setMode(m) {
 
 function onBRToggle() {
   includeBR = document.getElementById('br-toggle').checked;
+  if (includeBR) {
+    const c = climoCache.get(activeStationId);
+    if (mode === 'climatology' && c && c.mist === false) loadMistClimatology();
+    if (mode === 'single' && singleGrid && singleFromArchive && !mistSingle.has(activeStationId + '|' + currentYear)) loadMistSingle(currentYear);
+  } else if (mistLoading) {
+    mistLoading = false; ++mistToken; hideLoading();
+  }
   // Re-render immediately — no re-fetch needed, data already in memory.
   // renderHeatmap() recomputes the auto-scale ceiling from scratch each call,
   // so it automatically re-stretches to the new FG-only vs FG+BR max here too.
