@@ -203,7 +203,6 @@ const SECTIONS = [
         footerTags: ['Temperature', 'Climatology'],
         to:         '/temp-threshold-heatmap',
         thumb:      '/TempThresholdHeatmap_thumbnail.png',
-        slow:       true,
       },
       {
         tags:       ['US Cities', 'Any City'],
@@ -228,7 +227,6 @@ const SECTIONS = [
         footerTags: ['Dewpoint', 'Climatology'],
         to:         '/dewpoint-threshold-heatmap',
         thumb:      '/DewptThresholdHeatmap_thumbnail.png',
-        slow:       true,
       },
       {
         tags:       ['US Cities', 'Wind Speed'],
@@ -237,7 +235,6 @@ const SECTIONS = [
         footerTags: ['Wind Speed', 'Seasonal Pattern', 'Diurnal Pattern'],
         to:         '/wind-hour-heatmap',
         thumb:      '/WindHourHeatmap_thumbnail.png',
-        slow:       true,
       },
       {
         tags:       ['US Cities', 'Wind'],
@@ -246,7 +243,6 @@ const SECTIONS = [
         footerTags: ['Wind', 'Climatology'],
         to:         '/wind-threshold-heatmap',
         thumb:      '/WindThresholdHeatmap_thumbnail.png',
-        slow:       true,
       },
       {
         tags:       ['US Cities', 'Updates Monthly'],
@@ -263,7 +259,6 @@ const SECTIONS = [
         footerTags: ['Fog Days', 'Climatology'],
         to:         '/fog-heatmap',
         thumb:      '/FogHeatmap_thumbnail.png',
-        slow:       true,
       },
       {
         tags:       ['US Cities', 'Pressure'],
@@ -337,7 +332,6 @@ const SECTIONS = [
         footerTags: ['Snow', 'Sleet', 'Freezing Rain', 'Climatology'],
         to:         '/winter-precip-heatmap',
         thumb:      '/WinterPrecipHeatmap_thumbnail.png',
-        slow:       true,
       },
     ],
   },
@@ -538,7 +532,6 @@ const SECTIONS = [
         footerTags: ['Thunderstorms', 'Climatology'],
         to:         '/thunderstorm-heatmap',
         thumb:      '/ThunderstormHeatmap_thumbnail.png',
-        slow:       true,
       },
       {
         tags:       ['1950–2022', 'Interactive Map'],

@@ -274,6 +274,8 @@
 </div>
 
 <script src="iem-climo.js"></script>
+<script src="hourly-qc.js"></script>
+<script src="hourly-archive.js"></script>
 <script>
 'use strict';
 // ═══════════════════════════════════════════════════════════════
@@ -515,6 +517,31 @@ function parseIEM(text) {
   }
 
   return byYear;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HOURLY ARCHIVE (hourly-archive.js) — every year this tool shows is archived.
+// One entry per clock hour that has any report (routine METARs and SPECIs),
+// with the weather-code bits of every report in that hour: thunder (TS, incl. VCTS).
+// Quality-controlled on load. Returns obs in parseIEM's shape, or null when the
+// archive can't supply the year (the IEM path is then used instead).
+// ═══════════════════════════════════════════════════════════════
+const WX = { rain: 1, snow: 2, fzra: 4, sleet: 8, ts: 16, fog: 32, smoke: 64, haze: 128 };
+async function archiveObs(year, id = activeStationId) {
+  try {
+    if (!(await HourlyArchive.covers(id, year))) return null;
+    const cy = await HourlyArchive.clockYear(id, STATIONS[id].tz, year);
+    if (!cy) return null;
+    const out = [], t0 = Date.UTC(year, 0, 1);
+    for (let i = 0; i < cy.n; i++) {
+      const w = cy.wx[i];
+      if (w !== w) continue;                       // no report this hour
+      const d = new Date(t0 + i * 3600000);
+      const doy = getDOY0(year, d.getUTCMonth() + 1, d.getUTCDate()), hour = d.getUTCHours();
+      out.push({ doy, hour, hasTS: (w & WX.ts) !== 0 });
+    }
+    return out;
+  } catch (e) { return null; }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -988,6 +1015,20 @@ async function loadClimatology() {
   document.getElementById('title-period').textContent  = `${CLIMO_START}–${CLIMO_END}`;
   document.getElementById('footer-tz').textContent     = `${st.tzLabel} Local Time`;
 
+  if (!climoCache.has(requestStationId) && await HourlyArchive.station(requestStationId).catch(() => null)) {
+    const { tsCount: aA, dataCount: aD } = initGrids();
+    showLoading(`Loading ${CLIMO_START}–${CLIMO_END}…`);
+    let ok = true;
+    for (let y = CLIMO_START; y <= CLIMO_END && ok; y++) {
+      const obs = await archiveObs(y, requestStationId);
+      if (myToken !== loadToken) return;
+      if (obs) processYear(obs, aA, aD);
+      else ok = await HourlyArchive.covers(requestStationId, y).then(c => !c).catch(() => false);
+      setProgress(Math.round(100 * (y - CLIMO_START + 1) / TOTAL_YEARS), `Loading ${CLIMO_START}–${CLIMO_END}… ${y - CLIMO_START + 1} of ${TOTAL_YEARS} years`);
+    }
+    if (ok) { climoCache.set(requestStationId, { tsCount: aA, dataCount: aD }); hideLoading(); }
+  }
+
   // Return cached data immediately if available
   if (!climoCache.has(requestStationId)) {
     const saved = await IEMClimo.cacheGet(CLIMO_TOOL, requestStationId, CLIMO_START, CLIMO_END);
@@ -1056,9 +1097,11 @@ async function loadSingleYear(year) {
   showLoading(`Loading ${year} data…`);
 
   try {
-    const csv = await IEMClimo.fetchRangeChunked(fetchRangeCSV, year, year);
-    const byYear = parseIEM(csv);
-    const obs = byYear.get(year) || [];
+    let obs = await archiveObs(year);
+    if (!obs) {
+      const csv = await IEMClimo.fetchRangeChunked(fetchRangeCSV, year, year);
+      obs = parseIEM(csv).get(year) || [];
+    }
 
     singleGrid = new Uint8Array(366 * 24);
     for (const { doy, hour, hasTS } of obs) {
