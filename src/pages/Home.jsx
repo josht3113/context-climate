@@ -135,7 +135,7 @@ const SECTIONS = [
       {
         tags:       ['US Cities', 'Updates Daily'],
         title:      'US Season Map',
-        description:'Every US station on one map, coloured by its season each day of this season year. Play the year, spot days that are rare for the date, and click a city for its full analysis.',
+        description:'Every US station on one map, colored by its season each day of this season year. Play the year, spot days that are rare for the date, and click a city for its full analysis.',
         footerTags: ['Seasons', 'Map', 'Animation'],
         to:         '/season-map',
         thumb:      '/SeasonMap_thumbnail.png',
@@ -155,6 +155,14 @@ const SECTIONS = [
         footerTags: ['Snow', 'Map', 'Normals', 'Anomalies', 'Animation'],
         to:         '/snow-map',
         thumb:      '/SnowMap_thumbnail.png',
+      },
+      {
+        tags:       ['US Cities', '1998–2025'],
+        title:      'US Weather Hours Map',
+        description:'How many hours a year each US station spends in thunder, snow, smoke, dense fog, heat, cold, humidity, wind and more. Step through the months and the hours of the day, see when each place peaks, pick any year since 1998, and click a city for its hours by month, by hour and by year.',
+        footerTags: ['Map', 'Climatology', 'Animation'],
+        to:         '/weather-hours-map',
+        thumb:      '/WeatherHoursMap_thumbnail.png',
       },
     ],
   },

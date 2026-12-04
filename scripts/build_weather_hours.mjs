@@ -28,6 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -75,6 +76,10 @@ const SRC = {
   roster: fs.readFileSync(path.join(PUB, 'station-roster.js'), 'utf8'),
 };
 const PAGES_BASE = 'https://josht3113.github.io/contextclimate-hourly-data/';
+// Everything the numbers depend on besides the archive itself
+const SRC_HASH = crypto.createHash('sha256')
+  .update(SRC.qc).update(SRC.ha).update(SRC.roster).update(fs.readFileSync(fileURLToPath(import.meta.url)))
+  .digest('hex').slice(0, 16);
 
 function makeFetch(archiveBase, cacheDir) {
   const mem = new Map();
@@ -257,7 +262,7 @@ async function build(opts) {
     if (nNormals[LAYERS.findIndex(l => l[0] === 't32')] < 280) throw new Error('too few temperature normals');
   }
   const meta = {
-    v: BUILDER_VERSION, built: new Date().toISOString().slice(0, 10), through, base: BASE_YEARS, minYears: MIN_YEARS,
+    v: BUILDER_VERSION, src: SRC_HASH, built: new Date().toISOString().slice(0, 10), through, base: BASE_YEARS, minYears: MIN_YEARS,
     layers: LAYERS.map(([id, g, label, f]) => ({ id, g, label, f })),
     st: roster.map(([id, name, st, lat, lon, , iana]) => [id, name, st, lat, lon, iana]),
     years,
@@ -306,6 +311,17 @@ function selftest() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const a = process.argv.slice(2), get = (k, d) => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : d; };
   if (a.includes('--selftest')) selftest();
+  else if (a.includes('--check')) {
+    // prints "build" when the archive's last year or this code changed since the committed file, else "skip"
+    (async () => {
+      const out = path.resolve(get('--out', path.join(PUB, 'weather-hours')));
+      let cur = null; try { cur = JSON.parse(fs.readFileSync(path.join(out, 'normal.json'), 'utf8')); } catch (e) {}
+      const idx = await (await fetch(get('--archive', PAGES_BASE) + 'index.json')).json();
+      const go = !cur || cur.through !== idx.through || cur.src !== SRC_HASH;
+      console.log(go ? 'build' : 'skip');
+      console.error(`archive through ${idx.through}; file through ${cur && cur.through}; src ${cur && cur.src} vs ${SRC_HASH}`);
+    })().catch(e => { console.error(e.message); console.log('build'); });
+  }
   else build({
     out: path.resolve(get('--out', path.join(PUB, 'weather-hours'))),
     stations: get('--stations', null)?.split(','),
