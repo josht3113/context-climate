@@ -48,28 +48,24 @@ body { padding: 0; overflow: hidden; min-height: 0; }
 .clear { font-size: 13px; font-weight: 600; }
 .clear:disabled { opacity: .4; cursor: default; }
 
-.card { padding: 12px 16px; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
-.card .eb { font-family: var(--font-mono); font-size: 13px; letter-spacing: .1em; color: var(--tool-accent); font-weight: 700;
-  padding-bottom: 6px; border-bottom: 1px solid var(--color-border); }
-.card .r { padding: 7px 0 6px; border-bottom: 1px solid var(--color-border); }
-.card .l { font-family: var(--font-mono); font-size: 12px; letter-spacing: .07em; color: var(--color-text-secondary); }
-.card .v { font-family: var(--font-display); font-weight: 700; font-size: 25px; line-height: 1.15; color: var(--color-text-primary); }
-.card .v.sm { font-size: 19px; line-height: 1.25; }
-.card .v .u { font-family: var(--font-body); font-weight: 500; font-size: 15px; color: var(--color-text-secondary); margin-left: 5px; }
-.card .sub { font-family: var(--font-mono); font-weight: 700; font-size: 14px; color: var(--color-text-secondary); margin-top: 1px; }
+/* card — readout rows use the shared .cc-kv classes */
+.card { padding: 4px 16px 12px; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.card .cc-kv-v { white-space: pre-line; }
 .card .tx { font-family: var(--font-body); font-size: 14px; line-height: 1.45; color: var(--color-text-secondary); margin: 8px 0 2px; }
 .card .src { font-family: var(--font-body); font-size: 13px; color: var(--color-text-muted); margin-top: auto; padding-top: 10px; line-height: 1.4; }
-@media (max-height: 700px) { .card .r { padding: 5px 0 4px; } .card .v { font-size: 23px; } }
+.lab-btn { flex: none; align-self: center; font-family: var(--font-body); font-size: 14px; font-weight: 700; padding: 5px 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-hover); background: transparent; color: var(--color-text-secondary); cursor: pointer; white-space: nowrap; }
+.lab-btn:hover { color: var(--color-text-primary); border-color: var(--tool-accent); }
+.lab-btn.on { background: var(--tool-accent); border-color: var(--tool-accent); color: #1E2320; }
 @media (max-width: 1440px) { .tabs .cc-segmented-btn { padding: 11px 16px; } }
 @media (max-width: 1280px) {
   .main { grid-template-columns: minmax(0, 1fr) 262px; }
   .x-link .nm { display: none; }
   .tabs .cc-segmented-btn { padding: 11px 12px; }
-  .card { padding: 10px 13px; }
-  .card .v { font-size: 22px; } .card .v .u { font-size: 14px; }
+  .card { padding: 4px 13px 10px; }
 }
 @media (max-width: 1180px) {
-  .main { grid-template-columns: minmax(0, 1fr) 248px; }
+  .main { grid-template-columns: minmax(0, 1fr) 262px; }
   .top { gap: 12px; }
   .c1 { grid-template-columns: 84px minmax(0, 3fr) minmax(0, 4fr); column-gap: 8px; }
   .snaps { gap: 4px; }
@@ -84,6 +80,7 @@ body { padding: 0; overflow: hidden; min-height: 0; }
 <div class="app">
   <div class="top">
     <h1 class="cc-title">Spectral Analysis</h1>
+    <button class="lab-btn" id="labBtn" aria-pressed="false">Lab mode</button>
     <div class="cc-segmented tabs" id="tabs">
       <button class="cc-segmented-btn is-active" data-tab="1">How Lines Form</button>
       <button class="cc-segmented-btn" data-tab="2">Identify the Star</button>
@@ -155,7 +152,8 @@ const TEXT = {
   B: 'Light reaching B has passed through the gas. Atoms in the gas absorb light only at certain wavelengths, so less of that light gets through.',
   C: 'C looks at the gas from the side, with no source behind it. The only light coming from that direction is light the gas absorbed and sent back out in every direction.',
   coda1: 'Each element absorbs and emits its own set of wavelengths.',
-  intro2: 'A star’s dark lines come from elements in its outer layers. An element is present only if every one of its lines appears in the star. Select an element to carry its lines up to the star.'
+  intro2: 'A star’s dark lines come from elements in its outer layers. An element is present only if every one of its lines appears in the star.',
+  hint2: 'Select an element to carry its lines up to the star.'
 };
 const STARS = [['hydrogen', 'helium'], ['hydrogen', 'silicon'], ['helium', 'carbon'], ['hydrogen', 'nitrogen'], ['carbon', 'oxygen', 'silicon']];
 const starLines = i => STARS[i].flatMap(k => EL[k].lines.map(l => ({ wl: l.wl, strong: l.strong, el: k })));
@@ -166,7 +164,10 @@ const SRC = {
 };
 
 /* ══ STATE ══════════════════════════════════════════════════════════════════ */
-const ST = { tab: 1, el: 'hydrogen', obs: 1, hoverWl: null, pinWl: null, star: 0, cmp: new Set(), sim: null, running: false };
+const ST = { tab: 1, el: 'hydrogen', obs: 1, hoverWl: null, pinWl: null, star: 0, cmp: new Set(), sim: null, running: false, lab: false };
+const LAW = { A: '1st', B: '3rd', C: '2nd' };
+/* Lab mode reads whole nanometres, matching what students can read from printed p. 3 */
+const fmtWl = wl => ST.lab ? String(Math.round(wl)) : wl.toFixed(1);
 let capturing = false;
 const HIT = {};
 
@@ -398,7 +399,7 @@ function drawCursor(c, x0, y0, y1, plot, w, tagY) {
   const x = S.wlToX(wl, plot);
   c.strokeStyle = pinned ? ACC : 'rgba(232,228,217,0.7)'; c.lineWidth = 1.5;
   c.beginPath(); c.moveTo(x + 0.5, y0); c.lineTo(x + 0.5, y1); c.stroke();
-  tag(c, wl.toFixed(1) + ' nm', x, tagY, pinned ? ACC : INK, null, w);
+  tag(c, fmtWl(wl) + ' nm', x, tagY, pinned ? ACC : INK, null, w);
 }
 function drawStep1(c, w, h, live) {
   const G = geom1(w, h), el = EL[ST.el], sim = ST.sim;
@@ -419,8 +420,9 @@ function drawStep1(c, w, h, live) {
     const cy = p.y + p.h / 2;
     c.beginPath(); c.arc(22, cy, 11, 0, 7); c.fillStyle = sel ? ACC : 'rgba(232,228,217,0.14)'; c.fill();
     c.font = `700 14px ${FB}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = sel ? SKY : INK; c.fillText(kind, 22, cy + 0.5);
-    c.textAlign = 'left'; c.font = `${sel ? 700 : 500} 13px ${FB}`; c.fillStyle = sel ? INK : 'rgba(232,228,217,0.75)';
-    c.fillText(OBS[i].type.toLowerCase(), 40, cy + 0.5); c.textBaseline = 'alphabetic';
+    if (!ST.lab) { c.textAlign = 'left'; c.font = `${sel ? 700 : 500} 13px ${FB}`; c.fillStyle = sel ? INK : 'rgba(232,228,217,0.75)';
+      c.fillText(OBS[i].type.toLowerCase(), 40, cy + 0.5); }
+    c.textBaseline = 'alphabetic';
   });
   drawTicks(c, G.rows[2], G.axisY);
   drawCursor(c, 0, G.rows[0].y - 3, G.rows[2].y + G.rows[2].h + 3, G.rows[0], w, G.rows[0].y - 7);
@@ -478,41 +480,36 @@ function resize() {
 function draw() { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); drawScene(ctx, W, H, true); }
 
 /* ══ CARD ═══════════════════════════════════════════════════════════════════ */
-function wlRow(lines, name) {
-  const wl = cursorWl();
-  if (wl === null) return { l: 'Wavelength', v: '—', sub: 'hover the spectrum' };
-  const hit = lines.find(l => Math.abs(l.wl - wl) < 0.05);
-  return { l: 'Wavelength', v: wl.toFixed(1), u: 'nm', sub: hit ? name(hit) : ' ' };
-}
+/* Rows match the worksheet columns word for word: Part 2A Element · Observer ·
+   Wavelength (nm); Part 2B Star · Elements compared · Wavelength (nm). */
+function wlRow() { const wl = cursorWl(); return { l: 'Wavelength (nm)', v: wl === null ? '—' : fmtWl(wl) }; }
 function cardModel() {
   if (ST.tab === 1) {
-    const el = EL[ST.el], o = OBS[ST.obs], n = o.key === 'A' ? 0 : el.lines.length, sim = ST.sim;
-    const rows = [
-      { l: o.n, v: o.type, u: 'spectrum', sub: o.law },
-      { l: 'Lines', v: String(n), u: o.key === 'A' ? '' : o.key === 'B' ? 'dark lines' : 'bright lines' },
-      wlRow(el.lines, () => `${el.name.toLowerCase()} line`)];
-    return { eb: el.name + ' gas', intro: TEXT.intro1, rows, note: TEXT[o.key] + ' ' + TEXT.coda1 };
+    const el = EL[ST.el], o = OBS[ST.obs], n = el.lines.length;
+    const rows = [{ l: 'Element', v: el.name }, { l: 'Observer', v: o.key }, wlRow()];
+    if (ST.lab) return { rows };
+    rows.push({ l: 'Spectrum', v: o.type }, { l: 'Kirchhoff’s law', v: LAW[o.key] },
+      { l: 'Lines', v: o.key === 'A' ? '0' : n + (o.key === 'B' ? ' dark' : ' bright') });
+    return { intro: TEXT.intro1, rows, note: TEXT[o.key] + ' ' + TEXT.coda1 };
   }
-  const lines = starLines(ST.star);
   const cmp = ORDER.filter(k => ST.cmp.has(k)).map(k => EL[k].name);
-  return { eb: `Star ${ST.star + 1}`, intro: TEXT.intro2, rows: [
-    { l: 'Dark lines', v: String(darkLineCount(ST.star)) },
-    { l: 'Comparing', v: cmp.length ? cmp.join(', ') : '—', sm: cmp.length > 1 },
-    wlRow(lines.map(l => ({ wl: l.wl })), () => 'dark line')] };
+  const rows = [{ l: 'Star', v: String(ST.star + 1) }, { l: 'Elements compared', v: cmp.length ? cmp.join('\n') : '—' }, wlRow()];
+  if (ST.lab) return { intro: TEXT.hint2, rows };
+  rows.push({ l: 'Dark lines', v: String(darkLineCount(ST.star)) });
+  return { intro: TEXT.intro2 + ' ' + TEXT.hint2, rows };
 }
-const upLatin = s => String(s).replace(/[a-z]/g, ch => ch.toUpperCase());
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 let lastCard = '';
 function renderCard() {
   const m = cardModel(), key = JSON.stringify(m) + ST.tab; if (key === lastCard) return; lastCard = key;
-  document.getElementById('card').innerHTML = `<div class="eb">${esc(upLatin(m.eb))}</div>` + (m.intro ? `<p class="tx">${esc(m.intro)}</p>` : '') + m.rows.map(r =>
-    `<div class="r"><div class="l">${esc(upLatin(r.l))}</div><div class="v${r.sm ? ' sm' : ''}">${esc(r.v)}${r.u ? `<span class="u">${esc(r.u)}</span>` : ''}</div>` +
-    (r.sub ? `<div class="sub">${esc(r.sub)}</div>` : '') + '</div>').join('') + (m.note ? `<p class="tx">${esc(m.note)}</p>` : '') + `<div class="src">${esc(SRC[ST.tab])}</div>`;
+  document.getElementById('card').innerHTML = (m.intro ? `<p class="tx">${esc(m.intro)}</p>` : '') +
+    m.rows.map(r => `<div class="cc-kv"><div class="cc-kv-l">${esc(r.l)}</div><div class="cc-kv-v">${esc(r.v)}</div></div>`).join('') +
+    (m.note ? `<p class="tx">${esc(m.note)}</p>` : '') + `<div class="src">${esc(SRC[ST.tab])}</div>`;
 }
 
 /* ══ CONTROLS ═══════════════════════════════════════════════════════════════ */
 const controls = document.getElementById('controls');
-const snapBtn = (s, i, cls) => `<button class="cc-btn snap ${cls || ''}" data-i="${i}"><span class="n">${s.sw ? `<i class="sw" style="background:${s.sw}"></i>` : ''}${s.n}</span><span class="v">${s.v}</span></button>`;
+const snapBtn = (s, i, cls) => `<button class="cc-btn snap ${cls || ''}" data-i="${i}"><span class="n">${s.sw ? `<i class="sw" style="background:${s.sw}"></i>` : ''}${s.n}</span>${s.v ? `<span class="v">${s.v}</span>` : ''}</button>`;
 function buildControls() {
   if (ST.tab === 1) {
     controls.className = 'controls c1';
@@ -524,7 +521,7 @@ function buildControls() {
     controls.querySelectorAll('#els .snap').forEach(b => b.onclick = () => { setElement(ORDER[+b.dataset.i]); });
   } else {
     controls.className = 'controls c2';
-    controls.innerHTML = `<div class="snaps" id="stars" style="--n:${STARS.length}">${STARS.map((s, i) => snapBtn({ n: `Star ${i + 1}`, v: darkLineCount(i) + '<span class="wd"> lines</span>' }, i)).join('')}</div>
+    controls.innerHTML = `<div class="snaps" id="stars" style="--n:${STARS.length}">${STARS.map((s, i) => snapBtn({ n: `Star ${i + 1}`, v: ST.lab ? '' : darkLineCount(i) + '<span class="wd"> lines</span>' }, i)).join('')}</div>
       <div class="snaps" id="cmp" style="--n:6">${ORDER.map((k, i) => snapBtn({ n: EL[k].symbol, v: EL[k].name }, i, 'el')).join('')}</div>
       <button class="cc-btn clear" id="bClear">Clear</button>`;
     controls.querySelectorAll('#stars .snap').forEach(b => b.onclick = () => { ST.star = +b.dataset.i; ST.pinWl = null; refresh(); });
@@ -551,6 +548,12 @@ function syncControls() {
     document.getElementById('bClear').disabled = !ST.cmp.size;
   }
 }
+function setLab(on) {
+  ST.lab = !!on; document.body.classList.toggle('lab', ST.lab);
+  const b = document.getElementById('labBtn'); b.classList.toggle('on', ST.lab); b.setAttribute('aria-pressed', ST.lab ? 'true' : 'false');
+  buildControls(); lastCard = ''; refresh();
+}
+document.getElementById('labBtn').onclick = () => setLab(!ST.lab);
 function setElement(k) { ST.el = k; ST.sim = null; ST.running = false; ST.pinWl = null; refresh(); }
 function toggleCmp(k) { if (ST.cmp.has(k)) ST.cmp.delete(k); else ST.cmp.add(k); refresh(); }
 function togglePlay() {
@@ -635,25 +638,21 @@ function wrapWords(c, text, maxW) {
   if (ln) lines.push(ln); return lines;
 }
 function drawCardCanvas(c, x, y, w, h, m) {
-  c.fillStyle = '#262B27'; rrect(c, x, y, w, h, 6); c.fill(); c.strokeStyle = 'rgba(232,228,217,0.14)'; c.lineWidth = 1; c.stroke();
-  let yy = y + 22; const px = x + 16, pw = w - 32;
+  const LBL = '#E8E4D9', VAL = '#A6A499', RULE = 'rgba(232,228,217,0.14)';
+  c.fillStyle = '#262B27'; rrect(c, x, y, w, h, 6); c.fill(); c.strokeStyle = RULE; c.lineWidth = 1; c.stroke();
+  let yy = y + 6; const px = x + 16, pw = w - 32;
   c.textBaseline = 'middle'; c.textAlign = 'left';
-  c.font = `700 13px ${FM}`; c.fillStyle = ACC; wrapWords(c, upLatin(m.eb), pw).forEach((ln, i) => { if (i) yy += 16; c.fillText(ln, px, yy); }); yy += 15;
-  const line = () => { c.fillStyle = 'rgba(232,228,217,0.14)'; c.fillRect(px, yy, pw, 1); };
-  const para = t => { c.font = `500 14px ${FB}`; c.fillStyle = '#A6A499'; yy += 6; wrapWords(c, t, pw).forEach(ln => { yy += 20; c.fillText(ln, px, yy); }); yy += 10; };
-  line();
-  if (m.intro) { para(m.intro); line(); }
+  const rule = () => { c.fillStyle = RULE; c.fillRect(px, yy, pw, 1); };
+  const para = t => { c.textAlign = 'left'; c.font = `500 14px ${FB}`; c.fillStyle = VAL; yy += 4; wrapWords(c, t, pw).forEach(ln => { yy += 20; c.fillText(ln, px, yy); }); yy += 14; };
+  if (m.intro) para(m.intro);
   for (const r of m.rows) {
-    yy += 16; c.font = `500 12px ${FM}`; c.fillStyle = '#A6A499'; c.fillText(upLatin(r.l), px, yy);
-    c.font = `700 ${r.sm ? 18 : 24}px ${FD}`;
-    const vl = wrapWords(c, r.v, pw - (r.u ? 60 : 0));
-    vl.forEach((ln, i) => { yy += i ? (r.sm ? 22 : 28) : 22; c.fillStyle = '#E8E4D9'; c.fillText(ln, px, yy); });
-    if (r.u) { const vw = c.measureText(vl[vl.length - 1]).width; c.font = `500 14px ${FB}`; c.fillStyle = '#A6A499'; c.fillText(r.u, px + vw + 6, yy + 1); }
-    if (r.sub && r.sub.trim()) { yy += 20; c.font = `700 14px ${FM}`; c.fillStyle = '#A6A499'; c.fillText(r.sub, px, yy); }
-    yy += 16; line();
+    const vl = String(r.v).split('\n');
+    c.textAlign = 'left'; c.font = `600 15px ${FB}`; c.fillStyle = LBL; c.fillText(r.l, px, yy + 16);
+    c.textAlign = 'right'; c.font = `700 16px ${FM}`; c.fillStyle = VAL; vl.forEach((ln, i) => c.fillText(ln, px + pw, yy + 16 + i * 20));
+    yy += 31 + (vl.length - 1) * 20; rule();
   }
   if (m.note) para(m.note);
-  c.textBaseline = 'alphabetic';
+  c.textBaseline = 'alphabetic'; c.textAlign = 'left';
 }
 function stampText() {
   if (ST.tab === 1) return `How Lines Form · ${EL[ST.el].name} gas · ${OBS[ST.obs].n}`;
@@ -845,6 +844,7 @@ function urlState() {
   try { const h = window.top.location.hash || '', i = h.indexOf('?'); if (i >= 0) new URLSearchParams(h.slice(i + 1)).forEach((v, k) => { if (!p.has(k)) p.set(k, v); }); } catch (e) {}
   if (EL[p.get('el')]) ST.el = p.get('el');
   const s = parseInt(p.get('star'), 10); if (s >= 1 && s <= STARS.length) ST.star = s - 1;
+  if (p.get('lab') === '1') { ST.lab = true; document.body.classList.add('lab'); const b = document.getElementById('labBtn'); b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); }
   return p.get('tab') === '2' ? 2 : 1;
 }
 (async function init() {
@@ -852,7 +852,7 @@ function urlState() {
   try { await Promise.all([`700 16px ${FD}`, `600 13px ${FB}`, `500 13px ${FB}`, `700 13px ${FM}`, `500 13px ${FM}`].map(f => document.fonts.load(f))); } catch (e) {}
   resize(); refresh(); requestAnimationFrame(loop);
 })();
-window.__SA = { darkLineCount, ST, OBS, STARS, EL, ORDER, REF, CHORD, newSim, advance, refresh, setTab, setElement, toggleCmp, togglePlay, cardModel, compose, sweep, exportPNG, exportGIF, exportMP4, inCloud, sceneGeom, starLines };
+window.__SA = { setLab, darkLineCount, ST, OBS, STARS, EL, ORDER, REF, CHORD, newSim, advance, refresh, setTab, setElement, toggleCmp, togglePlay, cardModel, compose, sweep, exportPNG, exportGIF, exportMP4, inCloud, sceneGeom, starLines };
 </script>
 </body>
 </html>
