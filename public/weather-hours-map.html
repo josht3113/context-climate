@@ -384,9 +384,9 @@ const RAMP={
   cold:{lo:0.16,s:S([[0,5,8,16],[.06,8,16,55],[.18,15,44,120],[.34,28,85,188],[.52,52,132,228],[.68,108,172,244],[.82,170,210,252],[.93,215,234,254],[1,235,246,255]])},
   humid:{lo:0.16,s:S([[0,5,8,16],[.07,5,20,15],[.18,8,62,42],[.32,14,115,72],[.48,22,162,105],[.62,22,172,148],[.76,20,158,192],[.90,24,118,218],[1,32,80,222]])},
   wind:{lo:0.12,s:S([[0,14,17,30],[.33,148,200,218],[.62,206,76,64],[.86,248,232,140],[1,255,255,255]])},
-  rain:{lo:0,s:HX(['#1c7020','#40c030','#b0d820','#e4d800'])},
-  ovc:{lo:0,s:HX(['#5d625e','#8c8f88','#bdbbb1','#ece8dc'])},
-  clr:{lo:0,s:HX(['#6f6f52','#a5a35e','#d8d96f','#F5FA82'])},
+  rain:{lo:0,s:HX(['#2e8a3e','#45a84a','#76c552','#b5de66','#ecf48f'])},
+  ovc:{lo:0,s:HX(['#4868a3','#6884b6','#93a8c9','#c3cddb','#f2f4f6'])},
+  clr:{lo:0,s:HX(['#4a6595','#7d8798','#ada68a','#dcc65f','#fde84f'])},
 };
 const LAYER_RAMP={ts:'thunder',sn:'snow',pl:'sleet',fz:'fzra',fu:'smoke',vis25:'fog',vis1:'fog',t90:'heat',t100:'heat',t32:'cold',t0:'cold',
   d65:'humid',d70:'humid',d75:'humid',hi100:'heat',wc0:'cold',w25:'wind',g40:'wind',g58:'wind',p01:'rain',p25:'rain',ovc:'ovc',clr:'clr'};
@@ -426,10 +426,18 @@ function decodeData(d){
 }
 const nice=v=>{if(v<=0) return 1;const e=10**Math.floor(Math.log10(v)),m=v/e;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*e;};
 function pct97(a){if(!a.length) return 1;a.sort((x,y)=>x-y);return a[Math.min(a.length-1,Math.floor(a.length*0.97))];}
+// Common conditions (every station has hundreds of hours) get a linear scale fitted to the
+// station range; rarer ones a square-root scale from zero.
+const FITTED=new Set(['p01','ovc','clr']);
+const STEPS=[1,1.2,1.5,2,2.5,3,4,5,6,7,8,10];
+const niceFloor=v=>{if(v<=0) return 0;const e=10**Math.floor(Math.log10(v)),m=v/e;let r=1;for(const s_ of STEPS) if(s_<=m+1e-9) r=s_;return r*e;};
+const niceCeil=v=>{if(v<=0) return 1;const e=10**Math.floor(Math.log10(v)),m=v/e;for(const s_ of STEPS) if(s_>=m-1e-9) return s_*e;return 10*e;};
+const pctl=(a,p)=>{if(!a.length) return 0;a.sort((x,y)=>x-y);return a[Math.min(a.length-1,Math.floor(a.length*p))];};
 function computeScale(id){
   const an=[],mn=[],hr_=[];let n=0;
   for(const r of D.d[id]){if(!r) continue;n++;if(r[0]>0) an.push(r[0]);for(const v of r[1]) if(v>0) mn.push(v);for(const v of r[2]) if(v>0) hr_.push(v);}
-  SCALE[id]={annual:nice(pct97(an)),month:nice(pct97(mn)),hour:nice(pct97(hr_))};
+  const fit=FITTED.has(id),sc=a=>{const hi=fit?niceCeil(pct97(a)):nice(pct97(a));return{lin:fit,lo:fit?Math.min(niceFloor(pctl(a,0.03)),hi/2):0,hi};};
+  SCALE[id]={annual:sc(an),month:sc(mn),hour:sc(hr_)};
   MIN_ROW[id]=n;
 }
 function computeRank(){
@@ -469,7 +477,7 @@ function peakOf(k){
   return{ix,tot,cat:pk==='hour'?Math.floor(ix/6):SEASON_OF[ix],share:a[ix]/tot};
 }
 const scaleKey=()=>view==='month'?'month':view==='hour'?'hour':'annual';
-const tOf=v=>Math.sqrt(clamp(v/SCALE[L][scaleKey()],0,1));
+function tOf(v){const S_=SCALE[L][scaleKey()];return S_.lin?clamp((v-S_.lo)/(S_.hi-S_.lo),0,1):Math.sqrt(clamp(v/S_.hi,0,1));}
 const ZERO_V=0.05;
 function fmtH(v){if(v==null||Number.isNaN(v)) return '—';if(v>=100) return Math.round(v).toLocaleString('en-US');if(v>=10) return v.toFixed(0);if(v>=1) return v.toFixed(1);return v<ZERO_V?'0':v.toFixed(1);}
 
@@ -724,9 +732,16 @@ function renderControls(){
   $('playBtn').disabled=!D;
 }
 function rampTicks(){
-  const mx=SCALE[L][scaleKey()],out=[0];
-  for(const f of [0.0625,0.25,0.5625]){const v=nice(mx*f);if(v>out[out.length-1]&&v<mx&&Math.sqrt(v/mx)<0.86) out.push(v);}
-  out.push(mx);return out.map(v=>({v,t:Math.sqrt(v/mx)}));
+  const S_=SCALE[L][scaleKey()],mx=S_.hi;
+  if(S_.lin){
+    const lo=S_.lo,step=nice((mx-lo)/4),out=[lo];
+    for(let v=Math.ceil((lo+1e-9)/step)*step;v<mx-1e-9;v+=step) if((v-lo)/(mx-lo)<0.8&&(v-out[out.length-1])/(mx-lo)>0.14) out.push(v);
+    out.push(mx);
+    return out.map((v,j)=>({v,t:(v-lo)/(mx-lo),lab:(j===0&&lo>0?'≤':'')+fmtH(v)+(j===out.length-1?'+':'')}));
+  }
+  const out=[0];
+  for(const f of [0.0625,0.25,0.5625]){const v=nice(mx*f);if(v>out[out.length-1]&&v<mx&&Math.sqrt(v/mx)<0.8) out.push(v);}
+  out.push(mx);return out.map((v,j)=>({v,t:Math.sqrt(v/mx),lab:fmtH(v)+(j===out.length-1?'+':'')}));
 }
 const unitText=()=>view==='month'?`hours in ${MON[mo]}`:view==='hour'?`hours ${mode==='normal'?'a year ':''}at ${hourShort(hr)}`:mode==='normal'?'hours a year':`hours in ${year}`;
 function counts(){
@@ -746,7 +761,7 @@ function renderRail(){
     const stops=[0,0.25,0.5,0.75,1].map(t=>`${rampCSS(L,t)} ${t*100}%`).join(',');
     const tk=rampTicks();
     h+=`<div class="list-hd"><span>${unitText()}</span></div><div class="ramp" style="background:linear-gradient(90deg,${stops})"></div>`;
-    h+=`<div class="ramp-ticks">${tk.map((o,j)=>`<span style="left:${o.t*100}%">${fmtH(o.v)}${j===tk.length-1?'+':''}</span>`).join('')}</div>`;
+    h+=`<div class="ramp-ticks">${tk.map((o,j)=>`<span style="left:${o.t*100}%">${o.lab}</span>`).join('')}</div>`;
     h+=`<div class="keyline"><span><i class="k-zero"></i>none ${c.zero}</span><span><i class="k-miss"></i>${mode==='normal'?'no normal':'incomplete'} ${c.hollow}</span></div>`;
   }
   $('keyGrp').innerHTML=h;
@@ -1160,7 +1175,7 @@ function drawKeyRow(ctx,x,y,W){
   const g=ctx.createLinearGradient(bx,0,bx+bw,0);[0,0.25,0.5,0.75,1].forEach(t=>g.addColorStop(t,rampCSS(L,t)));
   ctx.fillStyle=g;ctx.fillRect(bx,y-bh/2,bw,bh);
   ctx.fillStyle=MUTED;ctx.font=`12px ${MONO}`;
-  const tk=rampTicks();tk.forEach((o,j)=>{ctx.textAlign=j===0?'left':j===tk.length-1?'right':'center';ctx.fillText(`${fmtH(o.v)}${j===tk.length-1?'+':''}`,bx+bw*o.t,y+bh/2+9);});
+  const tk=rampTicks();tk.forEach((o,j)=>{ctx.textAlign=j===0?'left':j===tk.length-1?'right':'center';ctx.fillText(o.lab,bx+bw*o.t,y+bh/2+9);});
   ctx.textAlign='left';ctx.font=`13px ${MONO}`;
   bx+=bw+28;
   ctx.beginPath();ctx.arc(bx+4,y,2.6,0,Math.PI*2);ctx.fillStyle=ZERO_DOT;ctx.fill();
