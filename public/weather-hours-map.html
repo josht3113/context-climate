@@ -99,6 +99,7 @@
 .pbar{display:flex;height:12px;border-radius:2px;overflow:hidden;margin:2px 0 8px;background:var(--color-border);}
 .pbar > span{height:100%;}
 .ramp{height:12px;border-radius:2px;margin:4px 0 2px;}
+.slist .list-hd{margin-top:10px;}
 .ramp-ticks{position:relative;height:16px;font-family:var(--font-mono);font-size:12px;color:var(--color-text-secondary);}
 .ramp-ticks span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap;}
 .ramp-ticks span:first-child{transform:none;}
@@ -288,6 +289,11 @@
           <select class="cc-select" id="yrSel" aria-label="Year"></select>
           <button class="cc-btn" id="yrNext" title="Next year">&#9654;</button>
         </div>
+        <div class="cc-segmented" id="anSeg" hidden>
+          <button type="button" class="cc-segmented-btn is-active" data-a="hours">Hours</button>
+          <button type="button" class="cc-segmented-btn" data-a="pct">% of normal</button>
+          <button type="button" class="cc-segmented-btn" data-a="diff">&plusmn; hours</button>
+        </div>
         <div class="cc-segmented" id="viewSeg">
           <button type="button" class="cc-segmented-btn is-active" data-v="annual">Annual</button>
           <button type="button" class="cc-segmented-btn" data-v="month">Months</button>
@@ -389,6 +395,12 @@ const RAMP={
 };
 const LAYER_RAMP={ts:'thunder',sn:'snow',pl:'sleet',fz:'fzra',fu:'smoke',vis25:'fog',vis1:'fog',t90:'heat',t100:'heat',t32:'cold',t0:'cold',
   d65:'humid',d70:'humid',d75:'humid',hi100:'heat',wc0:'cold',w25:'wind',g40:'wind',g58:'wind',p01:'rain',p25:'rain',ovc:'ovc',clr:'clr'};
+// Year mode, vs normal: fewer ← grey → more, per variable
+const DIV={"thunder":["#9dc7fe","#759ed3","#727671","#bb9540","#f0bb3b"],"snow":["#f6b575","#bf9164","#727671","#c381bc","#fa9ff2"],"sleet":["#77d2f5","#66a6be","#727671","#c88d51","#feb263"],"fzra":["#78dac0","#67ab99","#727671","#c982a4","#ffa3cf"],"smoke":["#86cdff","#70a2c5","#727671","#d0875e","#feaf83"],"fog":["#eeb97b","#ba9368","#727671","#70a2c5","#86cdff"],"heat":["#97c9fd","#6ba0d6","#727671","#dc7d6e","#feac9e"],"cold":["#feaf83","#d0875e","#727671","#6ba0d6","#97c9fd"],"humid":["#eeba70","#ba9460","#727671","#5cae93","#68ddb8"],"wind":["#ceb5fe","#a48fcb","#727671","#92a651","#b8d259"],"rain":["#f9b379","#c18f66","#727671","#6e9edb","#9dc7fe"],"ovc":["#dec358","#ae9b50","#727671","#879eb7","#a7c8ea"],"clr":["#a2c8f0","#839ebb","#727671","#b09b49","#e1c34b"]};
+const DIV_OF={thunder:'thunder',snow:'snow',sleet:'sleet',fzra:'fzra',smoke:'smoke',fog:'fog',heat:'heat',cold:'cold',humid:'humid',wind:'wind',rain:'rain',ovc:'ovc',clr:'clr'};
+const DIV_S={};for(const k in DIV) DIV_S[k]=HX(DIV[k]);
+function divRGB(L,t){return stopsRGB(DIV_S[DIV_OF[LAYER_RAMP[L]]],(clamp(t,-1,1)+1)/2);}
+const divCSS=(L,t)=>css(divRGB(L,t));
 function stopsRGB(s,t){
   t=clamp(t,0,1);let a=s[0],b=s[s.length-1];
   for(let i=0;i<s.length-1;i++) if(t<=s[i+1].t){a=s[i];b=s[i+1];break;}
@@ -411,7 +423,7 @@ const PEAK_MIN=2;   // hours a year (or in the year) below which a station has n
 
 // ─── STATE ─────────────────────────────────────────────────
 let D=null,ST=[],YEARS=[];
-let L='ts',mode='normal',year=0,view='annual',pk='hour',mo=6,hr=15;
+let L='ts',mode='normal',year=0,view='annual',pk='hour',mo=6,hr=15,an='hours';   // an: hours | pct | diff (Year mode)
 let sel=null,hover=null,touchSel=null;
 const YDATA=new Map();     // year → data, or a Promise while loading
 let SCALE={};              // layer → {annual, month, hour}
@@ -480,6 +492,37 @@ function tOf(v){const S_=SCALE[L][scaleKey()];return S_.lin?clamp((v-S_.lo)/(S_.
 const ZERO_V=0.05;
 function fmtH(v){if(v==null||Number.isNaN(v)) return '—';if(v>=100) return Math.round(v).toLocaleString('en-US');if(v>=10) return v.toFixed(0);if(v>=1) return v.toFixed(1);return v<ZERO_V?'0':v.toFixed(1);}
 
+// ─── VS NORMAL (Year mode) ─────────────────────────────────
+const anOn=()=>mode==='year'&&view!=='peak'&&an!=='hours';
+const vIdx=()=>view==='month'?1:view==='hour'?2:0;
+function normValOf(k){const r=D.d[L][k];if(!r) return null;return view==='month'?r[1][mo]:view==='hour'?r[2][hr]:r[0];}
+// {y, n, d: y − n, r: y / n (null when the normal is under amin hours)}
+function anomOf(k){
+  if(mode!=='year') return null;
+  const y=valueOf(k),n=normValOf(k);if(y==null||n==null) return null;
+  return{y,n,d:y-n,r:n>=anMin()?y/n:null};
+}
+const anMin=()=>(D.amin||[5,2,2])[vIdx()];
+function anScale(){
+  const a=D.as&&D.as[L],i=vIdx();
+  if(an==='diff') return{hi:niceCeil(Math.max(a?a[0][i]:1,0.5))};
+  const q=a?a[1][i]:1;return{k:q<=1.25?1:2};   // ½×–2× or ¼×–4×
+}
+function anT(o){
+  if(an==='diff') return clamp(o.d/anScale().hi,-1,1);
+  return clamp(Math.log2(Math.max(o.r,1e-6))/anScale().k,-1,1);
+}
+const fmtAn=o=>an==='pct'?(o.r==null?'—':`${Math.round(100*o.r).toLocaleString('en-US')}%`):`${o.d>=0?'+':'−'}${fmtH(Math.abs(o.d))}`;
+function anTicks(){
+  if(an==='diff'){
+    const hi=anScale().hi;
+    return[-hi,-hi/2,0,hi/2,hi].map((v,j)=>({t:(v/hi+1)/2,lab:(j===0?'≤−':v<0?'−':v>0?'+':'')+fmtH(Math.abs(v))+(j===4?'+':'')}));
+  }
+  const k=anScale().k,R=k===1?[0.5,0.75,1,1.5,2]:[0.25,0.5,1,2,4];
+  return R.map((r,j)=>({t:(Math.log2(r)/k+1)/2,lab:(j===0?'≤':'')+Math.round(100*r)+'%'+(j===4?'+':'')}));
+}
+const anUnit=()=>{const b=view==='month'?` · ${MON[mo]}`:view==='hour'?` · ${hourShort(hr)}`:'';return (an==='pct'?'% of normal':'hours vs normal')+b;};
+
 // dot state: {kind:'hollow'|'zero'|'few'|'dot', color, v}
 function dotState(k){
   if(view==='peak'){
@@ -487,6 +530,13 @@ function dotState(k){
     if(!p) return{kind:'hollow'};
     if(p.few) return{kind:'few'};
     return{kind:'dot',color:(pk==='hour'?BLOCKS:SEASONS)[p.cat].c,v:p.tot};
+  }
+  if(anOn()){
+    const o=anomOf(k);
+    if(!o) return{kind:'hollow'};
+    if(o.y<ZERO_V&&o.n<ZERO_V) return{kind:'zero'};
+    if(an==='pct'&&o.r==null) return{kind:'few'};
+    const t=anT(o);return{kind:'dot',color:divCSS(L,t),v:Math.abs(t)};
   }
   const v=valueOf(k);
   if(v==null) return{kind:'hollow'};
@@ -704,6 +754,10 @@ function headTitle(){
   return TITLE[L];
 }
 function headMeta(){
+  const m=headMeta0();
+  return anOn()?`${m} · ${an==='pct'?'percent of':'difference from'} the ${D.base[0]}–${D.base[1]} normal`:m;
+}
+function headMeta0(){
   const p=periodLabel();
   if(view==='month') return `${TITLE[L]} · ${mode==='normal'?'average ':''}${PHRASE[L]} in ${MONTH_LONG[mo]} · ${p}`;
   if(view==='hour') return `${TITLE[L]} · ${PHRASE[L]} ${mode==='normal'?'a year ':''}in the ${hourLabel(hr)} hour · ${p}`;
@@ -725,6 +779,8 @@ function renderControls(){
   $('yrRow').hidden=mode!=='year';
   $('yrSel').value=String(year);
   $('yrPrev').disabled=year<=YEARS[0];$('yrNext').disabled=year>=YEARS[YEARS.length-1];
+  $('anSeg').hidden=mode!=='year'||view==='peak';
+  document.querySelectorAll('#anSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.a===an));
   document.querySelectorAll('#viewSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.v===view));
   $('pkSeg').hidden=view!=='peak';
   document.querySelectorAll('#pkSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.p===pk));
@@ -756,6 +812,12 @@ function renderRail(){
     const cats=pk==='hour'?BLOCKS:SEASONS;
     h+=cats.map((b,i)=>`<div class="keyrow"><span class="dot" style="background:${b.c}"></span><span>${b.lab} <span class="dim">${b.long}</span></span><b>${c.cat[i]}</b></div>`).join('');
     h+=`<div class="keyline"><span><i class="k-zero"></i>under ${PEAK_MIN} hours ${c.few}</span><span><i class="k-miss"></i>${mode==='normal'?'no normal':'incomplete'} ${c.hollow}</span></div>`;
+  }else if(anOn()){
+    const stops=[0,0.25,0.5,0.75,1].map(t=>`${divCSS(L,2*t-1)} ${t*100}%`).join(',');
+    const tk=anTicks();
+    h+=`<div class="list-hd"><span>${anUnit()}</span></div><div class="ramp" style="background:linear-gradient(90deg,${stops})"></div>`;
+    h+=`<div class="ramp-ticks">${tk.map(o=>`<span style="left:${o.t*100}%">${o.lab}</span>`).join('')}</div>`;
+    h+=`<div class="keyline">${an==='pct'?`<span><i class="k-zero"></i>normal under ${anMin()} h ${c.few}</span>`:''}<span><i class="k-zero"></i>none ${c.zero}</span><span><i class="k-miss"></i>incomplete or no normal ${c.hollow}</span></div>`;
   }else{
     const stops=[0,0.25,0.5,0.75,1].map(t=>`${rampCSS(L,t)} ${t*100}%`).join(',');
     const tk=rampTicks();
@@ -768,6 +830,16 @@ function renderRail(){
   renderReadout();
 }
 function renderList(){
+  if(anOn()){
+    const m=k=>{const o=anomOf(k);if(!o) return null;return an==='pct'?(o.r==null?null:o.r):o.d;};
+    const ks=ST.map((s,k)=>k).filter(k=>m(k)!=null);
+    const item=k=>{const s=dotState(k),o=anomOf(k);return `<div class="s-item${k===sel?' on':''}" data-k="${k}"><span class="sw" style="background:${s.kind==='dot'?s.color:ZERO_DOT}"></span><span class="nm">${ST[k].name}, ${ST[k].st}</span><span class="pc">${fmtAn(o)}</span></div>`;};
+    const base=an==='pct'?1:0,up=ks.filter(k=>m(k)>base).sort((a,b)=>m(b)-m(a)).slice(0,5),dn=ks.filter(k=>m(k)<base).sort((a,b)=>m(a)-m(b)).slice(0,5);
+    $('listCap').textContent='Most above normal';$('listCount').textContent='';
+    $('slist').innerHTML=(up.length?up.map(item).join(''):'<div class="s-none">No stations</div>')+
+      `<div class="list-hd"><span>Most below normal</span></div>`+(dn.length?dn.map(item).join(''):'<div class="s-none">No stations</div>');
+    return;
+  }
   const sortV=k=>view==='peak'?recOf(k)&&recOf(k)[0]:valueOf(k);
   const ks=ST.map((s,k)=>k).filter(k=>sortV(k)!=null).sort((a,b)=>sortV(b)-sortV(a)).slice(0,8);
   $('listCap').textContent=view==='peak'?`Most ${PHRASE[L]}`:`Most ${PHRASE[L]}`;
@@ -967,7 +1039,12 @@ function tipHTML(k){
     else if(p.few) h+=`<span class="dim">Under ${PEAK_MIN} ${PHRASE[L]}</span>`;
     else h+=`${sw}Peak ${pk==='hour'?hourLabel(p.ix)+' hour':MONTH_LONG[p.ix]} · ${Math.round(p.share*100)}% of the ${fmtH(p.tot)} ${PHRASE[L]}`;
   }else{
-    const v=valueOf(k);
+    const v=valueOf(k),o=anOn()?anomOf(k):null;
+    if(o){
+      h+=an==='pct'&&o.r==null?`<span class="dim">Normal under ${anMin()} hours</span>`:`${sw}${fmtAn(o)} ${an==='pct'?'of normal':'vs normal'}`;
+      h+=`<br><span class="dim">${fmtH(o.y)} ${unitText()} · normal ${fmtH(o.n)}</span>`;
+      return h+`<div class="go">${touchSel===k?'Tap again for the station card':'Click for the station card'}</div>`;
+    }
     if(v==null) h+=`<span class="dim">${mode==='normal'?`Fewer than ${D.minYears} complete years`:'Incomplete '+(view==='month'?'month':'year')}</span>`;
     else h+=`${sw}${fmtH(v)} ${unitText()}`;
     if(mode==='year'&&v!=null){const r=D.d[L][k],n=r?(view==='annual'?r[0]:view==='month'?r[1][mo]:r[2][hr]):null;if(n!=null) h+=`<br><span class="dim">normal ${fmtH(n)}</span>`;}
@@ -1004,6 +1081,7 @@ async function setYear(y,fromPlay){
 }
 function setMode(m){if(m===mode) return;stopPlay();if(m==='year'){setYear(year);return;}mode='normal';renderControls();refresh();}
 function setView(v){if(v===view) return;stopPlay();view=v;renderControls();refresh();}
+function setAn(a){if(a===an) return;an=a;renderControls();refresh();}
 function setPk(p){if(p===pk) return;pk=p;renderControls();refresh();}
 function setCell(i){
   const kind=stripKind(),n=nCells();i=clamp(Math.round(i),0,n-1);
@@ -1017,6 +1095,7 @@ function syncURL(){
     const q=new URLSearchParams();
     q.set('l',L);
     if(mode==='year') q.set('y',String(year));
+    if(mode==='year'&&an!=='hours') q.set('a',an);
     if(view!=='annual') q.set('v',view);
     if(view==='month') q.set('mo',String(mo+1));
     if(view==='hour') q.set('hr',String(hr));
@@ -1169,6 +1248,19 @@ function drawKeyRow(ctx,x,y,W){
     return;
   }
   const bw=Math.min(380,W*0.36),bh=12;
+  if(anOn()){
+    ctx.fillStyle=INK2;const lab=anUnit();ctx.fillText(lab[0].toUpperCase()+lab.slice(1),x,y+1);
+    let bx=x+ctx.measureText(lab).width+14;
+    const g=ctx.createLinearGradient(bx,0,bx+bw,0);[0,0.25,0.5,0.75,1].forEach(t=>g.addColorStop(t,divCSS(L,2*t-1)));
+    ctx.fillStyle=g;ctx.fillRect(bx,y-bh/2,bw,bh);
+    ctx.fillStyle=MUTED;ctx.font=`12px ${MONO}`;
+    const tk=anTicks();tk.forEach((o,j)=>{ctx.textAlign=j===0?'left':j===tk.length-1?'right':'center';ctx.fillText(o.lab,bx+bw*o.t,y+bh/2+9);});
+    ctx.textAlign='left';ctx.font=`13px ${MONO}`;bx+=bw+28;
+    if(an==='pct'){ctx.beginPath();ctx.arc(bx+4,y,2.6,0,Math.PI*2);ctx.fillStyle=ZERO_DOT;ctx.fill();ctx.fillStyle=INK2;const t=`normal under ${anMin()} h`;ctx.fillText(t,bx+14,y+1);bx+=14+ctx.measureText(t).width+20;}
+    ctx.beginPath();ctx.arc(bx+4,y,3.6,0,Math.PI*2);ctx.lineWidth=1.2;ctx.strokeStyle=MUTED;ctx.stroke();
+    ctx.fillStyle=INK2;ctx.fillText('incomplete or no normal',bx+14,y+1);
+    return;
+  }
   ctx.fillStyle=INK2;const lab=unitText();ctx.fillText(lab[0].toUpperCase()+lab.slice(1),x,y+1);
   let bx=x+ctx.measureText(lab).width+14;
   const g=ctx.createLinearGradient(bx,0,bx+bw,0);[0,0.25,0.5,0.75,1].forEach(t=>g.addColorStop(t,rampCSS(L,t)));
@@ -1280,7 +1372,7 @@ function sideCallout(G,k,z){
   return{left,extra:Math.ceil(p1-p0-G.W),panel:[p0,p1],box:{x,y:clamp(py-h/2,M,G.H-h-M),w:z.w,h}};
 }
 const cellTag=()=>stripKind()==='month'?MON[mo].toLowerCase():stripKind()==='hour'?`h${String(hr).padStart(2,'0')}`:(mode==='normal'?'normal':String(year));
-function fileStem(){return`us-weather-hours_${L}_${view==='peak'?'peak-'+pk:view}`;}
+function fileStem(){return`us-weather-hours_${L}_${view==='peak'?'peak-'+pk:view}${anOn()?'_'+an:''}`;}
 async function exportPNG(co){
   const PAD=28,mapW=1344,mapH=820,z=CO_SIZE.png;
   const MG=makeGeom(mapW,mapH,16,0.25);
@@ -1853,6 +1945,7 @@ function showError(msg){
   $('grpSel').addEventListener('change',e=>{const g=GROUPS.find(x=>x.g===e.target.value);if(g){stopPlay();setLayer(g.items[0][0]);}});
   $('thSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setLayer(b.dataset.l);});
   $('modeSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setMode(b.dataset.m);});
+  $('anSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setAn(b.dataset.a);});
   $('viewSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setView(b.dataset.v);});
   $('pkSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setPk(b.dataset.p);});
   $('yrSel').addEventListener('change',e=>{stopPlay();setYear(+e.target.value);});
@@ -1863,7 +1956,7 @@ function showError(msg){
   $('gifBtn').onclick=()=>openExport('gif');
   $('mp4Btn').onclick=()=>openExport('mp4');
   initExportPanel();
-  window.__weatherHoursState=()=>({layer:L,mode,year,view,pk,mo,hr,sel:sel!=null?ST[sel].id:null,stations:ST.length,scale:SCALE[L],
+  window.__weatherHoursState=()=>({layer:L,mode,year,view,pk,mo,hr,an,sel:sel!=null?ST[sel].id:null,stations:ST.length,scale:SCALE[L],
     counts:D?counts():null,cells:CELLS,export:{open:XU.open,fmt:XU.fmt,co:XU.co!=null?ST[XU.co].id:null,busy:!!expJob},
     value:id=>{const k=ST.findIndex(s=>s.id===id);return k<0?null:{rec:recOf(k),value:valueOf(k),peak:peakOf(k),dot:dotState(k),rank:RANK&&RANK[k]};},
     grid:async id=>{const k=ST.findIndex(s=>s.id===id);const y=await stationYears(ST[k].id,ST[k].tz);return Array.from(stationGrid(y,L));}});   // read-only hook for automated checks
@@ -1881,6 +1974,7 @@ function showError(msg){
   const vq=qs.get('v');if(['month','hour','peak'].includes(vq)) view=vq;
   if(qs.get('pk')==='month') pk='month';
   const mq=+qs.get('mo');if(mq>=1&&mq<=12) mo=mq-1;else mo=new Date().getMonth();
+  const aq=qs.get('a');if(aq==='pct'||aq==='diff') an=aq;
   const hq=qs.get('hr');if(hq!=null&&+hq>=0&&+hq<=23) hr=+hq;
   const sq=(qs.get('st')||'').toUpperCase();if(sq){const k=ST.findIndex(s=>s.id===sq);if(k>=0) sel=k;}
   computeRank();renderControls();

@@ -19,6 +19,9 @@
    Normals use, month by month, the base years whose month is complete; a
    station-layer gets a normal only when every month has ≥ MIN_YEARS of them.
    A year's total needs all 12 months complete.
+   normal.json also carries the anomaly scales for the map's Year mode:
+     as: {layer: [[|Δ| p97 annual, month, hour], [|log2 ratio| p95 annual, month, hour]]}
+     amin: [annual, month, hour] — the smallest normal (hours) a percent is shown for
 
    Usage:
      node scripts/build_weather_hours.mjs [--out public/weather-hours]
@@ -36,7 +39,8 @@ const PUB = path.join(ROOT, 'public');
 export const BASE_YEARS = [1998, 2025];
 export const MIN_YEARS = 20;
 export const MONTH_OK = 0.85;
-const BUILDER_VERSION = 1;
+const BUILDER_VERSION = 2;
+export const ANOM_MIN = [5, 2, 2];   // hours: annual, month, hour views
 
 // id, group, label, field, test (plain units from clockYear)
 export const LAYERS = [
@@ -268,9 +272,36 @@ async function build(opts) {
     years,
   };
   fs.mkdirSync(path.join(opts.out, 'year'), { recursive: true });
-  fs.writeFileSync(path.join(opts.out, 'normal.json'), JSON.stringify({ ...meta, d: normal }));
+  fs.writeFileSync(path.join(opts.out, 'normal.json'), JSON.stringify({ ...meta, as: anomalyScales(normal, perYear, years), amin: ANOM_MIN, d: normal }));
   for (const y of years) fs.writeFileSync(path.join(opts.out, 'year', `${y}.json`), JSON.stringify({ year: y, through, d: perYear[y] }));
   console.log(`wrote ${opts.out}: ${roster.length} stations, ${withData} with data, years ${years[0]}–${through}`);
+}
+
+// ── Anomaly scales: how far a year usually strays from normal, over every station and year ──
+const pq = (a, q) => { if (!a.length) return 0; a.sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * q))]; };
+export function anomalyScales(normal, perYear, years) {
+  const out = {};
+  for (const id of Object.keys(normal)) {
+    const d = [[], [], []], l = [[], [], []];
+    const add = (v, n, i) => {
+      if (v == null || n == null) return;
+      d[i].push(Math.abs(v - n));
+      if (n >= ANOM_MIN[i]) l[i].push(v > 0 ? Math.abs(Math.log2(v / n)) : 9);
+    };
+    normal[id].forEach((r, si) => {
+      if (!r) return;
+      for (const y of years) {
+        const yr = perYear[y] && perYear[y][id][si];
+        if (!yr) continue;
+        add(yr[0], r[0], 0);
+        for (let m = 0; m < 12; m++) add(yr[1][m], r[1][m], 1);
+        if (yr[2]) for (let h = 0; h < 24; h++) add(yr[2][h], r[2][h], 2);
+      }
+    });
+    const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+    out[id] = [d.map(a => r1(pq(a, 0.97))), l.map(a => r2(pq(a, 0.95)))];
+  }
+  return out;
 }
 
 // ── Self-test on synthetic years ──────────────────────────────────────────
