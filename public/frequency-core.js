@@ -6,8 +6,10 @@
    Chart.js, station-roster.js and then this file.
 
    Data paths
-     · IEM ASOS hourly (routine METARs, report_type=3) — one streamed
-       request for the whole record; IEM rate-limits per IP (~1 req / 5 s).
+     · Hourly archive (hourly-archive.js, quality-controlled) for every
+       archived year; IEM ASOS hourly (routine METARs, report_type=3) only for
+       the years after it — one streamed request; IEM rate-limits per IP
+       (~1 req / 5 s). Stations the archive lacks use IEM for the whole record.
      · NOAA ACIS daily max/min — by ICAO id, period of record.
    Every view is a set of calendar days (365-day calendar, Feb 29 folded
    into Feb 28). A (year, month) counts only once it has ended and holds
@@ -292,11 +294,45 @@ async function fetchACIS(station, elem, signal, onStatus) {
 }
 
 // ═══════════════════════════════════════════════
+//  Hourly archive (hourly-archive.js) — one value per LST hour (the routine
+//  ob; a SPECI fills an hour with none), quality-controlled. Each hour is
+//  dated in UTC like the IEM path (Etc/UTC): the routine ob sits a few minutes
+//  before its cell's hour, so the cell start minus one minute carries its date.
+//  Returns { raw, through } or null when the archive has no record.
+// ═══════════════════════════════════════════════
+async function archiveRaw(sid, v, signal) {
+  if (!window.HourlyArchive) return null;
+  const s = await HourlyArchive.station(sid);
+  if (!s) return null;
+  const through = await HourlyArchive.through();
+  const roster = STATION_ROSTER.find(r => r[0] === sid);
+  const iana = stationIANA(sid, roster ? roster[5] : null);
+  const raw = { yr: [], mo: [], doy: [], t10: [] };
+  for (let y = Math.max(s.first, FIRST_FETCH_YEAR); y <= Math.min(s.last, through); y++) {
+    if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    const L = await HourlyArchive.lstYear(sid, y);
+    if (!L || !L.planes[v]) continue;
+    const a = L.planes[v], t0 = Date.UTC(y, 0, 1) - HourlyArchive.stdOffsetMin(iana, y) * 60000 - 60000;
+    for (let k = 0; k < L.n; k++) {
+      const x = a[k];
+      if (x === -32768) continue;
+      const t10 = Math.round(x / 10);
+      if (t10 < T10_MIN || t10 > T10_MAX) continue;
+      const d = new Date(t0 + k * 3600000), yr = d.getUTCFullYear();
+      if (yr > through) continue;                  // the IEM request covers these
+      const mo = d.getUTCMonth() + 1;
+      raw.yr.push(yr); raw.mo.push(mo); raw.doy.push(doyOf(mo, d.getUTCDate())); raw.t10.push(t10);
+    }
+  }
+  return { raw, through };
+}
+
+// ═══════════════════════════════════════════════
 //  Browser cache (IndexedDB). Only complete years are ever charted, and
 //  those cannot change until the calendar year rolls over, so a cached
 //  record is reused within the same year (and at most CACHE_DAYS old).
 // ═══════════════════════════════════════════════
-const IDB_STORE = 'stations', CACHE_DAYS = 30, CACHE_VERSION = 2;
+const IDB_STORE = 'stations', CACHE_DAYS = 30, CACHE_VERSION = 3;   // 3: hourly from the archive
 const cacheKey = (id, elem) => (ELEM_KEYS.length === 1 ? id : `${id}__${elem}`);
 
 function idbOpen() {
@@ -1749,7 +1785,7 @@ function renderFetchNotice() {
 }
 function sourceLine() {
   const cfg = elemCfg();
-  return cfg.src === 'iem' ? 'Data: Iowa Environmental Mesonet · ASOS routine hourly METARs'
+  return cfg.src === 'iem' ? 'Data: Iowa Environmental Mesonet · ASOS hourly METARs, quality-controlled'
     : `Data: NOAA ACIS${ds && ds.name ? ' · ' + ds.name : ''}`;
 }
 function renderHeader() {
@@ -1791,23 +1827,29 @@ async function load(station) {
       loadAbort = ctrl;
       const onStatus = st => { if (seq === loadSeq) showLoading(st); };
       if (cfg.src === 'iem') {
-        // Space requests out: IEM refuses a second request inside ~5 s.
-        const since = Date.now() - lastRequestAt;
-        if (since < RATE_GAP_MS) {
-          try { await sleep(RATE_GAP_MS - since, ctrl.signal); } catch (e) { return; }
-        }
-        lastRequestAt = Date.now();
-        const last = new Date().getUTCFullYear();
-        let res;
-        try {
-          res = await fetchRanges(station.id, cfg.iemVar, [{ y1: FIRST_FETCH_YEAR, y2: last }], ctrl.signal, onStatus);
-        } catch (e) {
-          if (e.name === 'AbortError') return;
-          res = { parts: [], failed: [{ y1: FIRST_FETCH_YEAR, y2: last, msg: e.message }] };
-        }
-        lastRequestAt = Date.now();
+        let arch = null;
+        try { arch = await archiveRaw(station.id, cfg.iemVar, ctrl.signal); }
+        catch (e) { if (e.name === 'AbortError') return; arch = null; }
         if (seq !== loadSeq) return;
-        d = buildDataset(key, elem, mergeParts(res.parts), res.failed);
+        const last = new Date().getUTCFullYear(), from = arch ? arch.through + 1 : FIRST_FETCH_YEAR;
+        let res = { parts: [], failed: [] };
+        if (from <= last) {
+          // Space requests out: IEM refuses a second request inside ~5 s.
+          const since = Date.now() - lastRequestAt;
+          if (since < RATE_GAP_MS) {
+            try { await sleep(RATE_GAP_MS - since, ctrl.signal); } catch (e) { return; }
+          }
+          lastRequestAt = Date.now();
+          try {
+            res = await fetchRanges(station.id, cfg.iemVar, [{ y1: from, y2: last }], ctrl.signal, onStatus);
+          } catch (e) {
+            if (e.name === 'AbortError') return;
+            res = { parts: [], failed: [{ y1: from, y2: last, msg: e.message }] };
+          }
+          lastRequestAt = Date.now();
+        }
+        if (seq !== loadSeq) return;
+        d = buildDataset(key, elem, mergeParts(res.parts, arch ? arch.raw : undefined), res.failed);
       } else {
         let res;
         try {
