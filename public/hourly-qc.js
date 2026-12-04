@@ -23,6 +23,10 @@
    5. Gust ≥ 60 mph and > 4× the strongest sustained wind within ±1 h; when precip or
       thunder is reported within ±1 h, only gusts above 100 mph fail.
    6. Hourly precip ≥ 1.00" with no precip reported within ±1 h; > 1.50" in a snow-only hour.
+   7. Dead gauge: in each 30-day block (720 h from the start of the plane), when the weather
+      codes report rain, snow, freezing rain or sleet in ≥ 12 hours but no hour has measurable
+      precip or a trace, every hourly precip value in the block is set to missing. (Routine
+      obs without a precip group read as 0, so a gauge that wasn't reporting looked dry.)
 */
 (function () {
   'use strict';
@@ -165,6 +169,17 @@
       if (pr[i] === MISS || bad.p01i.has(i) || pr[i] < 100) continue;
       if (!wxNear(wx, i, i, PRECIP)) bad.p01i.add(i);
       else if (pr[i] > 150 && wxNear(wx, i, i, SN) && !wxNear(wx, i, i, RA | FZ | PL | TS)) bad.p01i.add(i);
+    }
+
+    // 7. Dead gauge
+    if (pr && wx) for (let b = 0; b < n; b += 720) {
+      const e = Math.min(n, b + 720);
+      let coded = 0, gauge = 0;
+      for (let i = b; i < e; i++) {
+        if (wx[i] !== MISS && (wx[i] & (RA | SN | FZ | PL))) coded++;
+        if (pr[i] !== MISS && !bad.p01i.has(i) && (pr[i] > 0 || pr[i] === -1)) gauge++;
+      }
+      if (coded >= 12 && gauge === 0) for (let i = b; i < e; i++) if (pr[i] !== MISS) bad.p01i.add(i);
     }
 
     const counts = {};
