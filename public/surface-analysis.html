@@ -113,6 +113,7 @@
         <button class="cc-btn cc-btn-sm" id="delBtn" disabled>Delete</button>
         <button class="cc-btn cc-btn-sm" id="undoBtn">Undo</button>
         <button class="cc-btn cc-btn-sm" id="clearBtn">Clear</button>
+        <button class="cc-btn cc-btn-sm" id="nwsRestoreBtn" title="Bring back every NWS front, high and low you removed" hidden>Restore NWS</button>
       </div>
       <div class="hint" id="hint"></div>
       <div class="acts">
@@ -474,9 +475,30 @@ function drawCenter(c, ctr, o = {}) {
   if (o.sel) { c.beginPath(); c.arc(x, y, 27, 0, Math.PI * 2); c.strokeStyle = CREAM; c.lineWidth = 1.6; c.setLineDash([5, 4]); c.stroke(); c.setLineDash([]); }
   c.restore();
 }
+// NWS symbols the user removed, listed per bulletin (keyed by its valid time)
+let nwsHidden = {};
+const r2 = v => (+v).toFixed(2);
+const nwsFrontKey = f => `f:${f.type}:${r2(f.pts[0][0])},${r2(f.pts[0][1])}:${r2(f.pts[f.pts.length - 1][0])},${r2(f.pts[f.pts.length - 1][1])}`;
+const nwsCenterKey = (t, h) => `${t}:${r2(h[0])},${r2(h[1])}`;
+const nwsHiddenIn = b => (b && nwsHidden[b.valid]) || [];
+function nwsItems(b) {
+  if (!b) return [];
+  const gone = new Set(nwsHiddenIn(b)), out = [];
+  for (const f of b.fronts) { const key = nwsFrontKey(f); if (!gone.has(key)) out.push({ kind: 'front', key, valid: b.valid, f, llPts: f.pts.map(p => [p[1], p[0]]) }); }
+  for (const [type, arr] of [['H', b.highs], ['L', b.lows]]) for (const h of arr) { const key = nwsCenterKey(type, h); if (!gone.has(key)) out.push({ kind: 'center', key, valid: b.valid, type, h }); }
+  return out;
+}
+function nwsHiddenCount() { let n = 0; for (const k in nwsHidden) n += nwsHidden[k].length; return n; }
+function cleanHidden(h) {
+  const out = {};
+  if (!h || typeof h !== 'object') return out;
+  Object.keys(h).filter(k => isFinite(Date.parse(k)) && Array.isArray(h[k])).sort((a, b) => Date.parse(b) - Date.parse(a)).slice(0, 60)
+    .forEach(k => { const v = h[k].filter(x => typeof x === 'string'); if (v.length) out[k] = [...new Set(v)]; });
+  return out;
+}
 function nwsCentres(G) {
   const T = S.times[S.ti], b = T && T.kind === 'a' ? bulletinFor(T.t) : null; if (!b) return [];
-  return [...b.highs, ...b.lows].map(h => { const [x, y] = G.project(h[1], h[0]); return { x, y }; });
+  return nwsItems(b).filter(it => it.kind === 'center').map(it => { const [x, y] = G.project(it.h[1], it.h[0]); return { x, y }; });
 }
 function bulletinFor(t) {
   let best = null;
@@ -498,14 +520,12 @@ function nwsSide(G, fr, pts, type) {
 }
 function drawNws(c, G, fr, t) {
   const b = bulletinFor(t); if (!b) return null;
-  const toPx = ll => G.project(ll[1], ll[0]);
-  for (const f of b.fronts) {
-    const llPts = f.pts.map(p => [p[1], p[0]]), px = smoothPx(llPts, G);
-    if (px.length < 2) continue;
-    drawFront(c, { type: f.type, pts: llPts, side: nwsSide(G, fr, px, f.type) }, G, { nws: true });
+  for (const it of nwsItems(b)) {
+    if (it.kind === 'front') {
+      const px = smoothPx(it.llPts, G); if (px.length < 2) continue;
+      drawFront(c, { type: it.f.type, pts: it.llPts, side: nwsSide(G, fr, px, it.f.type) }, G, { nws: true });
+    } else { const [x, y] = G.project(it.h[1], it.h[0]); drawCenter(c, { type: it.type, x, y, value: it.h[2] }); }
   }
-  for (const h of b.highs) { const [x, y] = toPx(h); drawCenter(c, { type: 'H', x, y, value: h[2] }); }
-  for (const l of b.lows) { const [x, y] = toPx(l); drawCenter(c, { type: 'L', x, y, value: l[2] }); }
   return b;
 }
 async function ensureObs() {
@@ -670,6 +690,12 @@ function drawAnalysis(c, G, forExport) {
   }
   if (!forExport && (tool === 'H' || tool === 'L') && S.curFrame) for (const s of suggestions(tool)) { const c2 = c; c2.save(); c2.globalAlpha = .45; drawCenter(c2, s); c2.restore(); }
   for (const ctr of analysis.centers) { const [x, y] = G.project(ctr.lon, ctr.lat); drawCenter(c, { type: ctr.type, x, y, value: ctr.value }, { sel: !forExport && selected && selected.obj === ctr }); }
+  if (!forExport && selected && selected.kind === 'nws') {
+    const it = selected.obj; c.save(); c.strokeStyle = CREAM; c.lineWidth = 1.6; c.setLineDash([5, 4]);
+    if (it.kind === 'front') { const pts = smoothPx(it.llPts, G); if (pts.length > 1) { c.lineWidth = 1.2; c.strokeStyle = 'rgba(232,228,217,.85)'; strokePts(c, pts); } }
+    else { const [x, y] = G.project(it.h[1], it.h[0]); c.beginPath(); c.arc(x, y, 27, 0, Math.PI * 2); c.stroke(); }
+    c.restore();
+  }
 }
 function suggestions(type) {
   const G = S.G; if (!G || !S.curFrame) return [];
@@ -679,17 +705,18 @@ function suggestions(type) {
 }
 
 // ── undo / persistence ──
-const undoStack = [], snapshot = () => JSON.stringify({ analysis, nextId });
+const undoStack = [], snapshot = () => JSON.stringify({ analysis, nextId, nwsHidden });
 function pushUndo() { undoStack.push(snapshot()); if (undoStack.length > 80) undoStack.shift(); }
-function undo() { if (!undoStack.length) return; const s = JSON.parse(undoStack.pop()); analysis = s.analysis; nextId = s.nextId; selected = null; drawing = null; afterEdit(); }
-function saveLocal() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ analysis, nextId })); } catch (e) { /* storage blocked */ } }
+function undo() { if (!undoStack.length) return; const s = JSON.parse(undoStack.pop()); analysis = s.analysis; nextId = s.nextId; nwsHidden = cleanHidden(s.nwsHidden); selected = null; drawing = null; afterEdit(); }
+function saveLocal() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ analysis, nextId, nwsHidden: cleanHidden(nwsHidden) })); } catch (e) { /* storage blocked */ } }
 function applyState(s) {
   if (s.analysis) analysis = { centers: (s.analysis.centers || []).filter(c => isFinite(c.lon) && isFinite(c.lat)).map(c => ({ id: c.id, type: c.type, lon: c.lon, lat: c.lat, value: c.value || '' })),
     fronts: (s.analysis.fronts || []).filter(f => Array.isArray(f.pts) && f.pts.length >= 2 && FRONT_COLOR[f.type]) };
   if (s.nextId) nextId = s.nextId;
+  if (s.analysis) nwsHidden = cleanHidden(s.nwsHidden);
 }
 function loadLocal() { try { const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); if (s) applyState(s); } catch (e) { /* ignore */ } }
-function afterEdit() { renderDraw(); saveLocal(); renderTools(); if (S.layers.isobars) renderOver(); }
+function afterEdit() { renderDraw(); saveLocal(); if (S.layers.isobars || S.layers.nws) renderOver(); renderTools(); }
 
 // ═══════════════════════════════════════════════════
 // RENDER
@@ -733,10 +760,11 @@ function renderOver() {
   if (!octx || !S.G) return;
   const G = S.G, [W, H] = [G.W, G.H], T = S.times[S.ti];
   octx.clearRect(0, 0, W, H);
-  if (!S.curFrame) return;
+  if (!S.curFrame) { S.shownBulletin = null; return; }
   if (S.layers.isobars) drawIsobars(octx, G, S.curFrame);
   S.shownBulletin = null;
   if (S.layers.nws && T && T.kind === 'a') S.shownBulletin = drawNws(octx, G, S.curFrame, T.t);
+  if (selected && selected.kind === 'nws' && !(S.shownBulletin && S.shownBulletin.valid === selected.obj.valid)) { selected = null; renderDraw(); renderTools(); }
   if (S.layers.stations && T && T.kind === 'a') { ensureObs(); drawStations(octx, G, T.t); }
   renderControls();
 }
@@ -767,9 +795,11 @@ function frontIcon(type) {
 function renderKey() {
   const types = new Set(analysis.fronts.map(f => f.type));
   const b = S.layers.nws ? S.shownBulletin : null;
-  if (b && S.G) b.fronts.forEach(f => { if (f.pts.some(p => { const [x, y] = S.G.project(p[1], p[0]); return x >= 0 && y >= 0 && x <= S.G.W && y <= S.G.H; })) types.add(f.type); });
+  if (b && S.G) nwsItems(b).forEach(it => { if (it.kind === 'front' && it.llPts.some(([lon, lat]) => { const [x, y] = S.G.project(lon, lat); return x >= 0 && y >= 0 && x <= S.G.W && y <= S.G.H; })) types.add(it.f.type); });
+  const nGone = nwsHiddenIn(b).length;
   let h = [...types].map(t => `<div class="keyrow">${frontIcon(t)}${FRONT_NAMES[t]}</div>`).join('');
-  if (S.layers.nws) h += `<div class="rk-note" style="font-family:var(--font-mono);font-size:12.5px;color:var(--color-text-muted);margin-top:4px">${b ? 'NWS WPC analysis, ' + fmtHour(Date.parse(b.valid)) : (S.times[S.ti] && S.times[S.ti].kind === 'f' ? 'No NWS analysis for forecast hours' : 'No NWS analysis for this hour')}</div>`;
+  if (S.layers.nws) h += `<div class="rk-note" style="font-family:var(--font-mono);font-size:12.5px;color:var(--color-text-muted);margin-top:4px">${b ? 'NWS WPC analysis, ' + fmtHour(Date.parse(b.valid)) + (nGone ? ` · ${nGone} removed` : '') : (S.times[S.ti] && S.times[S.ti].kind === 'f' ? 'No NWS analysis for forecast hours' : 'No NWS analysis for this hour')}</div>`;
+  $('nwsRestoreBtn').hidden = !(S.layers.nws && nwsHiddenCount());
   $('key').innerHTML = h || '<div style="font-family:var(--font-mono);font-size:13px;color:var(--color-text-muted)">Fronts you draw appear here.</div>';
   setText('src', 'Grids: NOAA HRRR via NOAA Open Data (AWS), regridded to 0.125°; analysis hours are HRRR hour-0 analyses, later hours are HRRR forecasts. '
     + 'Fronts: NWS Weather Prediction Center coded surface bulletins via Iowa Environmental Mesonet. Stations: ASOS / AWOS METARs via IEM. Radar: NEXRAD via IEM. '
@@ -801,7 +831,7 @@ function renderTools() {
   $('delBtn').disabled = !selected;
   document.querySelectorAll('#tools .tool').forEach(b => b.classList.toggle('is-active', b.dataset.t === tool));
   setText('hint', drawing ? 'Click to add points · double-click or Enter to finish · Esc to cancel'
-    : tool === 'select' ? (selected ? 'Drag to move · drag a dot to reshape · Delete to remove' : 'Drag to pan · Ctrl + scroll to zoom · click a front or H/L to edit')
+    : tool === 'select' ? (selected && selected.kind === 'nws' ? 'NWS symbol selected · Delete to remove' : selected ? 'Drag to move · drag a dot to reshape · Delete to remove' : 'Drag to pan · Ctrl + scroll to zoom · click a front or H/L to edit')
     : (tool === 'H' || tool === 'L') ? 'Click to place · faint letters mark pressure centres in the grid' : 'Click along the front, then double-click to finish');
   renderKey();
 }
@@ -833,6 +863,11 @@ function hitTest(x, y) {
   if (selected && selected.kind === 'front') { const i = selected.obj.pts.findIndex(ll => { const [px, py] = G.project(ll[0], ll[1]); return Math.hypot(px - x, py - y) < 9; }); if (i >= 0) return { kind: 'handle', obj: selected.obj, index: i }; }
   for (const c of [...analysis.centers].reverse()) { const [px, py] = G.project(c.lon, c.lat); if (Math.hypot(px - x, py - y) < 24) return { kind: 'center', obj: c }; }
   for (const f of [...analysis.fronts].reverse()) if (distToPolyline(x, y, smoothPx(f.pts, G)) < 9) return { kind: 'front', obj: f };
+  if (S.layers.nws && S.shownBulletin) {
+    const items = nwsItems(S.shownBulletin);
+    for (const it of items) if (it.kind === 'center') { const [px, py] = G.project(it.h[1], it.h[0]); if (Math.hypot(px - x, py - y) < 24) return { kind: 'nws', obj: it }; }
+    for (const it of items) if (it.kind === 'front' && distToPolyline(x, y, smoothPx(it.llPts, G)) < 9) return { kind: 'nws', obj: it };
+  }
   return null;
 }
 let drag = null;
@@ -843,7 +878,8 @@ function bindInteraction() {
     const [x, y] = canvasXY(e), ll = S.G.unproject(x, y);
     if (tool === 'select') {
       const hit = hitTest(x, y);
-      if (hit) { if (hit.kind !== 'handle') selected = { kind: hit.kind, obj: hit.obj }; drag = { hit, last: [x, y], start: [x, y], snap: snapshot(), moved: false }; }
+      if (hit && hit.kind === 'nws') { selected = hit; drag = { pan: true, start: [x, y], view0: { ...S.view } }; cv.classList.add('panning'); }
+      else if (hit) { if (hit.kind !== 'handle') selected = { kind: hit.kind, obj: hit.obj }; drag = { hit, last: [x, y], start: [x, y], snap: snapshot(), moved: false }; }
       else { selected = null; drag = { pan: true, start: [x, y], view0: { ...S.view } }; cv.classList.add('panning'); }
       cv.setPointerCapture(e.pointerId); renderDraw(); renderTools();
     } else if (tool === 'H' || tool === 'L') {
@@ -908,7 +944,13 @@ function finishFront() {
   drawing = null; cursorPx = null; afterEdit();
 }
 function cancelFront() { drawing = null; cursorPx = null; renderTools(); renderDraw(); }
-function deleteSelected() { if (!selected) return; pushUndo(); const k = selected.kind === 'center' ? 'centers' : 'fronts'; analysis[k] = analysis[k].filter(o => o !== selected.obj); selected = null; afterEdit(); }
+function deleteSelected() {
+  if (!selected) return; pushUndo();
+  if (selected.kind === 'nws') { const o = selected.obj; nwsHidden[o.valid] = [...nwsHiddenIn({ valid: o.valid }), o.key]; }
+  else { const k = selected.kind === 'center' ? 'centers' : 'fronts'; analysis[k] = analysis[k].filter(o => o !== selected.obj); }
+  selected = null; afterEdit();
+}
+function restoreNws() { if (!nwsHiddenCount()) return; pushUndo(); nwsHidden = {}; if (selected && selected.kind === 'nws') selected = null; afterEdit(); }
 function setTool(t) { if (drawing) finishFront(); tool = t; selected = null; renderTools(); renderDraw(); }
 
 // ═══════════════════════════════════════════════════
@@ -931,7 +973,7 @@ const utcTag = ms => new Date(ms).toISOString().slice(0, 13).replace('T', '-') +
 function saveMap() {
   const T = S.times[S.ti];
   const doc = { format: FILE_FORMAT, version: 2, saved: new Date().toISOString(), validTime: T ? new Date(T.t).toISOString() : null,
-    view: { ...S.view }, region: S.region, background: S.bg, layers: { ...S.layers }, analysis, nextId };
+    view: { ...S.view }, region: S.region, background: S.bg, layers: { ...S.layers }, analysis, nextId, nwsHidden: cleanHidden(nwsHidden) };
   downloadBlob(new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' }), `surface-analysis_${T ? utcTag(T.t) : 'map'}.json`);
 }
 async function openMap(file) {
@@ -958,7 +1000,7 @@ async function composeFrame(c, AW, AH, i, o = {}) {
   c.fillStyle = '#1E2320'; c.fillRect(0, 0, AW, AH); c.fillStyle = C_ACC; c.fillRect(0, 0, AW, 4);
   c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = C_MUTE; c.font = '700 13px ' + MONO; c.fillText('CONTEXTCLIMATE · SURFACE ANALYSIS BUILDER', PAD, 28);
   c.fillStyle = CREAM; c.font = 'bold 27px ' + SERIF; c.fillText(title().replace('Surface Analysis — ', ''), PAD, 62);
-  c.fillStyle = C_SEC; c.font = '16px ' + SANS; c.fillText((T.kind === 'f' ? `HRRR forecast +${T.fh} h` : 'HRRR analysis') + (S.layers.nws && T.kind === 'a' && bulletinFor(T.t) ? ' · NWS WPC fronts' : ''), PAD, 86);
+  c.fillStyle = C_SEC; c.font = '16px ' + SANS; c.fillText((T.kind === 'f' ? `HRRR forecast +${T.fh} h` : 'HRRR analysis') + (S.layers.nws && T.kind === 'a' && bulletinFor(T.t) ? ' · NWS WPC fronts' + (nwsHiddenIn(bulletinFor(T.t)).length ? ' (edited)' : '') : ''), PAD, 86);
   c.textAlign = 'right'; c.fillStyle = CREAM; c.font = '700 26px ' + MONO; c.fillText(fmtHour(T.t), AW - PAD, 62);
   c.fillStyle = C_SEC; c.font = '15px ' + MONO; c.fillText(new Date(T.t).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: tz }), AW - PAD, 86);
   c.save(); c.translate(PAD, HDR); c.beginPath(); c.rect(0, 0, mw, mh); c.clip();
@@ -1473,6 +1515,7 @@ async function init() {
   $('flipBtn').addEventListener('click', () => { if (selected && selected.kind === 'front') { pushUndo(); selected.obj.side = -(selected.obj.side || 1); afterEdit(); } });
   $('delBtn').addEventListener('click', deleteSelected);
   $('undoBtn').addEventListener('click', undo);
+  $('nwsRestoreBtn').addEventListener('click', restoreNws);
   $('clearBtn').addEventListener('click', () => { if (!analysis.centers.length && !analysis.fronts.length) return; if (!confirm('Clear everything you have drawn?')) return; pushUndo(); analysis = { centers: [], fronts: [] }; selected = null; afterEdit(); });
   $('saveBtn').addEventListener('click', saveMap);
   $('loadBtn').addEventListener('click', () => $('loadInput').click());
