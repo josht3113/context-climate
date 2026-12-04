@@ -6,6 +6,8 @@
 <title>Monthly Precipitation Heatmap | ContextClimate</title>
 <link rel="stylesheet" href="core-sample-tools.css">
 <script src="station-roster.js"></script>
+<script src="hourly-qc.js"></script>
+<script src="hourly-archive.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
@@ -396,6 +398,7 @@ const SCALE_MONTH_WET = {
 // ═══════════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════════
+let loadToken=0; // bumped by each load so a superseded one bails
 let mode            = 'single';
 let activeStationId = 'KISP';
 let activeMonth     = new Date().getMonth();
@@ -667,6 +670,36 @@ async function fetchACISDaily(stId,y1,y2){
   });
   if(!r.ok) throw new Error(`ACIS HTTP ${r.status}`);
   return r.json();
+}
+
+
+// ═══════════════════════════════════════════════
+// HOURLY ARCHIVE (hourly-archive.js)
+// ═══════════════════════════════════════════════
+// The archive's p01i for clock hour h is the routine ob's hourly total (taken
+// ~h:51–h:56); this tool files that accumulation under hour h+1, as parseCSVInto
+// does with IEM obs. Hours whose routine ob has no precip group are 0 (IEM
+// leaves many of them "M", mostly before ~2000). Quality-controlled on load.
+// Returns Float32Array(GRID_SIZE) on this tool's grid, or null when the
+// archive can't supply the year (IEM is used instead).
+async function archiveYear(stId,tz,year){
+  try{
+    if(!(await HourlyArchive.covers(stId,year)))return null;
+    const cy=await HourlyArchive.clockYear(stId,tz,year);if(!cy)return null;
+    let prev=NaN;
+    if(await HourlyArchive.covers(stId,year-1)){const pv=await HourlyArchive.clockYear(stId,tz,year-1);if(pv)prev=pv.p01i[pv.n-1];}
+    const out=new Float32Array(GRID_SIZE).fill(NaN),t0=Date.UTC(year,0,1);
+    for(let i=0;i<cy.n;i++){
+      const v=i?cy.p01i[i-1]:prev;if(v!==v)continue;
+      const d=new Date(t0+i*3600000);
+      out[getDOY(year,d.getUTCMonth()+1,d.getUTCDate())*24+d.getUTCHours()]=v;
+    }
+    return out;
+  }catch(e){return null;}
+}
+// Contiguous runs of years, for the IEM requests the archive can't cover.
+function yearRuns(years){
+  const runs=[];for(const y of years){const r=runs[runs.length-1];if(r&&y===r[1]+1)r[1]=y;else runs.push([y,y]);}return runs;
 }
 
 // ═══════════════════════════════════════════════
@@ -1566,18 +1599,24 @@ function startLiveRefresh(){
 async function loadSingleYear(year){
   stopLiveRefresh();
   const st=STATIONS[activeStationId];
+  const myToken=++loadToken;
   showLoading(`Loading ${year}…`);
   startFakeProgress();
   try{
+    const arch=await archiveYear(activeStationId,st.tz,year);
+    if(myToken!==loadToken)return;
     const[iemResult,acisResult]=await Promise.allSettled([
-      fetchIEM(activeStationId,st.tz,year,year),
+      arch?Promise.resolve(null):fetchIEM(activeStationId,st.tz,year,year),
       fetchACISDaily(activeStationId,year,year)
     ]);
+    if(myToken!==loadToken)return; // superseded by a newer station/year/mode switch
     stopFakeProgress();
     setProgress(80,'Parsing…');
     await sleep(20);
+    if(myToken!==loadToken)return;
     singleData=makeSingleData();
-    if(iemResult.status==='fulfilled')  parseCSVInto(iemResult.value,year,year,singleData,null);
+    if(arch) singleData.p01i.set(arch);
+    else if(iemResult.status==='fulfilled')  parseCSVInto(iemResult.value,year,year,singleData,null);
     if(acisResult.status==='fulfilled') parseACISDaily(acisResult.value,singleData,null);
     hideLoading();
     updateTitle();
@@ -1595,21 +1634,31 @@ async function loadClimatology(fy,ty){
     climoData=climoCache.get(cacheKey);
     updateTitle();renderActiveHeatmap();renderLegend();updateStats();return;
   }
-  showLoading(`Fetching ${fy}–${ty} from IEM… (${ty-fy+1} years)`);
-  startFakeProgress();
+  const myToken=++loadToken;
+  showLoading(`Loading ${fy}–${ty}… (${ty-fy+1} years)`);
   try{
-    const[iemResult,acisResult]=await Promise.allSettled([
-      fetchIEM(activeStationId,st.tz,fy,ty),
-      fetchACISDaily(activeStationId,fy,ty)
-    ]);
-    stopFakeProgress();
+    const stId=activeStationId,acisP=fetchACISDaily(stId,fy,ty).then(v=>({status:'fulfilled',value:v}),e=>({status:'rejected',reason:e}));
+    // Archived years first, one year at a time; IEM only for the years the archive lacks.
+    const accum=makeClimoAccum(),need=[];
+    for(let y=fy;y<=ty;y++){
+      const b=await archiveYear(stId,st.tz,y);
+      if(myToken!==loadToken)return;
+      if(b){accum._bufYear=y;accum._yearBuf=b;flushClimoYear(accum);}else need.push(y);
+      setProgress(Math.round(60*(y-fy+1)/(ty-fy+1)),`Loading ${fy}–${ty}… ${y-fy+1} of ${ty-fy+1} years`);
+    }
+    for(const[a,b]of yearRuns(need)){
+      setProgress(65,`Fetching ${a===b?a:a+'–'+b} from IEM…`);
+      try{parseCSVInto(await fetchIEM(stId,st.tz,a,b),a,b,null,accum);}catch(e){console.warn('IEM',a,b,e);}
+      if(myToken!==loadToken)return;
+    }
+    const acisResult=await acisP;
+    if(myToken!==loadToken)return;
     setProgress(70,'Parsing…');
     await sleep(30);
-    const accum=makeClimoAccum();
-    if(iemResult.status==='fulfilled')  parseCSVInto(iemResult.value,fy,ty,null,accum);
     if(acisResult.status==='fulfilled') parseACISDaily(acisResult.value,null,accum);
     setProgress(90,'Computing…');
     await sleep(20);
+    if(myToken!==loadToken)return;
     climoData=accumToStats(accum);
     climoCache.set(cacheKey,climoData);
     setProgress(100);
