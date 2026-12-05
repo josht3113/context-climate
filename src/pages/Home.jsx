@@ -454,10 +454,10 @@ const SECTIONS = [
         thumb:      '/SeaIceVolumeHeatmap_thumbnail.png',
       },
       {
-        tags:       ['NOAA GML', '1979–Present'],
+        tags:       ['NOAA GML', 'ERA5', 'Monthly'],
         title:      'Greenhouse Gas Tracker',
-        description:'Forty-six years of measured atmospheric composition — 22 long-lived gases from CO₂ to HFCs, plotted alongside NOAA’s Annual Greenhouse Gas Index and its radiative-forcing breakdown.',
-        footerTags: ['22 Gases', 'AGGI', 'Radiative Forcing'],
+        description:'CO₂, methane, nitrous oxide and water vapor, month by month — growth rates colored by ENSO, each year’s cycle stacked, ice cores back 800,000 years, plus radiative forcing and 19 other gases.',
+        footerTags: ['Big Three + H₂O', 'Ice Cores', 'Radiative Forcing'],
         to:         '/greenhouse-gas-tracker',
         thumb:      '/GreenhouseGasExplorer_thumbnail.png',
       },
