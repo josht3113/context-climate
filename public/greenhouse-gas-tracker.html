@@ -204,6 +204,14 @@ const FAM = {
 };
 const EVENTS = [{ year: 1987.7, label: 'Montreal Protocol' }, { year: 2019, label: 'Kigali Amendment' }];
 const BASE = [1991, 2020];
+// Year ramp for stacked-year views: blue (oldest) → teal → green → yellow (newest), lightness rising
+const YEAR_RAMP = ['#4a6fb5', '#1f9e89', '#6ece58', '#fde725'];
+function yearColor(t) {
+  t = clamp(t, 0, 1) * (YEAR_RAMP.length - 1);
+  const i = Math.min(Math.floor(t), YEAR_RAMP.length - 2);
+  return mixHex(YEAR_RAMP[i], YEAR_RAMP[i + 1], t - i);
+}
+const RAMP_CSS = `linear-gradient(90deg,${YEAR_RAMP.join(',')})`;
 
 /* ════════════════════════════════════════════════════════════════════
    Subjects
@@ -690,7 +698,7 @@ function drawGrowth(ctx, x, y, w, h, g) {
 
 /* ── Year by year ── */
 function cycleData(g) {
-  if (g === 'h2o') { const W = D.wv; return { t: W.t, v: W.tcwv, unit: 'kg/m²', hex: H2O.hex, dp: 2 }; }
+  if (g === 'h2o') { const W = D.wv; if (!W) return null; return { t: W.t, v: W.tcwv, unit: 'kg/m²', hex: H2O.hex, dp: 2 }; }
   const m = D.mm[g]; if (!m) return null;
   return { t: m.t, v: m.avg, unit: GAS[g].unit, hex: GAS[g].hex, dp: 2 };
 }
@@ -711,7 +719,7 @@ function drawCycle(ctx, x, y, w, h, g) {
   shown.forEach(yy => {
     if (yy === last) return;
     const t = n > 1 ? years.indexOf(yy) / (n - 1) : 1;
-    strokeLine(ctx, by.get(yy).map((v, i) => [i, v]), P, mixHex('#5E625B', cd.hex, 0.25 + 0.75 * t), 1.3, 0.35 + 0.5 * t);
+    strokeLine(ctx, by.get(yy).map((v, i) => [i, v]), P, yearColor(t), 1.4, 0.9);
   });
   // decade labels at the right edge
   shown.forEach(yy => {
@@ -720,8 +728,10 @@ function drawCycle(ctx, x, y, w, h, g) {
     label(ctx, String(yy), P.X(k) + 7, P.Y(arr[k]), { fs: 12, col: C.text2 });
   });
   const la = by.get(last), k = lastIdx(la);
-  strokeLine(ctx, la.map((v, i) => [i, v]), P, cd.hex, 2.6, 1);
-  if (k >= 0) { dot(ctx, P.X(k), P.Y(la[k]), 4.5, cd.hex); label(ctx, String(last), P.X(k) + 9, P.Y(la[k]), { bold: true, fs: 14, col: C.hi }); }
+  const lc = yearColor(n > 1 ? years.indexOf(last) / (n - 1) : 1);
+  strokeLine(ctx, la.map((v, i) => [i, v]), P, C.surface, 6, 1);
+  strokeLine(ctx, la.map((v, i) => [i, v]), P, lc, 3, 1);
+  if (k >= 0) { dot(ctx, P.X(k), P.Y(la[k]), 4.5, lc); label(ctx, String(last), P.X(k) + 9, P.Y(la[k]), { bold: true, fs: 14, col: C.hi }); }
   if (S.play) label(ctx, String(last), P.L + 14, P.T + 18, { font: FONT.disp, bold: true, fs: 40, col: C.hi, base: 'top' });
   const hit = {
     P, find(mx, my) {
@@ -730,7 +740,7 @@ function drawCycle(ctx, x, y, w, h, g) {
       shown.forEach(yy => { const v = by.get(yy)[mi]; if (!ok(v)) return; const d = Math.abs(P.Y(v) - my); if (d < bd) { bd = d; best = yy; } });
       return best == null ? -1 : best * 12 + mi;
     },
-    rowsAt(code) { const yy = Math.floor(code / 12), mi = code % 12, v = by.get(yy)[mi]; return { title: `${MONL[mi]} ${yy}`, rows: [{ c: cd.hex, l: g === 'h2o' ? 'Total column water vapor' : 'Monthly mean', v: `${fx(v, cd.dp)} ${cd.unit}` }], x: mi, y: v, line: by.get(yy) }; },
+    rowsAt(code) { const yy = Math.floor(code / 12), mi = code % 12, v = by.get(yy)[mi]; return { title: `${MONL[mi]} ${yy}`, rows: [{ c: yearColor(n > 1 ? years.indexOf(yy) / (n - 1) : 1), l: g === 'h2o' ? 'Total column water vapor' : 'Monthly mean', v: `${fx(v, cd.dp)} ${cd.unit}` }], x: mi, y: v, line: by.get(yy) }; },
     stepIdx(code, d) { const yy = Math.floor(code / 12), mi = clamp(code % 12 + d, 0, 11); return by.get(yy)[mi] != null ? yy * 12 + mi : code; },
     initial: k >= 0 ? last * 12 + k : null,
   };
@@ -808,7 +818,7 @@ function drawVsT(ctx, x, y, w, h) {
   ctx.setLineDash([]); ctx.strokeStyle = C.hi; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(P.X(x0), P.Y(F.a + F.b * x0)); ctx.lineTo(P.X(x1), P.Y(F.a + F.b * x1)); ctx.stroke();
   ctx.restore();
   const n = ys.length;
-  ys.forEach((p, i) => { const t = n > 1 ? i / (n - 1) : 1; dot(ctx, P.X(p.ta), P.Y(p.wv), 5, mixHex('#4A5A58', H2O.hex, 0.2 + 0.8 * t)); });
+  ys.forEach((p, i) => dot(ctx, P.X(p.ta), P.Y(p.wv), 5, yearColor(n > 1 ? i / (n - 1) : 1)));
   const lab = new Set([ys[0].y, ys[n - 1].y, ys.reduce((a, b) => (b.wv > a.wv ? b : a)).y]);
   ys.forEach(p => { if (lab.has(p.y)) label(ctx, String(p.y), P.X(p.ta) + 9, P.Y(p.wv) - 9, { fs: 13, bold: true, col: C.hi }); });
   return {
@@ -964,8 +974,8 @@ function legendItems() {
     return it;
   }
   if (S.sub === 'h2o') {
-    if (v === 'vst') { const F = D.wv ? wvFit() : null; return [{ t: 'dot', c: H2O.hex, l: 'One year, older → newer' }, { t: 'line', c: C.hi, l: F ? `Least-squares fit, ${F.b.toFixed(1)} %/°C` : 'Least-squares fit' }, { t: 'dash', c: C.text2, l: 'Clausius–Clapeyron rate, 7 %/°C' }]; }
-    if (v === 'cycle') return [{ t: 'line', c: H2O.hex, l: 'Latest year', thick: true }, { t: 'grad', c: H2O.hex, l: 'Earlier years, older → newer' }];
+    if (v === 'vst') { const F = D.wv ? wvFit() : null, ys = D.wv ? D.wv.years : []; return [{ t: 'ramp', a: ys.length ? ys[0].y : '', b: ys.length ? ys[ys.length - 1].y : '', l: 'one dot per year' }, { t: 'line', c: C.hi, l: F ? `Least-squares fit, ${F.b.toFixed(1)} %/°C` : 'Least-squares fit' }, { t: 'dash', c: C.text2, l: 'Clausius–Clapeyron rate, 7 %/°C' }]; }
+    if (v === 'cycle') return cycleLegend('h2o');
     return [{ t: 'line', c: H2O.hex, l: 'Monthly', thin: true }, { t: 'line', c: mixHex(H2O.hex, '#ffffff', 0.3), l: '12-month mean', thick: true }];
   }
   const G = GAS[S.sub];
@@ -973,7 +983,7 @@ function legendItems() {
     if (S.enso && D.oni) return [{ t: 'box', c: ENSO_C.nino, l: 'El Niño' }, { t: 'box', c: ENSO_C.neutral, l: 'Neutral' }, { t: 'box', c: ENSO_C.nina, l: 'La Niña' }, { t: 'line', c: C.hi, l: 'Decade mean' }, { t: 'txt', l: 'ONI, Dec–Feb opening each year' }];
     return [{ t: 'box', c: G.hex, l: 'Annual increase' }, { t: 'line', c: C.hi, l: 'Decade mean' }];
   }
-  if (v === 'cycle') return [{ t: 'line', c: G.hex, l: 'Latest year', thick: true }, { t: 'grad', c: G.hex, l: 'Earlier years, older → newer' }];
+  if (v === 'cycle') return cycleLegend(S.sub);
   if (v === 'long') {
     if (S.long === '800k') return [{ t: 'line', c: G.hex, l: 'Ice core' }, { t: 'dot', c: G.hex, l: 'Today, global mean' }, { t: 'dash', c: C.text2, l: 'Highest before 1750' }];
     return [{ t: 'dash', c: mixHex(G.hex, '#E8E4D9', 0.5), l: 'Law Dome ice core, Antarctica' }, { t: 'line', c: G.hex, l: S.sub === 'co2' ? 'Mauna Loa, then NOAA global annual mean' : 'NOAA global annual mean' }];
@@ -983,6 +993,11 @@ function legendItems() {
   it.push({ t: 'line', c: G.hex, l: 'Monthly mean', thin: true }, { t: 'line', c: mixHex(G.hex, '#ffffff', 0.35), l: 'Seasonally adjusted', thick: true });
   return it;
 }
+function cycleLegend(g) {
+  const Y = cycleYears(g); if (!Y) return [];
+  const y0 = Y.years[0], y1 = Y.years[Y.years.length - 1];
+  return [{ t: 'ramp', a: y0, b: y1, l: 'one line per year' }, { t: 'line', c: yearColor(1), l: `${y1}, latest`, thick: true }];
+}
 function legendHtml(items) {
   return items.map(i => {
     let sw = '';
@@ -990,7 +1005,7 @@ function legendHtml(items) {
     else if (i.t === 'dash') sw = `<span class="sw-line dash" style="border-color:${i.c}"></span>`;
     else if (i.t === 'box') sw = `<span class="sw-box" style="background:${i.c}"></span>`;
     else if (i.t === 'dot') sw = `<span class="sw-dot" style="background:${i.c}"></span>`;
-    else if (i.t === 'grad') sw = `<span class="sw-grad" style="background:linear-gradient(90deg,${mixHex('#5E625B', i.c, 0.25)},${i.c})"></span>`;
+    else if (i.t === 'ramp') return `<span class="lg-item">${esc(i.a)}<span class="sw-grad" style="background:${RAMP_CSS}"></span>${esc(i.b)}<span style="margin-left:4px">${esc(i.l)}</span></span>`;
     return `<span class="lg-item">${sw}${esc(i.l)}</span>`;
   }).join('');
 }
@@ -1270,6 +1285,15 @@ function legendCanvas(ctx, x, y, maxW, items, fs) {
   ctx.save(); ctx.font = `${fs}px ${FONT.mono}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   let cx = x, cy = y;
   items.forEach(i => {
+    if (i.t === 'ramp') {
+      const a = String(i.a), b = String(i.b), wa = ctx.measureText(a).width, wb = ctx.measureText(b).width, wl = ctx.measureText(i.l).width, w = wa + 72 + wb + 10 + wl + 22;
+      if (cx + w > x + maxW) { cx = x; cy += fs + 12; }
+      ctx.fillStyle = C.text2; ctx.fillText(a, cx, cy);
+      const g = ctx.createLinearGradient(cx + wa + 8, 0, cx + wa + 64, 0); YEAR_RAMP.forEach((c, k) => g.addColorStop(k / (YEAR_RAMP.length - 1), c));
+      ctx.fillStyle = g; ctx.fillRect(cx + wa + 8, cy - 4, 56, 8);
+      ctx.fillStyle = C.text2; ctx.fillText(b, cx + wa + 72, cy); ctx.fillText(i.l, cx + wa + 72 + wb + 10, cy);
+      cx += w; return;
+    }
     const w = 30 + ctx.measureText(i.l).width + 22;
     if (cx + w > x + maxW) { cx = x; cy += fs + 12; }
     if (i.t === 'line' || i.t === 'dash') { ctx.strokeStyle = i.c; ctx.lineWidth = i.thick ? 3 : i.thin ? 1.2 : 2; ctx.setLineDash(i.t === 'dash' ? [5, 4] : []); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + 22, cy); ctx.stroke(); ctx.setLineDash([]); }
