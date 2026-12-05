@@ -2,7 +2,7 @@
    CONTEXTCLIMATE — SHARED SOLAR ENGINE
    Lives flat in public/ next to the tools that load it:
      <script src="solar-engine.js"></script>
-   Used by the Solar Calendar and the Sunrise & Sunset Calendar.
+   Used by the Sun Calendar (sun-calendar.html).
 
    Sun position: NOAA Solar Calculator formulation (Meeus, Astronomical
    Algorithms), the same equations as solar-heatmap.html. Verified against
@@ -22,6 +22,8 @@
 const RAD = Math.PI / 180, DEG = 180 / Math.PI;
 const H0 = -0.833;                       // sunrise/sunset: refraction + solar semidiameter
 const TWILIGHT = { civil: -6, nautical: -12, astro: -18 };
+const GOLDEN = 6, BLUE = -4;             // golden hour −4°…+6°, blue hour −6°…−4°
+const S0 = 1361;                         // total solar irradiance, W/m² (Kopp & Lean 2011)
 
 const isLeap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 const daysIn = y => isLeap(y) ? 366 : 365;
@@ -41,6 +43,7 @@ function sunCoords(jd) {
   const trueLong = L0 + C;
   const om = (125.04 - 1934.136 * T) * RAD;
   const lam = trueLong - 0.00569 - 0.00478 * Math.sin(om);
+  const v = M + C, R = (1.000001018 * (1 - e * e)) / (1 + e * Math.cos(v * RAD));
   const eps0 = 23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60;
   const eps = (eps0 + 0.00256 * Math.cos(om)) * RAD;
   const dec = Math.asin(Math.sin(eps) * Math.sin(lam * RAD));
@@ -48,7 +51,7 @@ function sunCoords(jd) {
   const eot = 4 * DEG * (y * Math.sin(2 * L) - 2 * e * Math.sin(Mr)
             + 4 * e * y * Math.sin(Mr) * Math.cos(2 * L)
             - 0.5 * y * y * Math.sin(4 * L) - 1.25 * e * e * Math.sin(2 * Mr));
-  return { dec, eot, lam: ((lam % 360) + 360) % 360 };
+  return { dec, eot, E0: 1 / (R * R), lam: ((lam % 360) + 360) % 360 };
 }
 
 /* Per-year lookup table, 8 samples per day, 3 days of padding each side */
@@ -56,11 +59,11 @@ const TSTEP = 8, TPAD = 3, TABLES = {};
 function table(year) {
   if (TABLES[year]) return TABLES[year];
   const N = (daysIn(year) + 2 * TPAD) * TSTEP + 1, J = jd0(year);
-  const dec = new Float64Array(N), eot = new Float64Array(N);
-  for (let i = 0; i < N; i++) { const s = sunCoords(J + i / TSTEP - TPAD); dec[i] = s.dec; eot[i] = s.eot; }
-  const t = { dec, eot, N };
+  const dec = new Float64Array(N), eot = new Float64Array(N), e0 = new Float64Array(N);
+  for (let i = 0; i < N; i++) { const s = sunCoords(J + i / TSTEP - TPAD); dec[i] = s.dec; eot[i] = s.eot; e0[i] = s.E0; }
+  const t = { dec, eot, e0, N };
   const at = (arr, fd) => { let x = (fd + TPAD) * TSTEP; if (x < 0) x = 0; else if (x > N - 1.001) x = N - 1.001; const i = x | 0, f = x - i; return arr[i] + f * (arr[i + 1] - arr[i]); };
-  t.decAt = fd => at(dec, fd); t.eotAt = fd => at(eot, fd);
+  t.decAt = fd => at(dec, fd); t.eotAt = fd => at(eot, fd); t.e0At = fd => at(e0, fd);
   return (TABLES[year] = t);
 }
 
@@ -143,9 +146,14 @@ function crossing(t, d, latR, lon, h0) {
   };
   const r = solve(-1), s = solve(1);
   if (r !== null && s !== null) return { rise: r, set: s };
+  // Edge of midnight sun / polar night: the iteration can step outside ±1 on
+  // one side. Decide from the noon declination and fall back to its times.
   const dec = t.decAt(fdOf(720));
   const c = (sh - sl * Math.sin(dec)) / (cl * Math.cos(dec));
-  return c < -1 ? { up: true } : { down: true };
+  if (c <= -1) return { up: true };
+  if (c >= 1) return { down: true };
+  const hw = 4 * Math.acos(c) * DEG;
+  return { rise: r !== null ? r : 720 - hw, set: s !== null ? s : 720 + hw };
 }
 
 /* Full year model for a place.
@@ -162,23 +170,87 @@ function buildYear(place, year) {
   const days = new Array(n);
   const cross = (d, h) => { const c = crossing(t, d, latR, lon, h); return c.rise !== undefined ? { rise: toClock(d, c.rise), set: toClock(d, c.set) } : c; };
   const lenOf = c => c.rise !== undefined ? c.set - c.rise : (c.up ? 1440 : 0);
-  let prevLen = lenOf(cross(-1, H0));
+  let prevLen = lenOf(crossing(t, -1, latR, lon, H0));   // day length needs no clock offset
   for (let d = 0; d < n; d++) {
     const fdn = d + (720 - 4 * lon) / 1440, dec = t.decAt(fdn), eot = t.eotAt(fdn);
     const sun = cross(d, H0), len = lenOf(sun);
     const tw = {};
     for (const k in TWILIGHT) tw[k] = cross(d, TWILIGHT[k]);
+    tw.golden = cross(d, GOLDEN); tw.blue = cross(d, BLUE);
     const noonAlt = Math.asin(Math.sin(latR) * Math.sin(dec) + Math.cos(latR) * Math.cos(dec)) * DEG;
+    const ins = dayInsolation(t, fdn, latR);
     const { m, d: dd } = dayToMD(year, d);
     days[d] = {
       day: d, m, d: dd,
       rise: sun.rise, set: sun.set, up: !!sun.up, down: !!sun.down,
       noon: toClock(d, 720), noonAlt, len, change: len - prevLen,
-      dec: dec * DEG, eot, tw, off: zone ? zone.off[d] : null, dst: zone ? zone.off[d] !== zone.std : false,
+      dec: dec * DEG, eot, tw, toa: ins.toa, clr: ins.clr,
+      off: zone ? zone.off[d] : null, dst: zone ? zone.off[d] !== zone.std : false,
     };
     prevLen = len;
   }
-  return { place, year, days, zone, events: events(year) };
+  // Minutes to subtract from clock times to show each time system:
+  // standard = clock without daylight saving; solar = local apparent solar time
+  const shift = { clock: new Float64Array(n), standard: new Float64Array(n), solar: new Float64Array(n) };
+  if (zone) for (let d = 0; d < n; d++) {
+    shift.standard[d] = zone.off[d] - zone.std;
+    shift.solar[d] = zone.off[d] - 4 * place.lon - days[d].eot;
+  }
+  return { place, year, days, zone, shift, events: events(year) };
+}
+
+/* Clear-sky global horizontal irradiance, W/m² (Meinel & Meinel 1976;
+   air mass Kasten & Young 1989) — same model as solar-heatmap.html */
+function clearSkyGHI(cosz, E0) {
+  if (cosz <= 0) return 0;
+  const zd = Math.acos(Math.min(1, cosz)) * DEG;
+  const am = 1 / (cosz + 0.50572 * Math.pow(96.07995 - zd, -1.6364));
+  return 1.1 * S0 * E0 * Math.pow(0.7, Math.pow(am, 0.678)) * cosz;
+}
+/* Daily insolation on a horizontal surface, kWh/m²: top of atmosphere and
+   clear-sky surface, integrated over the solar day in 5-minute steps */
+function dayInsolation(t, fdn, latR) {
+  const sl = Math.sin(latR), cl = Math.cos(latR);
+  const decN = t.decAt(fdn), E0 = t.e0At(fdn), dDec = t.decAt(fdn + 0.5) - t.decAt(fdn - 0.5);
+  let sT = 0, sC = 0;
+  for (let tm = 2.5; tm < 1440; tm += 5) {
+    const dec = decN + dDec * (tm - 720) / 1440;
+    const cz = sl * Math.sin(dec) + cl * Math.cos(dec) * Math.cos((tm / 4 - 180) * RAD);
+    if (cz > 0) { sT += S0 * E0 * cz; sC += clearSkyGHI(cz, E0); }
+  }
+  return { toa: sT * 5 / 60 / 1000, clr: sC * 5 / 60 / 1000 };
+}
+
+/* Latitude × day fields for one year (solar time, no zone): rows run from
+   +90 to −90 in `step`° steps. kind = 'toa' (kWh/m²/day, closed form),
+   'len' (daylight hours at −0.833°) or 'noon' (noon altitude, degrees). */
+const FIELDS = {};
+function latField(year, kind, step) {
+  step = step || 1;
+  const key = year + '|' + kind + '|' + step;
+  if (FIELDS[key]) return FIELDS[key];
+  const t = table(year), n = daysIn(year), rows = Math.round(180 / step) + 1;
+  const vals = new Float32Array(rows * n);
+  for (let r = 0; r < rows; r++) {
+    const lat = 90 - r * step, latR = lat * RAD, sl = Math.sin(latR), cl = Math.cos(latR);
+    for (let d = 0; d < n; d++) {
+      const fdn = d + 0.5, dec = t.decAt(fdn);
+      let v;
+      if (kind === 'toa') {
+        const x = -Math.tan(latR) * Math.tan(dec);
+        const h0 = x >= 1 ? 0 : x <= -1 ? Math.PI : Math.acos(x);
+        v = S0 * t.e0At(fdn) * 24 / Math.PI * (h0 * sl * Math.sin(dec) + cl * Math.cos(dec) * Math.sin(h0)) / 1000;
+        if (v < 0) v = 0;
+      } else if (kind === 'len') {
+        const c = (Math.sin(H0 * RAD) - sl * Math.sin(dec)) / (cl * Math.cos(dec));
+        v = c <= -1 ? 24 : c >= 1 ? 0 : 2 * Math.acos(c) * DEG / 15;   // closed form at the noon declination
+      } else {
+        v = 90 - Math.abs(lat - dec * DEG);
+      }
+      vals[r * n + d] = v;
+    }
+  }
+  return (FIELDS[key] = { year, kind, step, rows, n, vals, latOf: r => 90 - r * step });
 }
 
 /* Local calendar day of a UTC instant at a place (solar day when no zone) */
@@ -241,7 +313,7 @@ function places() {
   return out;
 }
 
-const api = { RAD, DEG, H0, TWILIGHT, isLeap, daysIn, dayToMD, mdToDay, sunCoords, table, events, tzOffsets, buildYear, localDayOf, places, WORLD };
+const api = { RAD, DEG, H0, TWILIGHT, GOLDEN, BLUE, S0, clearSkyGHI, latField, isLeap, daysIn, dayToMD, mdToDay, sunCoords, table, events, tzOffsets, buildYear, localDayOf, places, WORLD };
 root.SolarEngine = api;
 if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
