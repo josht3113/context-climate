@@ -188,6 +188,15 @@
 .th-seg{flex-wrap:wrap;}
 .th-seg .cc-segmented-btn{flex:1 1 auto;}
 .yr-row{display:flex;gap:6px;align-items:center;}
+.thr-row{display:flex;gap:6px;align-items:stretch;}
+.card-col .thr-row .op-seg{width:auto;flex:0 0 auto;display:inline-flex;}
+.card-col .thr-row .op-seg .cc-segmented-btn{flex:0 0 auto;min-width:40px;font-size:16px;padding:6px 8px;}
+.thr-step{display:flex;flex:1;gap:6px;align-items:center;min-width:0;}
+.thr-step .cc-btn{padding:6px 12px;font-size:16px;line-height:1;}
+.thr-in{flex:1;min-width:0;width:60px;text-align:center;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);color:var(--color-text-primary);font-family:var(--font-mono);font-size:16px;padding:7px 4px;}
+.thr-in:focus-visible{outline:2px solid var(--tool-accent);outline-offset:2px;}
+.op-lbl{font-family:var(--font-mono);font-size:18px;color:var(--color-text-primary);align-self:center;padding:0 4px 0 2px;}
+.thr-unit{font-family:var(--font-mono);font-size:14px;color:var(--color-text-secondary);flex:0 0 auto;}
 .yr-row select{flex:1;font-size:15px;}
 .yr-row .cc-btn{padding:6px 11px;font-size:14px;}
 .chip3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px;}
@@ -280,6 +289,19 @@
       <div class="cc-card-grp card-col">
         <select class="cc-select grp-sel" id="grpSel" aria-label="Variable"></select>
         <div class="cc-segmented th-seg" id="thSeg"></div>
+        <div class="thr-row" id="thrRow" hidden>
+          <div class="cc-segmented op-seg" id="opSeg">
+            <button type="button" class="cc-segmented-btn" data-o="ge" title="At or above">&ge;</button>
+            <button type="button" class="cc-segmented-btn" data-o="le" title="At or below">&le;</button>
+          </div>
+          <span class="op-lbl" id="opLbl"></span>
+          <div class="thr-step">
+            <button class="cc-btn" id="thDn" title="Lower threshold" aria-label="Lower threshold">&minus;</button>
+            <input type="text" class="thr-in" id="thIn" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Threshold">
+            <span class="thr-unit" id="thUnit"></span>
+            <button class="cc-btn" id="thUp" title="Higher threshold" aria-label="Higher threshold">+</button>
+          </div>
+        </div>
         <div class="cc-segmented" id="modeSeg">
           <button type="button" class="cc-segmented-btn is-active" data-m="normal">Normal</button>
           <button type="button" class="cc-segmented-btn" data-m="year">Year</button>
@@ -345,16 +367,49 @@ const hourLabel=h=>h===0?'Midnight':h===12?'Noon':h<12?`${h} AM`:`${h-12} PM`;
 const hourShort=h=>h===0?'12a':h===12?'12p':h<12?`${h}a`:`${h-12}p`;
 
 // ─── VARIABLES ─────────────────────────────────────────────
-const GROUPS=[
-  {g:'Weather',      name:'Weather codes',      items:[['ts','Thunder'],['sn','Snow'],['pl','Sleet'],['fz','Freezing rain'],['fu','Smoke']]},
-  {g:'Fog',          name:'Low visibility',     items:[['vis25','≤ ¼ mi'],['vis1','< 1 mi']]},
-  {g:'Temperature',  name:'Temperature',        items:[['t90','≥ 90°F'],['t100','≥ 100°F'],['t32','≤ 32°F'],['t0','≤ 0°F']]},
-  {g:'Dewpoint',     name:'Dewpoint',           items:[['d65','≥ 65°F'],['d70','≥ 70°F'],['d75','≥ 75°F']]},
-  {g:'Feels like',   name:'Feels like',         items:[['hi100','Heat index ≥ 100°F'],['wc0','Wind chill ≤ 0°F']]},
-  {g:'Wind',         name:'Wind',               items:[['w25','Wind ≥ 25 mph'],['g40','Gusts ≥ 40'],['g58','Gusts ≥ 58']]},
-  {g:'Precipitation',name:'Precipitation',      items:[['p01','≥ 0.01"'],['p25','≥ 0.25"']]},
-  {g:'Sky',          name:'Sky',                items:[['ovc','Overcast'],['clr','Clear']]},
+// UI variables: weather codes and sky are buttons; the rest pick a threshold (≥ / ≤ and a value)
+const VARS=[
+  {k:'wx',   name:'Weather codes',  items:[['ts','Thunder'],['sn','Snow'],['pl','Sleet'],['fz','Freezing rain'],['fu','Smoke']]},
+  {k:'vis',  name:'Visibility',     unit:'mi',  def:'vis.le.0.25'},
+  {k:'temp', name:'Temperature',    unit:'°F',  def:'temp.ge.90', defOp:{ge:'temp.ge.90',le:'temp.le.32'}},
+  {k:'dew',  name:'Dewpoint',       unit:'°F',  def:'dew.ge.65',  defOp:{ge:'dew.ge.65',le:'dew.le.30'}},
+  {k:'heat', name:'Heat index',     unit:'°F',  def:'heat.ge.100'},
+  {k:'chill',name:'Wind chill',     unit:'°F',  def:'chill.le.0'},
+  {k:'wind', name:'Sustained wind', unit:'mph', def:'wind.ge.25'},
+  {k:'gust', name:'Gusts',          unit:'mph', def:'gust.ge.40'},
+  {k:'prcp', name:'Precipitation',  unit:'in',  def:'prcp.ge.0.01'},
+  {k:'sky',  name:'Sky',            items:[['ovc','Overcast'],['clr','Clear']]},
 ];
+const LAY={};          // id → {fam, f, op, t}
+const LAST={};         // variable → last threshold id picked
+const fracTxt=v=>v===0.25?'¼':v===0.5?'½':String(v);
+const thrTxt=o=>o.fam==='prcp'?o.t.toFixed(2):o.fam==='vis'?fracTxt(o.t):o.t===57.5?'58':String(o.t);
+const OPW={ge:'≥',le:'≤',lt:'<'};
+// Titles, phrases, ramps, tests and linked heatmaps for the threshold layers
+function describeLayers(){
+  for(const l of D.layers){
+    LAY[l.id]={fam:l.fam,f:l.f,op:l.op||null,t:l.t};
+    if(!l.op) continue;
+    const o=LAY[l.id],v=thrTxt(o),sym=OPW[o.op],deg=`${v}°F`;
+    const T={temp:[`Temperature ${sym} ${deg}`,`hours at or ${o.op==='ge'?'above':'below'} ${deg}`],
+      dew:[`Dewpoint ${sym} ${deg}`,`hours with dewpoint ${sym} ${deg}`],
+      heat:[`Heat index ${sym} ${deg}`,`hours with heat index ${sym} ${deg}`],
+      chill:[`Wind chill ${sym} ${deg}`,`hours with wind chill ${sym} ${deg}`],
+      wind:[`Sustained wind ${sym} ${v} mph`,`hours with sustained wind ${sym} ${v} mph`],
+      gust:[`Gusts ${sym} ${v} mph${o.t===57.5?' (50 kt)':''}`,`hours with gusts ${sym} ${v} mph`],
+      prcp:[`Precipitation ${sym} ${v}"`,`hours with ${sym} ${v}" of precipitation`],
+      vis:[o.op==='lt'?`Visibility under ${v} mile${o.t>1?'s':''}`:`Visibility ${sym} ${v} mile`,o.op==='lt'?`hours with visibility under ${v} mi`:`hours with visibility ${sym} ${v} mi`]}[o.fam];
+    TITLE[l.id]=T[0];PHRASE[l.id]=T[1];
+    LAYER_RAMP[l.id]={temp:o.op==='ge'?'heat':'cold',dew:o.op==='ge'?'humid':'dry',heat:'heat',chill:'cold',wind:'wind',gust:'wind',prcp:'rain',vis:'fog'}[o.fam];
+    TOOL[l.id]={temp:TOOL.t90,dew:TOOL.d65,heat:TOOL.t90,chill:TOOL.t90,wind:TOOL.w25,gust:TOOL.w25,prcp:TOOL.p01,vis:TOOL.vis25}[o.fam];
+    FIELD[l.id]=o.f;const t=o.t;TEST[l.id]=o.op==='ge'?x=>x>=t:o.op==='le'?x=>x<=t:x=>x<t;
+  }
+}
+const varOf=id=>VARS.find(V=>V.items?V.items.some(it=>it[0]===id):V.k===(LAY[id]&&LAY[id].fam));
+// thresholds of a variable for one direction, ascending by value (visibility: both of its ops)
+function thrList(V,op){
+  return Object.keys(LAY).filter(id=>LAY[id].fam===V.k&&(V.k==='vis'||LAY[id].op===op)).sort((a,b)=>LAY[a].t-LAY[b].t);
+}
 const PHRASE={ts:'hours with thunder',sn:'hours with snow',pl:'hours with sleet',fz:'hours with freezing rain or drizzle',fu:'hours with smoke',
   vis25:'hours with visibility ≤ ¼ mi',vis1:'hours with visibility under 1 mi',t90:'hours at or above 90°F',t100:'hours at or above 100°F',
   t32:'hours at or below 32°F',t0:'hours at or below 0°F',d65:'hours with dewpoint ≥ 65°F',d70:'hours with dewpoint ≥ 70°F',d75:'hours with dewpoint ≥ 75°F',
@@ -387,6 +442,7 @@ const RAMP={
   fog:{lo:0.30,s:S([[0,5,8,16],[.05,8,20,48],[.18,18,52,98],[.35,38,90,148],[.54,75,135,182],[.72,140,180,212],[.87,192,215,232],[1,228,240,248]])},
   heat:{lo:0,s:HX(['#fbe7a0','#f9c262','#f39436','#ec5a2a','#ff1f1a'])},
   cold:{lo:0,s:HX(['#2a4fb0','#4f86d8','#9cc4f0','#ffffff','#f8c4da'])},
+  dry:{lo:0,s:HX(['#7a5a32','#a47a42','#c99c55','#e6c27a','#fbe6b4'])},
   humid:{lo:0,s:S([[0,214,200,74],[.16,150,196,72],[.34,22,162,105],[.52,22,172,148],[.70,20,158,192],[.86,24,118,218],[1,32,80,222]])},
   wind:{lo:0,s:HX(['#3a7399','#21918c','#28ae80','#5ec962','#addc30','#fde725'])},
   rain:{lo:0,s:HX(['#8c5a2b','#c49a63','#a9c47a','#5cc8a0','#2f6fd0'])},
@@ -396,8 +452,8 @@ const RAMP={
 const LAYER_RAMP={ts:'thunder',sn:'snow',pl:'sleet',fz:'fzra',fu:'smoke',vis25:'fog',vis1:'fog',t90:'heat',t100:'heat',t32:'cold',t0:'cold',
   d65:'humid',d70:'humid',d75:'humid',hi100:'heat',wc0:'cold',w25:'wind',g40:'wind',g58:'wind',p01:'rain',p25:'rain',ovc:'ovc',clr:'clr'};
 // Year mode, vs normal: fewer ← grey → more, per variable
-const DIV={"thunder":["#9dc7fe","#759ed3","#727671","#bb9540","#f0bb3b"],"snow":["#f6b575","#bf9164","#727671","#c381bc","#fa9ff2"],"sleet":["#77d2f5","#66a6be","#727671","#c88d51","#feb263"],"fzra":["#78dac0","#67ab99","#727671","#c982a4","#ffa3cf"],"smoke":["#86cdff","#70a2c5","#727671","#d0875e","#feaf83"],"fog":["#eeb97b","#ba9368","#727671","#70a2c5","#86cdff"],"heat":["#97c9fd","#6ba0d6","#727671","#dc7d6e","#feac9e"],"cold":["#feaf83","#d0875e","#727671","#6ba0d6","#97c9fd"],"humid":["#eeba70","#ba9460","#727671","#5cae93","#68ddb8"],"wind":["#ceb5fe","#a48fcb","#727671","#92a651","#b8d259"],"rain":["#f9b379","#c18f66","#727671","#6e9edb","#9dc7fe"],"ovc":["#dec358","#ae9b50","#727671","#879eb7","#a7c8ea"],"clr":["#a2c8f0","#839ebb","#727671","#b09b49","#e1c34b"]};
-const DIV_OF={thunder:'thunder',snow:'snow',sleet:'sleet',fzra:'fzra',smoke:'smoke',fog:'fog',heat:'heat',cold:'cold',humid:'humid',wind:'wind',rain:'rain',ovc:'ovc',clr:'clr'};
+const DIV={"dry":["#68ddb8","#5cae93","#727671","#ba9460","#eeba70"],"thunder":["#9dc7fe","#759ed3","#727671","#bb9540","#f0bb3b"],"snow":["#f6b575","#bf9164","#727671","#c381bc","#fa9ff2"],"sleet":["#77d2f5","#66a6be","#727671","#c88d51","#feb263"],"fzra":["#78dac0","#67ab99","#727671","#c982a4","#ffa3cf"],"smoke":["#86cdff","#70a2c5","#727671","#d0875e","#feaf83"],"fog":["#eeb97b","#ba9368","#727671","#70a2c5","#86cdff"],"heat":["#97c9fd","#6ba0d6","#727671","#dc7d6e","#feac9e"],"cold":["#feaf83","#d0875e","#727671","#6ba0d6","#97c9fd"],"humid":["#eeba70","#ba9460","#727671","#5cae93","#68ddb8"],"wind":["#ceb5fe","#a48fcb","#727671","#92a651","#b8d259"],"rain":["#f9b379","#c18f66","#727671","#6e9edb","#9dc7fe"],"ovc":["#dec358","#ae9b50","#727671","#879eb7","#a7c8ea"],"clr":["#a2c8f0","#839ebb","#727671","#b09b49","#e1c34b"]};
+const DIV_OF={dry:'dry',thunder:'thunder',snow:'snow',sleet:'sleet',fzra:'fzra',smoke:'smoke',fog:'fog',heat:'heat',cold:'cold',humid:'humid',wind:'wind',rain:'rain',ovc:'ovc',clr:'clr'};
 const DIV_S={};for(const k in DIV) DIV_S[k]=HX(DIV[k]);
 function divRGB(L,t){return stopsRGB(DIV_S[DIV_OF[LAYER_RAMP[L]]],(clamp(t,-1,1)+1)/2);}
 const divCSS=(L,t)=>css(divRGB(L,t));
@@ -433,13 +489,14 @@ let RANK=null;             // station → rank by normal hours per year (1 = mos
 function decodeData(d){
   D=d;YEARS=d.years;year=YEARS[YEARS.length-1];
   ST=d.st.map(([id,name,st,lat,lon,tz])=>({id,name,st,lat,lon,tz,region:st==='AK'?'ak':st==='HI'?'hi':st==='PR'?'pr':'conus'}));
-  for(const g of GROUPS) for(const[id] of g.items) computeScale(id);
+  D.d={};describeLayers();
 }
 const nice=v=>{if(v<=0) return 1;const e=10**Math.floor(Math.log10(v)),m=v/e;return (m<=1?1:m<=2?2:m<=2.5?2.5:m<=5?5:10)*e;};
 function pct97(a){if(!a.length) return 1;a.sort((x,y)=>x-y);return a[Math.min(a.length-1,Math.floor(a.length*0.97))];}
 // Common conditions (every station has hundreds of hours) get a linear scale fitted to the
 // station range; rarer ones a square-root scale from zero.
-const FITTED=new Set(['p01','ovc','clr']);
+// Layers whose stations all sit well above zero get a linear scale fitted to their range
+const FITTED=new Set(['prcp.ge.0.01','ovc','clr']);
 const STEPS=[1,1.2,1.5,2,2.5,3,4,5,6,7,8,10];
 const niceFloor=v=>{if(v<=0) return 0;const e=10**Math.floor(Math.log10(v)),m=v/e;let r=1;for(const s_ of STEPS) if(s_<=m+1e-9) r=s_;return r*e;};
 const niceCeil=v=>{if(v<=0) return 1;const e=10**Math.floor(Math.log10(v)),m=v/e;for(const s_ of STEPS) if(s_>=m-1e-9) return s_*e;return 10*e;};
@@ -447,7 +504,7 @@ const pctl=(a,p)=>{if(!a.length) return 0;a.sort((x,y)=>x-y);return a[Math.min(a
 function computeScale(id){
   const an=[],mn=[],hr_=[];let n=0;
   for(const r of D.d[id]){if(!r) continue;n++;if(r[0]>0) an.push(r[0]);for(const v of r[1]) if(v>0) mn.push(v);for(const v of r[2]) if(v>0) hr_.push(v);}
-  const fit=FITTED.has(id),sc=a=>{const hi=fit?niceCeil(pct97(a)):nice(pct97(a));return{lin:fit,lo:fit?Math.min(niceFloor(pctl(a,0.03)),hi/2):0,hi};};
+  const sc=a=>{const fit=FITTED.has(id)||(a.length>20&&pctl(a,0.03)>0.08*pct97(a));const hi=fit?niceCeil(pct97(a)):nice(pct97(a));return{lin:fit,lo:fit?Math.min(niceFloor(pctl(a,0.03)),hi/2):0,hi};};
   SCALE[id]={annual:sc(an),month:sc(mn),hour:sc(hr_)};
   MIN_ROW[id]=n;
 }
@@ -458,19 +515,33 @@ function computeRank(){
 }
 
 // ─── YEAR FILES ────────────────────────────────────────────
-function loadYear(y){
-  if(YDATA.has(y)) return Promise.resolve(YDATA.get(y));
-  const p=fetch(`weather-hours/year/${y}.json`).then(r=>{if(!r.ok) throw new Error('year '+r.status);return r.json();})
-    .then(j=>{YDATA.set(y,j);return j;}).catch(e=>{YDATA.delete(y);throw e;});
-  YDATA.set(y,p);return p;
+const famOf=id=>LAY[id].fam;
+// a variable's normals (normal-<family>.json), loaded once
+const NFAM=new Map();
+function ensureFam(fam){
+  if(NFAM.has(fam)) return NFAM.get(fam);
+  const p=fetch(`weather-hours/normal-${fam}.json`).then(r=>{if(!r.ok) throw new Error('normals '+r.status);return r.json();})
+    .then(j=>{Object.assign(D.d,j.d);for(const id in j.d) computeScale(id);return true;}).catch(e=>{NFAM.delete(fam);throw e;});
+  NFAM.set(fam,p);return p;
 }
-const yearReady=y=>{const v=YDATA.get(y);return v&&!(v instanceof Promise)?v:null;};
+const famReady=fam=>D.d&&Object.keys(LAY).some(id=>LAY[id].fam===fam&&D.d[id]);
+// a year's counts for one family (year/YYYY-<family>.json); [0] = a full year with no hours
+const Z12=new Array(12).fill(0),Z24=new Array(24).fill(0);
+function loadYear(y,fam=famOf(L)){
+  const key=`${y}-${fam}`;
+  if(YDATA.has(key)) return Promise.resolve(YDATA.get(key));
+  const p=fetch(`weather-hours/year/${key}.json`).then(r=>{if(!r.ok) throw new Error('year '+r.status);return r.json();})
+    .then(j=>{for(const id in j.d) j.d[id]=j.d[id].map(r=>r&&r.length===1?[0,Z12,Z24]:r);YDATA.set(key,j);return j;}).catch(e=>{YDATA.delete(key);throw e;});
+  YDATA.set(key,p);return p;
+}
+const yearReady=(y,fam=famOf(L))=>{const v=YDATA.get(`${y}-${fam}`);return v&&!(v instanceof Promise)?v:null;};
 
 // ─── VALUES ────────────────────────────────────────────────
 // A station's record for the layer in the current mode: normal [annual, m12, h24, series, n] or year [annual|null, m12, h24|null]
 function recOf(k,id=L,m=mode,y=year){
+  if(!D.d[id]) return null;
   if(m==='normal') return D.d[id][k]||null;
-  const Y=yearReady(y);return Y?(Y.d[id][k]||null):null;
+  const Y=yearReady(y,famOf(id));return Y?(Y.d[id][k]||null):null;
 }
 function valueOf(k,v=view){
   const r=recOf(k);if(!r) return null;
@@ -495,7 +566,7 @@ function fmtH(v){if(v==null||Number.isNaN(v)) return '—';if(v>=100) return Mat
 // ─── VS NORMAL (Year mode) ─────────────────────────────────
 const anOn=()=>mode==='year'&&view!=='peak'&&an!=='hours';
 const vIdx=()=>view==='month'?1:view==='hour'?2:0;
-function normValOf(k){const r=D.d[L][k];if(!r) return null;return view==='month'?r[1][mo]:view==='hour'?r[2][hr]:r[0];}
+function normValOf(k){const r=D.d[L]&&D.d[L][k];if(!r) return null;return view==='month'?r[1][mo]:view==='hour'?r[2][hr]:r[0];}
 // {y, n, d: y − n, r: y / n (null when the normal is under amin hours)}
 function anomOf(k){
   if(mode!=='year') return null;
@@ -677,7 +748,7 @@ function stripCells(){
   }
   // years: all stations' hours as a percent of their normal (stations with a normal and a complete year)
   return YEARS.map((y,yi)=>{
-    let sy=0,sn=0,n=0;for(const r of D.d[L]){if(!r||r[3][yi]==null) continue;sy+=r[3][yi];sn+=r[0];n++;}
+    let sy=0,sn=0,n=0;for(const r of D.d[L]||[]){if(!r||r[3][yi]==null) continue;sy+=r[3][yi];sn+=r[0];n++;}
     return n>=20&&sn>0?100*sy/sn:NaN;
   });
 }
@@ -771,10 +842,23 @@ function renderHead(){
 
 // ─── RAIL ──────────────────────────────────────────────────
 function renderControls(){
-  const g=GROUPS.find(G_=>G_.items.some(it=>it[0]===L));
-  $('grpSel').value=g.g;
-  $('thSeg').innerHTML=g.items.map(([id,lab])=>`<button type="button" class="cc-segmented-btn${id===L?' is-active':''}" data-l="${id}">${lab}</button>`).join('');
-  $('thSeg').hidden=g.items.length<2;
+  const V=varOf(L);
+  $('grpSel').value=V.k;
+  if(V.items){
+    $('thSeg').innerHTML=V.items.map(([id,lab])=>`<button type="button" class="cc-segmented-btn${id===L?' is-active':''}" data-l="${id}">${lab}</button>`).join('');
+    $('thSeg').hidden=false;$('thrRow').hidden=true;
+  }else{
+    $('thSeg').hidden=true;$('thrRow').hidden=false;
+    const o=LAY[L],ops=[...new Set(Object.values(LAY).filter(x=>x.fam===V.k).map(x=>x.op))];
+    $('opSeg').hidden=V.k==='vis'||ops.length<2;
+    $('opLbl').hidden=!$('opSeg').hidden;$('opLbl').textContent=OPW[o.op];
+    document.querySelectorAll('#opSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.o===o.op));
+    if(document.activeElement!==$('thIn')) $('thIn').value=thrTxt(o);
+    $('thUnit').textContent=V.unit;
+    const list=thrList(V,o.op),i=list.indexOf(L);
+    $('thDn').disabled=i<=0;$('thUp').disabled=i>=list.length-1;
+    if(V.k==='vis') document.querySelector('#thIn').setAttribute('aria-label',`Visibility ${OPW[o.op]} (mi)`);
+  }
   document.querySelectorAll('#modeSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.m===mode));
   $('yrRow').hidden=mode!=='year';
   $('yrSel').value=String(year);
@@ -1071,7 +1155,38 @@ function selectStation(k){
   if(isNarrow()) $('stnEb').scrollIntoView({behavior:'smooth',block:'start'});
 }
 function refresh(){if(!G) return;CELLS=stripCells();renderBase();renderOverlay();renderTimeline();renderHead();renderRail();syncURL();if(hover!=null) setHover(hover);if(XU.open&&!expJob) syncExpUI();}
-function setLayer(id){if(id===L) return;L=id;computeRank();renderControls();refresh();}
+let layerTok=0;
+async function setLayer(id){
+  if(id===L||!LAY[id]) {renderControls();return;}
+  const tok=++layerTok,V=varOf(id);if(V){LAST[V.k]=id;if(LAY[id].op) LAST[V.k+'.'+LAY[id].op]=id;}
+  const fam=famOf(id);
+  if(!famReady(fam)||(mode==='year'&&!yearReady(year,fam))){
+    $('dateMeta').textContent='loading…';
+    try{await ensureFam(fam);if(mode==='year') await loadYear(year,fam);}
+    catch(e){console.error(e);$('dataStatus').className='status-badge error';$('dataStatus').textContent='Data unavailable';return;}
+    if(tok!==layerTok) return;
+  }
+  L=id;computeRank();renderControls();refresh();
+}
+// threshold box: snap a typed value to the nearest counted threshold
+function setThreshold(txt){
+  const V=varOf(L),o=LAY[L];if(!V||V.items) return;
+  const x=parseFloat(String(txt).replace('¼','0.25').replace('½','0.5'));
+  if(!Number.isFinite(x)){renderControls();return;}
+  const list=thrList(V,o.op);let best=list[0];
+  for(const id of list) if(Math.abs(LAY[id].t-x)<Math.abs(LAY[best].t-x)) best=id;
+  stopPlay();setLayer(best);if(best===L) $('thIn').value=thrTxt(LAY[L]);
+}
+function stepThreshold(d){
+  const V=varOf(L),o=LAY[L];if(!V||V.items) return;
+  const list=thrList(V,o.op),i=clamp(list.indexOf(L)+d,0,list.length-1);
+  stopPlay();setLayer(list[i]);
+}
+function setOp(op){
+  const V=varOf(L);if(!V||V.items||LAY[L].op===op) return;
+  const last=LAST[V.k+'.'+op];
+  stopPlay();setLayer(last&&LAY[last]?last:V.defOp[op]);
+}
 async function setYear(y,fromPlay){
   y=clamp(y,YEARS[0],YEARS[YEARS.length-1]);
   year=y;mode='year';renderControls();
@@ -1441,7 +1556,7 @@ function openExport(fmt,keep){
 function closeExport(){if(expJob) return;XU.open=false;$('coDd').classList.remove('open');syncExpUI();}
 function setCallout(k){XU.co=k;XU.coTouched=true;$('coIn').value=coLabel(k);$('coDd').classList.remove('open');syncExpUI();}
 function setExpBusy(b){
-  ['pngBtn','gifBtn','mp4Btn','playBtn','coIn','coClear','coNone','expClose','grpSel','yrSel','yrPrev','yrNext'].forEach(id=>{$(id).disabled=b;});
+  ['pngBtn','gifBtn','mp4Btn','playBtn','coIn','coClear','coNone','expClose','grpSel','yrSel','yrPrev','yrNext','thIn','thDn','thUp'].forEach(id=>{$(id).disabled=b;});
   document.querySelectorAll('#expRow .cc-segmented-btn, .cc-card .cc-segmented-btn').forEach(x=>{x.disabled=b;});
   if(!b) renderControls();
   const go=$('expGo');go.disabled=false;
@@ -1941,8 +2056,18 @@ function showError(msg){
 }
 (async function init(){
   initSearch();bindTimeline();bindMap();
-  $('grpSel').innerHTML=GROUPS.map(g=>`<option value="${g.g}">${g.name}</option>`).join('');
-  $('grpSel').addEventListener('change',e=>{const g=GROUPS.find(x=>x.g===e.target.value);if(g){stopPlay();setLayer(g.items[0][0]);}});
+  $('grpSel').innerHTML=VARS.map(V=>`<option value="${V.k}">${V.name}</option>`).join('');
+  $('grpSel').addEventListener('change',e=>{const V=VARS.find(x=>x.k===e.target.value);if(V){stopPlay();setLayer(LAST[V.k]||(V.items?V.items[0][0]:V.def));}});
+  $('opSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b) setOp(b.dataset.o);});
+  $('thDn').addEventListener('click',()=>stepThreshold(-1));
+  $('thUp').addEventListener('click',()=>stepThreshold(1));
+  $('thIn').addEventListener('keydown',e=>{
+    if(e.key==='Enter'){e.preventDefault();setThreshold(e.target.value);e.target.blur();}
+    else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();stepThreshold(e.key==='ArrowUp'?1:-1);}
+    else if(e.key==='Escape'){e.target.value=thrTxt(LAY[L]);e.target.blur();}
+  });
+  $('thIn').addEventListener('change',e=>setThreshold(e.target.value));
+  $('thIn').addEventListener('focus',e=>e.target.select());
   $('thSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setLayer(b.dataset.l);});
   $('modeSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setMode(b.dataset.m);});
   $('anSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setAn(b.dataset.a);});
@@ -1970,7 +2095,9 @@ function showError(msg){
   $('yrSel').innerHTML=YEARS.slice().reverse().map(y=>`<option value="${y}">${y}</option>`).join('');
   $('srcLine').innerHTML=`Data: hourly ASOS observations via <a href="https://mesonet.agron.iastate.edu" target="_blank" rel="noopener">Iowa Environmental Mesonet</a>, from the ContextClimate hourly archive (quality-controlled) &middot; hours counted as in the heatmap tools &middot; normal = ${D.base[0]}&ndash;${D.base[1]}, month by month over years with that month &ge; 85% reported (${D.minYears}+ years) &middot; a year's total needs all 12 months &middot; local clock time`;
   const qs=new URLSearchParams(location.search);
-  const lq=qs.get('l');if(lq&&D.d[lq]) L=lq;
+  let lq=qs.get('l');if(lq&&D.alias&&D.alias[lq]) lq=D.alias[lq];if(lq&&LAY[lq]) L=lq;
+  {const V=varOf(L);if(V){LAST[V.k]=L;if(LAY[L].op) LAST[V.k+'.'+LAY[L].op]=L;}}
+  try{await ensureFam(famOf(L));}catch(e){console.error(e);showError('Could not load the weather hours data. Please try again later.');return;}
   const vq=qs.get('v');if(['month','hour','peak'].includes(vq)) view=vq;
   if(qs.get('pk')==='month') pk='month';
   const mq=+qs.get('mo');if(mq>=1&&mq<=12) mo=mq-1;else mo=new Date().getMonth();

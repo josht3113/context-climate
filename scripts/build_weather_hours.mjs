@@ -13,8 +13,11 @@
      normal.json  — base-period expected hours per station and layer:
                     [annual, month×12, hour×24, each year's total (null =
                     incomplete), complete years]
-     year/YYYY.json — that year's counted hours: [annual|null, month×12 (null =
-                    incomplete month), hour×24 | null]
+     normal-<family>.json — per family (wx, sky, temp, dew, heat, chill, wind,
+                    gust, prcp, vis); normal.json holds the metadata and anomaly scales
+     year/YYYY-<family>.json — that year's counted hours: [annual|null, month×12
+                    (null = incomplete month), hour×24 | null]; [0] = a full
+                    year with no hours
    A month counts when ≥ 85% of its hours have a value for the layer's field.
    Normals use, month by month, the base years whose month is complete; a
    station-layer gets a normal only when every month has ≥ MIN_YEARS of them.
@@ -39,35 +42,47 @@ const PUB = path.join(ROOT, 'public');
 export const BASE_YEARS = [1998, 2025];
 export const MIN_YEARS = 20;
 export const MONTH_OK = 0.85;
-const BUILDER_VERSION = 2;
+const BUILDER_VERSION = 3;
 export const ANOM_MIN = [5, 2, 2];   // hours: annual, month, hour views
 
-// id, group, label, field, test (plain units from clockYear)
-export const LAYERS = [
-  ['ts',    'Weather',       'Thunder',                    'wx',   v => (v & 16) !== 0],
-  ['sn',    'Weather',       'Snow',                       'wx',   v => (v & 2) !== 0],
-  ['pl',    'Weather',       'Sleet',                      'wx',   v => (v & 8) !== 0],
-  ['fz',    'Weather',       'Freezing rain or drizzle',   'wx',   v => (v & 4) !== 0],
-  ['fu',    'Weather',       'Smoke',                      'wx',   v => (v & 64) !== 0],
-  ['vis25', 'Fog',           'Visibility ≤ ¼ mi',          'vsby', v => v <= 0.25],
-  ['vis1',  'Fog',           'Visibility < 1 mi',          'vsby', v => v < 1],
-  ['t90',   'Temperature',   'Temperature ≥ 90°F',         'tmpf', v => v >= 90],
-  ['t100',  'Temperature',   'Temperature ≥ 100°F',        'tmpf', v => v >= 100],
-  ['t32',   'Temperature',   'Temperature ≤ 32°F',         'tmpf', v => v <= 32],
-  ['t0',    'Temperature',   'Temperature ≤ 0°F',          'tmpf', v => v <= 0],
-  ['d65',   'Dewpoint',      'Dewpoint ≥ 65°F',            'dwpf', v => v >= 65],
-  ['d70',   'Dewpoint',      'Dewpoint ≥ 70°F',            'dwpf', v => v >= 70],
-  ['d75',   'Dewpoint',      'Dewpoint ≥ 75°F',            'dwpf', v => v >= 75],
-  ['hi100', 'Feels like',    'Heat index ≥ 100°F',         'feel', v => v >= 100],
-  ['wc0',   'Feels like',    'Wind chill ≤ 0°F',           'feel', v => v <= 0],
-  ['w25',   'Wind',          'Sustained wind ≥ 25 mph',    'wind', v => v >= 25],
-  ['g40',   'Wind',          'Gusts ≥ 40 mph',             'gust', v => v >= 40],
-  ['g58',   'Wind',          'Gusts ≥ 58 mph (50 kt)',     'gust', v => v >= 57.5],
-  ['p01',   'Precipitation', 'Precipitation ≥ 0.01"',      'p01i', v => v >= 0.01],
-  ['p25',   'Precipitation', 'Precipitation ≥ 0.25"',      'p01i', v => v >= 0.25],
-  ['ovc',   'Sky',           'Overcast',                   'sky',  v => v === 4],
-  ['clr',   'Sky',           'Clear',                      'sky',  v => v === 0],
+// Fixed layers: id, family, group, label, field, test (plain units from clockYear)
+const FIXED = [
+  ['ts',  'wx',  'Weather', 'Thunder',                  'wx',  v => (v & 16) !== 0],
+  ['sn',  'wx',  'Weather', 'Snow',                     'wx',  v => (v & 2) !== 0],
+  ['pl',  'wx',  'Weather', 'Sleet',                    'wx',  v => (v & 8) !== 0],
+  ['fz',  'wx',  'Weather', 'Freezing rain or drizzle', 'wx',  v => (v & 4) !== 0],
+  ['fu',  'wx',  'Weather', 'Smoke',                    'wx',  v => (v & 64) !== 0],
+  ['ovc', 'sky', 'Sky',     'Overcast',                 'sky', v => v === 4],
+  ['clr', 'sky', 'Sky',     'Clear',                    'sky', v => v === 0],
 ];
+// Threshold layers: family, group, field, op (ge ≥ · le ≤ · lt <), unit, thresholds.
+// Every threshold is its own layer, id `${family}.${op}.${value}`.
+const range = (a, b, st) => { const o = []; for (let v = a; st > 0 ? v <= b : v >= b; v += st) o.push(v); return o; };
+export const NUMERIC = [
+  ['temp',  'Temperature',   'tmpf', 'ge', '°F',  range(40, 120, 5)],
+  ['temp',  'Temperature',   'tmpf', 'le', '°F',  [...range(50, 35, -5), 32, ...range(30, -30, -5)]],
+  ['dew',   'Dewpoint',      'dwpf', 'ge', '°F',  range(40, 85, 5)],
+  ['dew',   'Dewpoint',      'dwpf', 'le', '°F',  range(30, -20, -5)],
+  ['heat',  'Heat index',    'feel', 'ge', '°F',  range(80, 125, 5)],
+  ['chill', 'Wind chill',    'feel', 'le', '°F',  range(30, -50, -5)],
+  ['wind',  'Sustained wind','wind', 'ge', ' mph', range(10, 50, 5)],
+  ['gust',  'Gusts',         'gust', 'ge', ' mph', [...range(25, 55, 5), 57.5, ...range(60, 80, 5)]],
+  ['prcp',  'Precipitation', 'p01i', 'ge', '"',   [0.01, 0.05, 0.1, 0.25, 0.5, 1]],
+  ['vis',   'Visibility',    'vsby', 'le', ' mi', [0.25]],
+  ['vis',   'Visibility',    'vsby', 'lt', ' mi', [0.5, 1, 3, 5]],
+];
+const OPS = { ge: (x, t) => x >= t, le: (x, t) => x <= t, lt: (x, t) => x < t };
+const OP_SYM = { ge: '≥', le: '≤', lt: '<' };
+// Old ids (first release) → threshold ids, so links keep working
+export const ALIAS = { vis25: 'vis.le.0.25', vis1: 'vis.lt.1', t90: 'temp.ge.90', t100: 'temp.ge.100', t32: 'temp.le.32', t0: 'temp.le.0',
+  d65: 'dew.ge.65', d70: 'dew.ge.70', d75: 'dew.ge.75', hi100: 'heat.ge.100', wc0: 'chill.le.0', w25: 'wind.ge.25',
+  g40: 'gust.ge.40', g58: 'gust.ge.57.5', p01: 'prcp.ge.0.01', p25: 'prcp.ge.0.25' };
+// All layers: [id, family, group, label, field, op, value]
+export const LAYERS = [
+  ...FIXED.map(([id, fam, g, label, f]) => [id, fam, g, label, f, null, null]),
+  ...NUMERIC.flatMap(([fam, g, f, op, unit, T]) => T.map(t => [`${fam}.${op}.${t}`, fam, g, `${g} ${OP_SYM[op]} ${t}${unit}`, f, op, t])),
+];
+export const FAMILIES = [...new Set(LAYERS.map(l => l[1]))];
 const STATE = new Set(['tmpf', 'dwpf', 'feel', 'vsby', 'sky', 'wind']);
 
 const leap = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -147,16 +162,33 @@ export function countYear(year, cy, prev, next) {
     }
     fieldVal[f] = v;
   }
-  for (const [id, , , f, test] of LAYERS) {
-    const met = new Int32Array(288), valid = new Int32Array(288), v = fieldVal[f];
+  const validOf = {};
+  const validFor = f => {
+    if (validOf[f]) return validOf[f];
+    const valid = new Int32Array(288), v = fieldVal[f];
+    for (let i = 0; i < n; i++) if (v[i] === v[i]) valid[mon[i] * 24 + (i % 24)]++;
+    return (validOf[f] = valid);
+  };
+  for (const [id, , , , f, test] of FIXED) {
+    const met = new Int32Array(288), v = fieldVal[f];
+    for (let i = 0; i < n; i++) { const x = v[i]; if (x === x && test(x)) met[mon[i] * 24 + (i % 24)]++; }
+    out[id] = { met, valid: validFor(f) };
+  }
+  // threshold specs: thresholds sorted so that "met" is a prefix; bin each hour by how many it meets
+  for (const [fam, , f, op, , T0] of NUMERIC) {
+    const cmp = OPS[op], T = [...T0].sort((a, b) => op === 'ge' ? a - b : b - a);
+    const nT = T.length, hist = new Int32Array((nT + 1) * 288), v = fieldVal[f];
     for (let i = 0; i < n; i++) {
-      const x = v[i];
-      if (x !== x) continue;
-      const k = mon[i] * 24 + (i % 24);
-      valid[k]++;
-      if (test(x)) met[k]++;
+      const x = v[i]; if (x !== x) continue;
+      let c = 0; while (c < nT && cmp(x, T[c])) c++;
+      hist[c * 288 + mon[i] * 24 + (i % 24)]++;
     }
-    out[id] = { met, valid };
+    const valid = validFor(f);
+    for (let j = 0; j < nT; j++) {
+      const met = new Int32Array(288);
+      for (let c = j + 1; c <= nT; c++) for (let k = 0; k < 288; k++) met[k] += hist[c * 288 + k];
+      out[`${fam}.${op}.${T[j]}`] = { met, valid };
+    }
   }
   void t0;
   return out;
@@ -263,17 +295,26 @@ async function build(opts) {
   console.log('normals per layer:', Object.fromEntries(LAYERS.map(([id], i) => [id, nNormals[i]])));
   if (!opts.stations) {
     if (withData < 300) throw new Error(`only ${withData} stations with archive data`);
-    if (nNormals[LAYERS.findIndex(l => l[0] === 't32')] < 280) throw new Error('too few temperature normals');
+    if (nNormals[LAYERS.findIndex(l => l[0] === 'temp.le.32')] < 280) throw new Error('too few temperature normals');
   }
   const meta = {
     v: BUILDER_VERSION, src: SRC_HASH, built: new Date().toISOString().slice(0, 10), through, base: BASE_YEARS, minYears: MIN_YEARS,
-    layers: LAYERS.map(([id, g, label, f]) => ({ id, g, label, f })),
+    layers: LAYERS.map(([id, fam, g, label, f, op, t]) => op ? { id, fam, g, label, f, op, t } : { id, fam, g, label, f }),
+    families: FAMILIES, alias: ALIAS,
     st: roster.map(([id, name, st, lat, lon, , iana]) => [id, name, st, lat, lon, iana]),
     years,
   };
   fs.mkdirSync(path.join(opts.out, 'year'), { recursive: true });
-  fs.writeFileSync(path.join(opts.out, 'normal.json'), JSON.stringify({ ...meta, as: anomalyScales(normal, perYear, years), amin: ANOM_MIN, d: normal }));
-  for (const y of years) fs.writeFileSync(path.join(opts.out, 'year', `${y}.json`), JSON.stringify({ year: y, through, d: perYear[y] }));
+  // normal.json: metadata and anomaly scales; the numbers go one file per family (normal-<fam>.json,
+  // year/YYYY-<fam>.json), so the page loads only the variable on screen
+  fs.writeFileSync(path.join(opts.out, 'normal.json'), JSON.stringify({ ...meta, as: anomalyScales(normal, perYear, years), amin: ANOM_MIN }));
+  const pick = (obj, fam) => Object.fromEntries(LAYERS.filter(l => l[1] === fam).map(([id]) => [id, obj[id]]));
+  for (const fam of FAMILIES) {
+    fs.writeFileSync(path.join(opts.out, `normal-${fam}.json`), JSON.stringify({ fam, d: pick(normal, fam) }));
+    // a full year with no hours at all is written [0] (a third of all records)
+    const zip = d => { for (const id in d) d[id] = d[id].map(r => r && r[0] === 0 && r[1].every(x => x === 0) ? [0] : r); return d; };
+    for (const y of years) fs.writeFileSync(path.join(opts.out, 'year', `${y}-${fam}.json`), JSON.stringify({ year: y, through, fam, d: zip(pick(perYear[y], fam)) }));
+  }
   console.log(`wrote ${opts.out}: ${roster.length} stations, ${withData} with data, years ${years[0]}–${through}`);
 }
 
@@ -319,17 +360,18 @@ function selftest() {
   const c = countYear(y, cy, null, null);
   const at = (id, i) => c[id].met[i % 24];   // test hours are all in January
   const ok = [];
-  ok.push(['t90 at hour 99', at('t90', 99) === 1 && c.t90.met.reduce((a, b) => a + b) === 1]);
+  ok.push(['temp ≥ 90 at hour 99', at('temp.ge.90', 99) === 1 && c['temp.ge.90'].met.reduce((a, b) => a + b) === 1 && c['temp.ge.100'].met.reduce((a, b) => a + b) === 0 && c['temp.ge.50'].met.reduce((a, b) => a + b) === cy.n - 1]);
+  ok.push(['temp ≤ 50 counts every other hour', c['temp.le.50'].met.reduce((a, b) => a + b) === cy.n - 2 && c['temp.le.32'].met.reduce((a, b) => a + b) === 0]);
   ok.push(['ts at hour 200', at('ts', 200) === 1]);
-  ok.push(['p25 at hour 301', at('p25', 301) === 1 && at('p01', 301) === 1]);
-  ok.push(['last state hour missing without next year', c.t32.valid.reduce((a, b) => a + b) === cy.n - 1]);
-  ok.push(['Feb incomplete for sky', !monthComplete(c.ovc.valid, y, 1) && monthComplete(c.t32.valid, y, 1)]);
+  ok.push(['precip ≥ 0.25 at hour 301', at('prcp.ge.0.25', 301) === 1 && at('prcp.ge.0.01', 301) === 1 && at('prcp.ge.0.5', 301) === 0]);
+  ok.push(['last state hour missing without next year', c['temp.le.32'].valid.reduce((a, b) => a + b) === cy.n - 1]);
+  ok.push(['Feb incomplete for sky', !monthComplete(c.ovc.valid, y, 1) && monthComplete(c['temp.le.32'].valid, y, 1)]);
   const yr = yearRecord(c.ts, y);
   ok.push(['year total', yr[0] === 1 && yr[1][0] === 1 && yr[2][200 % 24] === 1]);
   ok.push(['incomplete year → null total', yearRecord(c.ovc, y)[0] === null]);
   // normal: constant rate → annual = rate × average year
   const byYear = new Map(), years = [];
-  for (let yy = BASE_YEARS[0]; yy <= BASE_YEARS[1]; yy++) { years.push(yy); const z = mk(yy, { tmpf: 50 }); for (let i = 0; i < z.n; i += 2) z.tmpf[i] = 20; byYear.set(yy, countYear(yy, z, null, null).t32); }
+  for (let yy = BASE_YEARS[0]; yy <= BASE_YEARS[1]; yy++) { years.push(yy); const z = mk(yy, { tmpf: 50 }); for (let i = 0; i < z.n; i += 2) z.tmpf[i] = 20; byYear.set(yy, countYear(yy, z, null, null)['temp.le.32']); }
   const nr = normalRecord(byYear, years);
   ok.push(['normal ≈ half the hours', nr && Math.abs(nr[0] - 365.25 * 12) < 1]);
   byYear.delete(2000); byYear.delete(2001); byYear.delete(2002); byYear.delete(2003); byYear.delete(2004); byYear.delete(2005); byYear.delete(2006); byYear.delete(2007); byYear.delete(2008);
