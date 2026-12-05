@@ -22,13 +22,17 @@ import argparse
 import datetime as dt
 import json
 import os
-import subprocess
 import sys
+import time
 
 import numpy as np
 
-HOSTS = ['https://downloads.psl.noaa.gov/Datasets/ncep.reanalysis2/Monthlies/pressure',
-         'https://psl.noaa.gov/thredds/fileServer/Datasets/ncep.reanalysis2/Monthlies/pressure']
+# Read over OPeNDAP so only the 850 hPa tropical-Pacific block crosses the
+# wire (the GODAS pipeline reads PSL the same way). The plain file servers
+# bot-block GitHub runners (downloads.psl: 403) or come and go (THREDDS
+# fileServer: 503).
+OPENDAP = os.environ.get('WIND_OPENDAP_ROOT') or \
+    'https://psl.noaa.gov/thredds/dodsC/Datasets/ncep.reanalysis2/Monthlies/pressure'
 FILES = {'u': 'uwnd.mon.mean.nc', 'v': 'vwnd.mon.mean.nc'}
 VARS = {'u': 'uwnd', 'v': 'vwnd'}
 LEVEL = 850.0
@@ -45,27 +49,25 @@ def die(msg):
     sys.exit(1)
 
 
-def download(name, dest):
-    for host in HOSTS:
-        url = f'{host}/{name}'
-        print(f'GET {url}', flush=True)
-        r = subprocess.run(['curl', '-fsSL', '--http1.1', '--retry', '4', '--retry-all-errors',
-                            '--max-time', '1800', '-o', dest, url])
-        if r.returncode == 0 and os.path.getsize(dest) > 1_000_000:
-            with open(dest, 'rb') as f:
-                head = f.read(8)
-            if head[:3] == b'CDF' or head[:8] == b'\x89HDF\r\n\x1a\n':
-                return
-            print(f'  not a netCDF file ({head!r})', flush=True)
-        else:
-            print(f'  failed (curl {r.returncode})', flush=True)
-    die(f'could not download {name} from any host')
+def open_ds(path):
+    import netCDF4
+    last = None
+    for attempt in range(5):
+        try:
+            ds = netCDF4.Dataset(path)
+            ds.set_auto_maskandscale(True)
+            return ds
+        except OSError as e:
+            last = e
+            print(f'  open failed ({e}); retry {attempt + 1}/5', flush=True)
+            time.sleep(15 * (attempt + 1))
+    die(f'could not open {path}: {last}')
 
 
 def read(path, var):
     import netCDF4
-    ds = netCDF4.Dataset(path)
-    ds.set_auto_maskandscale(True)
+    print(f'open {path}', flush=True)
+    ds = open_ds(path)
     lat = np.asarray(ds.variables['lat'][:], dtype=float)
     lon = np.asarray(ds.variables['lon'][:], dtype=float) % 360
     lev = np.asarray(ds.variables['level'][:], dtype=float)
@@ -80,8 +82,13 @@ def read(path, var):
     if max(abs(lat[i] - y) for i, y in zip(ri, LATS)) > 1e-3 or \
        max(abs(lon[i] - x) for i, x in zip(ci, LONS)) > 1e-3:
         die(f'{var}: grid does not contain the 5 deg points')
+    # one contiguous block, then pick the 5 deg points locally
+    r0, r1, c0, c1 = min(ri), max(ri) + 1, min(ci), max(ci) + 1
+    if c1 - c0 > 120:
+        die(f'{var}: longitude block wraps the dateline unexpectedly')
     v = ds.variables[var]
-    data = np.ma.filled(np.ma.asarray(v[:, k, :, :]).astype(float), np.nan)[:, ri][:, :, ci]
+    block = np.ma.filled(np.ma.asarray(v[:, k, r0:r1, c0:c1]).astype(float), np.nan)
+    data = block[:, [i - r0 for i in ri]][:, :, [i - c0 for i in ci]]
     ds.close()
     return [(d.year, d.month) for d in dates], data
 
@@ -89,16 +96,12 @@ def read(path, var):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default='public/pacific-850-wind-anomalies.json')
-    ap.add_argument('--work', default='/tmp/wind850')
     ap.add_argument('--local', help='directory already holding uwnd/vwnd .mon.mean.nc (tests)')
     args = ap.parse_args()
-    os.makedirs(args.work, exist_ok=True)
 
     series = {}
     for c in ('u', 'v'):
-        p = os.path.join(args.local or args.work, FILES[c])
-        if not args.local:
-            download(FILES[c], p)
+        p = os.path.join(args.local, FILES[c]) if args.local else f'{OPENDAP}/{FILES[c]}'
         series[c] = read(p, VARS[c])
     (tu, U), (tv, V) = series['u'], series['v']
     if tu != tv:
