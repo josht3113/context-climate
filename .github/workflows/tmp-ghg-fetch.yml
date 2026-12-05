@@ -1,0 +1,60 @@
+name: TEMP ghg source fetch
+
+# Temporary: pulls the NOAA GML and NCEI ice-core source files used to build
+# the Greenhouse Gas Tracker's long-view data and test fixtures. Branch only.
+on:
+  push:
+    branches: [ghg-fetch]
+    paths: [.github/workflows/tmp-ghg-fetch.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download
+        run: |
+          mkdir -p _fetch/ghg
+          G=https://gml.noaa.gov
+          P=https://www.ncei.noaa.gov/pub/data/paleo/icecore/antarctica
+          cat > list.txt <<LIST
+          co2_mm_gl.txt $G/webdata/ccgg/trends/co2/co2_mm_gl.txt
+          co2_mm_mlo.txt $G/webdata/ccgg/trends/co2/co2_mm_mlo.txt
+          co2_annmean_mlo.txt $G/webdata/ccgg/trends/co2/co2_annmean_mlo.txt
+          co2_gr_gl.txt $G/webdata/ccgg/trends/co2/co2_gr_gl.txt
+          co2_gr_mlo.txt $G/webdata/ccgg/trends/co2/co2_gr_mlo.txt
+          ch4_mm_gl.txt $G/webdata/ccgg/trends/ch4/ch4_mm_gl.txt
+          ch4_gr_gl.txt $G/webdata/ccgg/trends/ch4/ch4_gr_gl.txt
+          n2o_mm_gl.txt $G/webdata/ccgg/trends/n2o/n2o_mm_gl.txt
+          n2o_gr_gl.txt $G/webdata/ccgg/trends/n2o/n2o_gr_gl.txt
+          sf6_mm_gl.txt $G/webdata/ccgg/trends/sf6/sf6_mm_gl.txt
+          sf6_gr_gl.txt $G/webdata/ccgg/trends/sf6/sf6_gr_gl.txt
+          AGGI_Table.csv $G/aggi/AGGI_Table.csv
+          NOAA_Annual_Mean_MoleFractions.csv $G/aggi/NOAA_Annual_Mean_MoleFractions.csv
+          HATS_global_F11.txt $G/aftp/data/hats/cfcs/cfc11/combined/HATS_global_F11.txt
+          HATS_global_F12.txt $G/aftp/data/hats/cfcs/cfc12/combined/HATS_global_F12.txt
+          HATS_global_F113.txt $G/aftp/data/hats/cfcs/cfc113/combined/HATS_global_F113.txt
+          HATS_global_CCl4.txt $G/aftp/data/hats/solvents/CCl4/combined/HATS_global_CCl4.txt
+          HATS_global_MC.txt $G/aftp/data/hats/solvents/CH3CCl3/combined/HATS_global_MC.txt
+          law2006.txt $P/law/law2006.txt
+          antarctica2015co2composite.txt $P/antarctica2015co2composite.txt
+          edc-ch4-2008.txt $P/epica_domec/edc-ch4-2008.txt
+          edc-n2o-2010-800k.txt $P/epica_domec/edc-n2o-2010-800k.txt
+          oni.ascii.txt https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt
+          LIST
+          : > _fetch/ghg/status.txt
+          while read -r name url; do
+            [ -z "$name" ] && continue
+            code=$(curl -sSL --retry 3 --max-time 120 -A "Mozilla/5.0 contextclimate-fetch" -o "_fetch/ghg/$name" -w '%{http_code}' "$url" || echo ERR)
+            echo "$code $(wc -c < _fetch/ghg/$name 2>/dev/null) $name $url" | tee -a _fetch/ghg/status.txt
+          done < list.txt
+          ls -la _fetch/ghg
+          curl -sSL "$P/law/" | grep -o 'href="[^"]*"' | head -60 >> _fetch/ghg/status.txt || true
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add _fetch/ghg
+          git commit -qm "temp: ghg source files" && git push -q origin HEAD:ghg-fetch
