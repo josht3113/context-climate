@@ -1,0 +1,61 @@
+name: Update 850 hPa Wind Anomalies
+# Listed in deploy.yml's workflow_run list -- keep the name in step with it.
+# Needs the CDSAPI_KEY repository secret (Copernicus CDS API token).
+
+on:
+  schedule:
+    - cron: '23 11 7 * *'     # ERA5 monthly means post about 5 days after month end
+    - cron: '23 11 14 * *'    # second pass for a late posting
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wind850
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install netCDF4 numpy "cdsapi>=0.7.4"
+
+      - name: Restore complete-years cache
+        uses: actions/cache@v4
+        with:
+          path: .wind-cache
+          key: era5-850-${{ github.run_id }}
+          restore-keys: era5-850-
+
+      - name: Build wind anomalies
+        env:
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
+        run: |
+          rm -f .wind-cache/*_current.nc
+          python scripts/build_wind850.py --out public/pacific-850-wind-anomalies.json --cache .wind-cache
+
+      - name: Commit if changed
+        run: |
+          if git ls-files --error-unmatch public/pacific-850-wind-anomalies.json > /dev/null 2>&1 && \
+             git diff --quiet -- public/pacific-850-wind-anomalies.json; then
+            echo "No change"
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/pacific-850-wind-anomalies.json
+          git commit -m "850 hPa wind anomalies $(date -u +%Y-%m-%d)"
+          for i in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0
+            sleep 10
+          done
+          exit 1

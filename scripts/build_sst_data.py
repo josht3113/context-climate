@@ -12,6 +12,11 @@ into public/sst/ by deploy.yml):
   index.json                    grid, frame lists, tropical means, version
   daily/YYYY-MM-DD.bin.gz       one frame per day, rolling window
   monthly/YYYY-MM.bin.gz        one frame per month, Sep 1981 onward
+  hov/monthly.bin.gz            Hovmöller rows, 5S-5N mean at 0.5 deg, one per
+  hov/daily.bin.gz              monthly / daily index entry, in index order
+
+Each index entry also carries its Niño box means (n4, n34, n3, n12) and
+index.json `roni_scale`, the CPC RONI-method rescale for relative Niño 3.4.
 
 Frame encoding: gzip of NLAT*NLON little-endian int16, row 0 = northernmost
 row, value = round(anomaly / SCALE); -32768 = land / missing.
@@ -66,6 +71,19 @@ CORRUPT_ABS = 15.0                   # any anomaly this large = broken file
 WINDOW_DAYS = 365                    # rolling daily window
 REFRESH_DAYS = 16                    # re-check this many recent days each run
 MAX_NEW_PER_RUN = 60                 # gap-fill cap outside --bootstrap
+PRELIM_WARN_DAYS = 45                # a preliminary day older than this is worth a notice
+
+# Niño boxes (lat0, lat1, lon0, lon1), 0-360 lon -- must match NINO in the tool
+NINO_BOXES = {
+    'n4':  (-5.0, 5.0, 160.0, 210.0),
+    'n34': (-5.0, 5.0, 190.0, 240.0),
+    'n3':  (-5.0, 5.0, 210.0, 270.0),
+    'n12': (-10.0, 0.0, 270.0, 280.0),
+}
+RONI_BASE = ('1991-01', '2020-12')   # months used to fit the relative-index rescale
+HOV_LAT = 5.0                        # Hovmöller band: 5S-5N
+HOV_DEG = 0.5                        # Hovmöller longitude step (2 OISST columns)
+HOV_SCALE = 0.01                     # degC per count in the Hovmöller files
 
 # ── Sources ───────────────────────────────────────────────────────────────────
 # SST_SOURCE_ROOT overrides every host (used by the test fixtures).
@@ -490,12 +508,19 @@ def refresh_daily(data_dir, idx, clim, work, validator, bootstrap, today):
     d, start = today, window_start(today)
     while d >= start:
         e = have.get(d.isoformat())
-        recent = (today - d).days <= REFRESH_DAYS
-        if e is None or (e['p'] and (recent or bootstrap)) or d.isoformat() in redo:
+        # a preliminary day of any age is re-checked until its final posts (see below)
+        if e is None or e['p'] or d.isoformat() in redo:
             todo.append(d)
         d -= dt.timedelta(days=1)
     if not bootstrap:
-        must = [x for x in todo if (today - x).days <= REFRESH_DAYS or x.isoformat() in redo]
+        # A day still preliminary past REFRESH_DAYS must keep being re-checked:
+        # its month is only derived once every day is final, so skipping it
+        # would stall the monthly archive for good (Oct 2026 stalled this way).
+        def stale_prelim(x):
+            e = have.get(x.isoformat())
+            return bool(e and e['p'])
+        must = [x for x in todo if (today - x).days <= REFRESH_DAYS or x.isoformat() in redo
+                or stale_prelim(x)]
         older = [x for x in todo if x not in must][:MAX_NEW_PER_RUN]
         todo = must + older
     # queued days that have aged out of the window can't be rebuilt
@@ -526,6 +551,11 @@ def refresh_daily(data_dir, idx, clim, work, validator, bootstrap, today):
         updated += 1
     idx['daily'] = list(have.values())
     print(f'daily: {updated} frames written', flush=True)
+    old_prelim = sorted(e['d'] for e in idx['daily']
+                        if e['p'] and (today - dt.date.fromisoformat(e['d'])).days > PRELIM_WARN_DAYS)
+    if old_prelim:
+        notice(f'{len(old_prelim)} day(s) still preliminary after {PRELIM_WARN_DAYS} days '
+               f'({old_prelim[0]} .. {old_prelim[-1]}); their months cannot be derived yet')
     if idx['daily']:
         newest = max(dt.date.fromisoformat(e['d']) for e in idx['daily'])
         lag = (today - newest).days
@@ -585,6 +615,104 @@ def prune_daily(data_dir, idx, today):
         else:
             keep.append(e)
     idx['daily'] = keep
+
+
+# ── Derived products: Niño indices, relative-index scale, Hovmöller ──────────
+# All computed from the published frames themselves, so the numbers in
+# index.json are exactly what the tool would compute from the same frame.
+_DOM_LAT = LAT_N - DEG / 2 - DEG * np.arange(NLAT)          # north-first row centres
+_DOM_LON = LON_W + DEG / 2 + DEG * np.arange(NLON)
+
+
+def _box_weights():
+    out = {}
+    for k, (la0, la1, lo0, lo1) in NINO_BOXES.items():
+        rows = np.where((_DOM_LAT > la0) & (_DOM_LAT < la1))[0]
+        cols = np.where((_DOM_LON > lo0) & (_DOM_LON < lo1))[0]
+        out[k] = (rows, cols, np.cos(np.radians(_DOM_LAT[rows]))[:, None])
+    return out
+
+
+_BOXES = _box_weights()
+_HOV_ROWS = np.where(np.abs(_DOM_LAT) < HOV_LAT)[0]
+_HOV_W = np.cos(np.radians(_DOM_LAT[_HOV_ROWS]))[:, None]
+HOV_STEP = int(round(HOV_DEG / DEG))
+HOV_NLON = NLON // HOV_STEP
+
+
+def nino_means(a):
+    """Cos-latitude weighted box means of one decoded frame (NaN = land)."""
+    out = {}
+    for k, (rows, cols, w) in _BOXES.items():
+        sub = a[np.ix_(rows, cols)]
+        ok = np.isfinite(sub)
+        ww = np.broadcast_to(w, sub.shape)
+        sw = ww[ok].sum()
+        out[k] = round(float((sub[ok] * ww[ok]).sum() / sw), 3) if sw > 0 else None
+    return out
+
+
+def hov_row(a):
+    """5S-5N weighted mean at HOV_DEG longitude steps (NaN where all land)."""
+    sub = a[_HOV_ROWS]
+    ok = np.isfinite(sub)
+    w = np.broadcast_to(_HOV_W, sub.shape) * ok
+    num = np.where(ok, sub, 0.0) * w
+    num = num.reshape(len(_HOV_ROWS), HOV_NLON, HOV_STEP).sum(axis=(0, 2))
+    den = w.reshape(len(_HOV_ROWS), HOV_NLON, HOV_STEP).sum(axis=(0, 2))
+    with np.errstate(invalid='ignore', divide='ignore'):
+        return np.where(den > 0, num / den, np.nan)
+
+
+def write_rows(path, rows):
+    q = np.full((len(rows), HOV_NLON), MISSING, dtype=np.int16)
+    if rows:
+        arr = np.vstack(rows)
+        ok = np.isfinite(arr)
+        q[ok] = np.clip(np.rint(arr[ok] / HOV_SCALE), -Q_MAX, Q_MAX).astype(np.int16)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    with open(tmp, 'wb') as f:
+        with gzip.GzipFile(fileobj=f, mode='wb', mtime=0, compresslevel=9) as gz:
+            gz.write(q.astype(FRAME_DTYPE).tobytes())
+    os.replace(tmp, path)
+
+
+def build_derived(data_dir, idx):
+    """Fill Niño box means into every index entry and write the Hovmöller rows.
+    Frames are read once each; a frame that can't be read fails the run and its
+    row is left missing rather than guessed."""
+    idx['daily'] = sorted(idx['daily'], key=lambda e: e['d'])
+    idx['monthly'] = sorted(idx['monthly'], key=lambda e: e['m'])
+    for kind, key in (('monthly', 'm'), ('daily', 'd')):
+        rows = []
+        for e in idx[kind]:
+            p = os.path.join(data_dir, kind, e[key] + '.bin.gz')
+            try:
+                a = decode(read_frame(p))
+            except Exception as ex:  # noqa: BLE001
+                fail(f'derived {kind} {e[key]}: {ex}')
+                rows.append(np.full(HOV_NLON, np.nan))
+                continue
+            e.update(nino_means(a))
+            rows.append(hov_row(a))
+        write_rows(os.path.join(data_dir, 'hov', kind + '.bin.gz'), rows)
+    idx['hov'] = {'lat': [-HOV_LAT, HOV_LAT], 'deg': HOV_DEG, 'lon_first': LON_W + HOV_DEG / 2,
+                  'nlon': HOV_NLON, 'scale': HOV_SCALE, 'missing': MISSING, 'dtype': 'int16le',
+                  'rows': {'monthly': len(idx['monthly']), 'daily': len(idx['daily'])}}
+    idx['nino_boxes'] = {k: list(v) for k, v in NINO_BOXES.items()}
+
+    # Relative Niño 3.4 rescale, CPC RONI method: subtract the 20S-20N mean,
+    # then scale so the variance matches the traditional index over the base.
+    base = [e for e in idx['monthly'] if RONI_BASE[0] <= e['m'] <= RONI_BASE[1]
+            and e.get('n34') is not None and e.get('t') is not None]
+    if len(base) >= 300:
+        n34 = np.array([e['n34'] for e in base])
+        rel = n34 - np.array([e['t'] for e in base])
+        idx['roni_scale'] = round(float(np.std(n34) / np.std(rel)), 4)
+        idx['roni_basis'] = {'months': len(base), 'from': base[0]['m'], 'to': base[-1]['m']}
+    else:
+        fail(f'relative-index scale: only {len(base)} base months with Niño 3.4')
 
 
 # ── Monthly bootstrap ─────────────────────────────────────────────────────────
@@ -672,6 +800,9 @@ def main():
         refresh_daily(args.data_dir, idx, clim, args.work_dir, validator, bootstrap, today)
         derive_months(args.data_dir, idx)
         prune_daily(args.data_dir, idx, today)
+
+    if idx['daily'] or idx['monthly']:
+        build_derived(args.data_dir, idx)
 
     src_of = {e['m']: e.get('src') for e in idx['monthly']}
     pending_psl = sorted(m for m in idx.get('refetch', {}).get('monthly', []) if src_of.get(m) == 'psl')
