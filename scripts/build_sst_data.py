@@ -508,8 +508,8 @@ def refresh_daily(data_dir, idx, clim, work, validator, bootstrap, today):
     d, start = today, window_start(today)
     while d >= start:
         e = have.get(d.isoformat())
-        recent = (today - d).days <= REFRESH_DAYS
-        if e is None or (e['p'] and (recent or bootstrap)) or d.isoformat() in redo:
+        # a preliminary day of any age is re-checked until its final posts (see below)
+        if e is None or e['p'] or d.isoformat() in redo:
             todo.append(d)
         d -= dt.timedelta(days=1)
     if not bootstrap:

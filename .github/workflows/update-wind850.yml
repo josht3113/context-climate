@@ -1,10 +1,11 @@
 name: Update 850 hPa Wind Anomalies
 # Listed in deploy.yml's workflow_run list -- keep the name in step with it.
+# Needs the CDSAPI_KEY repository secret (Copernicus CDS API token).
 
 on:
   schedule:
-    - cron: '23 11 6 * *'     # R2 monthly means usually post in the first days of the month
-    - cron: '23 11 13 * *'    # second pass for a late posting
+    - cron: '23 11 7 * *'     # ERA5 monthly means post about 5 days after month end
+    - cron: '23 11 14 * *'    # second pass for a late posting
   workflow_dispatch:
 
 permissions:
@@ -17,7 +18,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
 
@@ -26,15 +27,26 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: pip install netCDF4 numpy
+        run: pip install netCDF4 numpy "cdsapi>=0.7.4"
+
+      - name: Restore complete-years cache
+        uses: actions/cache@v4
+        with:
+          path: .wind-cache
+          key: era5-850-${{ github.run_id }}
+          restore-keys: era5-850-
 
       - name: Build wind anomalies
-        run: python scripts/build_wind850.py --out public/pacific-850-wind-anomalies.json
+        env:
+          CDSAPI_KEY: ${{ secrets.CDSAPI_KEY }}
+        run: |
+          rm -f .wind-cache/*_current.nc
+          python scripts/build_wind850.py --out public/pacific-850-wind-anomalies.json --cache .wind-cache
 
       - name: Commit if changed
         run: |
-          if git diff --quiet -- public/pacific-850-wind-anomalies.json && \
-             git ls-files --error-unmatch public/pacific-850-wind-anomalies.json > /dev/null 2>&1; then
+          if git ls-files --error-unmatch public/pacific-850-wind-anomalies.json > /dev/null 2>&1 && \
+             git diff --quiet -- public/pacific-850-wind-anomalies.json; then
             echo "No change"
             exit 0
           fi

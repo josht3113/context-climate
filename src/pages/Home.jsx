@@ -350,10 +350,10 @@ const SECTIONS = [
     accentVar: '--accent-enso',
     cards: [
       {
-        tags:       ['ENSO', 'Climate Data'],
+        tags:       ['ENSO', 'Updates Daily'],
         title:      'Pacific SST Anomaly Map',
-        description:'Explore monthly sea surface temperature anomalies across the equatorial Pacific from 1980 to present. Navigate the full ENSO record.',
-        footerTags: ['ERSSTv5', 'Niño 3.4', 'ENSO', 'Walker Circulation'],
+        description:'Daily, 7-day and monthly sea surface temperature anomalies across the tropical Pacific since 1981, with the equatorial subsurface, a Hovmöller view and Niño indices.',
+        footerTags: ['OISST', 'Niño 3.4', 'Hovmöller', 'Subsurface'],
         to:         '/pacific-sst-map',
         thumb:      '/PacificSstMap_thumbnail.png',
       },

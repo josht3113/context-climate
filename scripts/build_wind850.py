@@ -3,39 +3,38 @@
 Build public/pacific-850-wind-anomalies.json for pacific-sst-anomaly-map.html
 (the "850 hPa wind" overlay, Month view only).
 
-Source: NCEP/DOE Reanalysis 2 monthly means, 850 hPa u and v, from NOAA PSL.
-(NCEP/NCAR Reanalysis 1 stopped production on 17 Mar 2026, so it can't
-follow the current ENSO event; R2 is the PSL reanalysis that kept going.)
+Source: ERA5 monthly averaged reanalysis on pressure levels (Copernicus Climate
+Data Store), 850 hPa u and v. NCEP/NCAR R1 and NCEP/DOE R2 both stopped in
+March 2026 when NCEP retired CDAS, so neither can follow the current ENSO event.
+
+Needs a CDS API token in the CDSAPI_KEY environment variable (the workflow
+reads it from the repository secret of the same name).
 
 Anomalies are against a 1991-2020 monthly climatology computed here from the
-same file, so the base matches the SST map.
+same data, so the base matches the SST map.
 
 Output grid: 5 deg, 30N..30S x 110E..75W (lon 0-360), row-major lat x lon.
 
   {"source", "base", "units", "lats": [...], "lons": [...],
    "months": [{"y", "m", "u": [...], "v": [...]}, ...]}
 
-Failure policy (same as the other pipelines): if a download or a check
-fails, the committed file is left as it is and the run fails.
+Requests: one file for the complete years (cached by the workflow between
+runs) plus one small request for the current year, so a normal monthly run
+only asks CDS for this year's months.
+
+Failure policy (same as the other pipelines): if a request or a check fails,
+the committed file is left as it is and the run fails.
 """
 import argparse
 import datetime as dt
+import glob
 import json
 import os
 import sys
-import time
 
 import numpy as np
 
-# Read over OPeNDAP so only the 850 hPa tropical-Pacific block crosses the
-# wire (the GODAS pipeline reads PSL the same way). The plain file servers
-# bot-block GitHub runners (downloads.psl: 403) or come and go (THREDDS
-# fileServer: 503).
-OPENDAP = os.environ.get('WIND_OPENDAP_ROOT') or \
-    'https://psl.noaa.gov/thredds/dodsC/Datasets/ncep.reanalysis2/Monthlies/pressure'
-FILES = {'u': 'uwnd.mon.mean.nc', 'v': 'vwnd.mon.mean.nc'}
-VARS = {'u': 'uwnd', 'v': 'vwnd'}
-LEVEL = 850.0
+DATASET = 'reanalysis-era5-pressure-levels-monthly-means'
 LATS = list(range(30, -31, -5))            # 13, north first
 LONS = list(range(110, 286, 5))            # 36, 110E .. 75W
 FIRST = (1981, 9)                          # match the SST monthly archive
@@ -49,71 +48,111 @@ def die(msg):
     sys.exit(1)
 
 
-def open_ds(path):
-    import netCDF4
-    last = None
-    for attempt in range(5):
-        try:
-            ds = netCDF4.Dataset(path)
-            ds.set_auto_maskandscale(True)
-            return ds
-        except OSError as e:
-            last = e
-            print(f'  open failed ({e}); retry {attempt + 1}/5', flush=True)
-            time.sleep(15 * (attempt + 1))
-    die(f'could not open {path}: {last}')
+def request(years, months, target):
+    import cdsapi
+    key = os.environ.get('CDSAPI_KEY')
+    if not key:
+        die('CDSAPI_KEY is not set -- add the Copernicus CDS API token as a repository secret named CDSAPI_KEY')
+    c = cdsapi.Client(url=os.environ.get('CDSAPI_URL', 'https://cds.climate.copernicus.eu/api'), key=key,
+                      quiet=True, progress=False)
+    print(f'CDS request: {years[0]}..{years[-1]}, months {months[0]}..{months[-1]} -> {target}', flush=True)
+    c.retrieve(DATASET, {
+        'product_type': ['monthly_averaged_reanalysis'],
+        'variable': ['u_component_of_wind', 'v_component_of_wind'],
+        'pressure_level': ['850'],
+        'year': [str(y) for y in years],
+        'month': [f'{m:02d}' for m in months],
+        'time': ['00:00'],
+        'area': [30, 110, -30, 285],          # N, W, S, E (0-360: crosses the dateline)
+        'grid': ['2.5', '2.5'],
+        'data_format': 'netcdf',
+        'download_format': 'unarchived',
+    }, target)
 
 
-def read(path, var):
+def _var(ds, *names):
+    for n in names:
+        if n in ds.variables:
+            return ds.variables[n]
+    raise KeyError(f'none of {names} in file')
+
+
+def read(path):
+    """-> {(y, m): (u[13, 36], v[13, 36])} at the 5 deg points."""
     import netCDF4
-    print(f'open {path}', flush=True)
-    ds = open_ds(path)
-    lat = np.asarray(ds.variables['lat'][:], dtype=float)
-    lon = np.asarray(ds.variables['lon'][:], dtype=float) % 360
-    lev = np.asarray(ds.variables['level'][:], dtype=float)
-    t = ds.variables['time']
-    dates = netCDF4.num2date(t[:], t.units, getattr(t, 'calendar', 'standard'),
-                             only_use_cftime_datetimes=True)
-    k = int(np.argmin(np.abs(lev - LEVEL)))
-    if abs(lev[k] - LEVEL) > 0.5:
-        die(f'{var}: no {LEVEL:.0f} hPa level')
+    ds = netCDF4.Dataset(path)
+    ds.set_auto_maskandscale(True)
+    lat = np.asarray(_var(ds, 'latitude', 'lat')[:], dtype=float)
+    lon = np.asarray(_var(ds, 'longitude', 'lon')[:], dtype=float) % 360
+    t = _var(ds, 'valid_time', 'time')
+    dates = netCDF4.num2date(t[:], t.units, getattr(t, 'calendar', 'standard'), only_use_cftime_datetimes=True)
     ri = [int(np.argmin(np.abs(lat - y))) for y in LATS]
     ci = [int(np.argmin(np.abs(lon - x))) for x in LONS]
     if max(abs(lat[i] - y) for i, y in zip(ri, LATS)) > 1e-3 or \
        max(abs(lon[i] - x) for i, x in zip(ci, LONS)) > 1e-3:
-        die(f'{var}: grid does not contain the 5 deg points')
-    # one contiguous block, then pick the 5 deg points locally
-    r0, r1, c0, c1 = min(ri), max(ri) + 1, min(ci), max(ci) + 1
-    if c1 - c0 > 120:
-        die(f'{var}: longitude block wraps the dateline unexpectedly')
-    v = ds.variables[var]
-    block = np.ma.filled(np.ma.asarray(v[:, k, r0:r1, c0:c1]).astype(float), np.nan)
-    data = block[:, [i - r0 for i in ri]][:, :, [i - c0 for i in ci]]
+        die(f'{os.path.basename(path)}: grid does not contain the 5 deg points')
+    out = {}
+    for name, key in (('u', ('u', 'uwnd')), ('v', ('v', 'vwnd'))):
+        v = _var(ds, *key)
+        a = np.ma.filled(np.ma.asarray(v[:]).astype(float), np.nan)
+        if a.ndim == 4:                      # (time, level, lat, lon) with a single level
+            if a.shape[1] != 1:
+                die(f'{os.path.basename(path)}: expected one pressure level, got {a.shape[1]}')
+            a = a[:, 0]
+        a = a[:, ri][:, :, ci]
+        for i, d in enumerate(dates):
+            out.setdefault((d.year, d.month), {})[name] = a[i]
     ds.close()
-    return [(d.year, d.month) for d in dates], data
+    return {k: (v['u'], v['v']) for k, v in out.items()}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default='public/pacific-850-wind-anomalies.json')
-    ap.add_argument('--local', help='directory already holding uwnd/vwnd .mon.mean.nc (tests)')
+    ap.add_argument('--cache', default='.wind-cache', help='holds the complete-years file between runs')
+    ap.add_argument('--local', help='directory of ready-made netCDF files to read instead of CDS (tests)')
     args = ap.parse_args()
 
-    series = {}
-    for c in ('u', 'v'):
-        p = os.path.join(args.local, FILES[c]) if args.local else f'{OPENDAP}/{FILES[c]}'
-        series[c] = read(p, VARS[c])
-    (tu, U), (tv, V) = series['u'], series['v']
-    if tu != tv:
-        die('u and v files have different time axes')
+    today = dt.date.fromisoformat(os.environ['WIND_TODAY']) if os.environ.get('WIND_TODAY') else dt.date.today()
+    if args.local:
+        files = sorted(glob.glob(os.path.join(args.local, '*.nc')))
+    else:
+        os.makedirs(args.cache, exist_ok=True)
+        hist = os.path.join(args.cache, f'era5_850_{FIRST[0]}-{today.year - 1}.nc')
+        if not os.path.exists(hist):
+            for old in glob.glob(os.path.join(args.cache, 'era5_850_*.nc')):
+                os.remove(old)
+            request(list(range(FIRST[0], today.year)), list(range(1, 13)), hist)
+        files = [hist]
+        if today.month > 1:
+            cur = os.path.join(args.cache, f'era5_850_{today.year}_current.nc')
+            try:
+                request([today.year], list(range(1, today.month)), cur)
+                files.append(cur)
+            except Exception as e:  # noqa: BLE001
+                # early in the month last month may not be posted yet: retry without it
+                if today.month > 2:
+                    print(f'  current-year request failed ({e}); retrying without last month', flush=True)
+                    request([today.year], list(range(1, today.month - 1)), cur)
+                    files.append(cur)
+                else:
+                    print(f'  current-year request failed ({e}); continuing with complete years', flush=True)
 
+    fields = {}
+    for p in files:
+        fields.update(read(p))
+    if not fields:
+        die('no months read')
+    keys = sorted(fields)
+    U = np.stack([fields[k][0] for k in keys])
+    V = np.stack([fields[k][1] for k in keys])
     if not np.all(np.isfinite(U)) or not np.all(np.isfinite(V)):
         die('missing values in the 850 hPa fields')
     if np.abs(U).max() > ABS_LIMIT or np.abs(V).max() > ABS_LIMIT:
         die('wind speeds outside a plausible range')
 
-    months = np.array([m for _, m in tu])
-    years = np.array([y for y, _ in tu])
+    years = np.array([y for y, _ in keys])
+    months = np.array([m for _, m in keys])
     inbase = (years >= BASE[0]) & (years <= BASE[1])
     clim_u, clim_v = np.zeros((12,) + U.shape[1:]), np.zeros((12,) + V.shape[1:])
     for m in range(1, 13):
@@ -124,7 +163,7 @@ def main():
         clim_v[m - 1] = V[sel].mean(axis=0)
 
     out_months = []
-    for i, (y, m) in enumerate(tu):
+    for i, (y, m) in enumerate(keys):
         if (y, m) < FIRST:
             continue
         au, av = U[i] - clim_u[m - 1], V[i] - clim_v[m - 1]
@@ -132,12 +171,10 @@ def main():
                            'u': [round(float(x), 1) for x in au.ravel()],
                            'v': [round(float(x), 1) for x in av.ravel()]})
 
-    # continuity + freshness
     for a, b in zip(out_months, out_months[1:]):
         if (b['y'] * 12 + b['m']) - (a['y'] * 12 + a['m']) != 1:
             die(f"gap between {a['y']}-{a['m']:02d} and {b['y']}-{b['m']:02d}")
     last = out_months[-1]
-    today = dt.date.today()
     lag = (today.year * 12 + today.month) - (last['y'] * 12 + last['m'])
     if lag > MAX_LAG_MONTHS:
         die(f"newest month {last['y']}-{last['m']:02d} is {lag} months old -- source may have stopped")
@@ -146,15 +183,15 @@ def main():
         with open(args.out) as f:
             try:
                 old = json.load(f)
-                if len(out_months) < len(old.get('months', [])):
-                    die(f"new file has {len(out_months)} months, committed has {len(old['months'])}")
-                if old.get('months') == out_months:
-                    print(f"✓ unchanged ({len(out_months)} months through {last['y']}-{last['m']:02d})")
-                    return 0
             except json.JSONDecodeError:
-                pass
+                old = {}
+        if len(out_months) < len(old.get('months', [])):
+            die(f"new file has {len(out_months)} months, committed has {len(old['months'])}")
+        if old.get('months') == out_months:
+            print(f"✓ unchanged ({len(out_months)} months through {last['y']}-{last['m']:02d})")
+            return 0
 
-    doc = {'source': 'NCEP/DOE Reanalysis 2, monthly mean, 850 hPa (NOAA PSL)',
+    doc = {'source': 'ERA5 monthly averaged reanalysis, 850 hPa (Copernicus C3S)',
            'base': f'{BASE[0]}-{BASE[1]}', 'units': 'm/s',
            'generated_at': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
            'lats': LATS, 'lons': LONS, 'months': out_months}
