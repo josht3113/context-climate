@@ -322,6 +322,10 @@
           <button type="button" class="cc-segmented-btn" data-v="hour">Hours</button>
           <button type="button" class="cc-segmented-btn" data-v="peak">Peak</button>
         </div>
+        <div class="cc-segmented" id="shSeg">
+          <button type="button" class="cc-segmented-btn is-active" data-s="0">Dots</button>
+          <button type="button" class="cc-segmented-btn" data-s="1">Shaded</button>
+        </div>
         <div class="cc-segmented" id="pkSeg" hidden>
           <button type="button" class="cc-segmented-btn is-active" data-p="hour">Peak hour</button>
           <button type="button" class="cc-segmented-btn" data-p="month">Peak month</button>
@@ -704,6 +708,7 @@ function drawMap(ctx,G,opt={}){
   }
   ctx.setLineDash([]);
   ctx.fillStyle=LAND;ctx.fill(G.land);
+  if(shadeOn()) drawShade(ctx,G);
   ctx.strokeStyle=BORDER;ctx.lineWidth=0.7;ctx.lineJoin='round';ctx.stroke(G.land);
   const r=G.r,S_=ST.map((s,k)=>dotState(k));
   for(let k=0;k<ST.length;k++){
@@ -717,6 +722,121 @@ function drawMap(ctx,G,opt={}){
   for(const k of order){const[x,y]=G.pts[k];ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=S_[k].color;ctx.fill();ctx.stroke();}
   ctx.restore();
 }
+// ─── SHADING between stations (lower 48) ───────────────────
+// Each cell blends the nearest stations, weighting down stations at a very different
+// elevation or across open water; temperature-type layers also follow the local
+// change of hours with elevation. Fades out far from any station.
+let shade=false;
+const SHADE_OP=0.35,SHADE_CS=3;
+const SHADE_SKIP=new Set(['vis','wind','gust']);
+const shadeAllowed=()=>view!=='peak'&&L!=='fu'&&!SHADE_SKIP.has(famOf(L));
+const shadeOn=()=>shade&&shadeAllowed()&&!!TERR;
+const LAPSE_FAM=new Set(['temp','dew','heat','chill']);
+let TERR=null,terrP=null;
+function loadTerrain(){
+  if(!terrP) terrP=fetch('terrain-conus.json').then(r=>{if(!r.ok) throw new Error('terrain '+r.status);return r.json();}).then(j=>{
+    const b=atob(j.z),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++) u[i]=b.charCodeAt(i);
+    j.zz=new Int16Array(u.buffer);TERR=j;SH_CACHE.clear();return j;}).catch(e=>{terrP=null;throw e;});
+  return terrP;
+}
+const CONUS_INV=(()=>{const R_=Math.PI/180,p1=29.5,p2=45.5,lon0=-96,lat0=37.5,s1=Math.sin(p1*R_),s2=Math.sin(p2*R_),n=(s1+s2)/2;
+  const C=Math.cos(p1*R_)**2+2*n*s1,rho0=Math.sqrt(C-2*n*Math.sin(lat0*R_))/n;
+  return(x,y)=>{const yy=rho0+y,rho=Math.hypot(x,yy),th=Math.atan2(x,yy);return[lon0+th/n/R_,Math.asin(clamp((C-(rho*n)**2)/(2*n),-1,1))/R_];};})();
+function demAt(lon,lat){
+  const T=TERR,fx=(lon-T.lon0)/T.d-0.5,fy=(lat-T.lat0)/T.d-0.5;
+  const x0=clamp(Math.floor(fx),0,T.nx-2),y0=clamp(Math.floor(fy),0,T.ny-2),tx=clamp(fx-x0,0,1),ty=clamp(fy-y0,0,1),z=T.zz,nx=T.nx;
+  const a=z[y0*nx+x0],b=z[y0*nx+x0+1],c=z[(y0+1)*nx+x0],d=z[(y0+1)*nx+x0+1];
+  return(a*(1-tx)+b*tx)*(1-ty)+(c*(1-tx)+d*tx)*ty;
+}
+// the number blended at each station, and its color
+function shadeVal(k){
+  if(anOn()){const o=anomOf(k);if(!o) return null;if(an==='pct') return o.r==null?null:Math.log2(Math.max(o.r,1/64));return o.d;}
+  return valueOf(k);
+}
+function shadeRGBA(v){
+  if(anOn()) return[...divRGB(L,an==='pct'?v/anScale().k:v/anScale().hi),1];
+  const S_=SCALE[L][scaleKey()];
+  return[...rampRGB(L,tOf(v)),clamp(v/(0.02*S_.hi),0,1)];   // no hours → no color
+}
+const SH_CACHE=new Map();
+function shadeKey(G){return[L,mode,year,view,mo,hr,an,G.W,G.H,mode==='year'&&!yearReady(year)?'wait':'',D.d[L]?'':'wait'].join('|');}
+function shadeField(G){
+  const cs=SHADE_CS,W=Math.ceil(G.W/cs),H=Math.ceil(G.H/cs),N=W*H;
+  const mc=document.createElement('canvas');mc.width=W;mc.height=H;
+  const mx=mc.getContext('2d');mx.scale(1/cs,1/cs);mx.fill(G.land);
+  const md=mx.getImageData(0,0,W,H).data,land=new Uint8Array(N);
+  for(let i=0;i<N;i++) land[i]=md[4*i+3]>100?1:0;
+  const tc=GEO.T.conus,kmPx=6371/G.k/tc.s;
+  const toLL=(sx,sy)=>CONUS_INV(((sx-G.ox)/G.k-tc.tx)/tc.s,((sy-G.oy)/G.k-tc.ty)/tc.s);
+  const S=[];
+  for(let k=0;k<ST.length;k++){
+    if(ST[k].region!=='conus') continue;
+    const v=shadeVal(k);if(v==null||!Number.isFinite(v)) continue;
+    const[sx,sy]=G.pts[k];let z=TERR.el[ST[k].id];if(z==null){const[lo,la]=toLL(sx,sy);z=demAt(lo,la);}
+    S.push({cx:sx/cs,cy:sy/cs,v,z});
+  }
+  const lapse=!anOn()&&LAPSE_FAM.has(famOf(L)),kmC=kmPx*cs,val=new Float32Array(N).fill(NaN),alpha=new Float32Array(N);
+  const inset=(x,y)=>G.insets.some(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h);
+  const cand=[];
+  for(let cy=0;cy<H;cy++) for(let cx=0;cx<W;cx++){
+    const i=cy*W+cx;if(!land[i]) continue;
+    const px=(cx+0.5)*cs,py=(cy+0.5)*cs;if(inset(px,py)) continue;
+    const[lon,lat]=toLL(px,py),zc=demAt(lon,lat);
+    cand.length=0;let dmin=1e9;
+    for(const s_ of S){
+      const dh=Math.hypot(s_.cx-cx-0.5,s_.cy-cy-0.5)*kmC;if(dh>400) continue;
+      if(dh<dmin) dmin=dh;
+      // open water between the cell and the station (Great Lakes, bays, sounds)
+      const n=Math.max(2,Math.ceil(Math.hypot(s_.cx-cx,s_.cy-cy)/1.5));let wet=0;
+      for(let j=1;j<n;j++){const qx=Math.floor(cx+0.5+(s_.cx-cx-0.5)*j/n),qy=Math.floor(cy+0.5+(s_.cy-cy-0.5)*j/n);if(qx<0||qy<0||qx>=W||qy>=H||!land[qy*W+qx]) wet++;}
+      const dz=Math.abs(zc-s_.z)*0.1,de2=dh*dh+dz*dz+3600;   // 1,000 m of height counts like 100 km; 60 km floor
+      cand.push({s:s_,dh,w:(wet/n>0.2?0.08:1)/de2});
+    }
+    if(!cand.length||dmin>350) continue;
+    cand.sort((a,b)=>b.w-a.w);
+    let b=0;
+    if(lapse){
+      let sw=0,mz=0,mv=0;const nb=cand.filter(c=>c.dh<250);
+      for(const c of nb){const w=1/(c.dh*c.dh+625);sw+=w;mz+=w*c.s.z;mv+=w*c.s.v;}
+      if(sw>0&&nb.length>=4){mz/=sw;mv/=sw;let sxx=0,sxy=0,lo=1e9,hi=-1e9;
+        for(const c of nb){const w=1/(c.dh*c.dh+625);sxx+=w*(c.s.z-mz)**2;sxy+=w*(c.s.z-mz)*(c.s.v-mv);lo=Math.min(lo,c.s.z);hi=Math.max(hi,c.s.z);}
+        if(hi-lo>300&&sxx>0) b=sxy/sxx;}
+    }
+    let sw=0,sv=0,vmax=-Infinity;const use=cand.length>10?cand.slice(0,10):cand;
+    for(const c of use){sw+=c.w;sv+=c.w*(c.s.v+b*clamp(zc-c.s.z,-1500,1500));vmax=Math.max(vmax,c.s.v);}
+    let v=sv/sw;if(lapse) v=clamp(v,0,Math.max(vmax*1.6,vmax+1));
+    val[i]=v;alpha[i]=dmin<200?1:(350-dmin)/150;
+  }
+  // light blur so it reads as a gradient
+  for(let pass=0;pass<2;pass++) for(const hz of[true,false]){
+    const src=val.slice();
+    for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+      const i=y*W+x;if(!(src[i]===src[i])) continue;let s_=0,n=0;
+      for(let d=-2;d<=2;d++){const xx=hz?x+d:x,yy=hz?y:y+d;if(xx<0||yy<0||xx>=W||yy>=H) continue;const q=src[yy*W+xx];if(q===q){s_+=q;n++;}}
+      val[i]=s_/n;
+    }
+  }
+  const oc=document.createElement('canvas');oc.width=W;oc.height=H;
+  const ox=oc.getContext('2d'),im=ox.createImageData(W,H);
+  for(let i=0;i<N;i++){
+    if(!(val[i]===val[i])||!alpha[i]) continue;
+    const c=shadeRGBA(val[i]);im.data[4*i]=c[0];im.data[4*i+1]=c[1];im.data[4*i+2]=c[2];im.data[4*i+3]=Math.round(255*alpha[i]*c[3]);
+  }
+  ox.putImageData(im,0,0);
+  return oc;
+}
+function drawShade(ctx,G){
+  const key=shadeKey(G);let oc=SH_CACHE.get(key);
+  if(!oc){oc=shadeField(G);if(!key.includes('wait')) SH_CACHE.set(key,oc);if(SH_CACHE.size>40) SH_CACHE.delete(SH_CACHE.keys().next().value);}
+  ctx.save();ctx.clip(G.land);ctx.globalAlpha=SHADE_OP;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(oc,0,0,G.W,G.H);ctx.restore();
+}
+function setShade(on){
+  shade=!!on;renderControls();
+  if(shade&&!TERR){loadTerrain().then(()=>refresh()).catch(e=>{console.error(e);shade=false;renderControls();});return;}
+  refresh();
+}
+
 function drawMarker(ctx,G,k,color,label){
   const[x,y]=G.pts[k],r=G.r+5;
   ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
@@ -867,6 +987,8 @@ function renderControls(){
   document.querySelectorAll('#anSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.a===an));
   document.querySelectorAll('#viewSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.v===view));
   $('pkSeg').hidden=view!=='peak';
+  $('shSeg').hidden=!shadeAllowed();
+  document.querySelectorAll('#shSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',(b.dataset.s==='1')===shade));
   document.querySelectorAll('#pkSeg .cc-segmented-btn').forEach(b=>b.classList.toggle('is-active',b.dataset.p===pk));
   $('playBtn').disabled=!D;
 }
@@ -1215,6 +1337,7 @@ function syncURL(){
     if(view==='month') q.set('mo',String(mo+1));
     if(view==='hour') q.set('hr',String(hr));
     if(view==='peak'&&pk==='month') q.set('pk','month');
+    if(shade) q.set('sh','1');
     if(sel!=null) q.set('st',ST[sel].id);
     history.replaceState(null,'','?'+q.toString());
   }catch(e){/* sandboxed */}
@@ -1347,7 +1470,7 @@ function downloadBlob(blob,name){
   a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
-const SOURCE_LINE=()=>`Data: hourly ASOS observations via Iowa Environmental Mesonet, ContextClimate hourly archive (quality-controlled)  ·  normal ${D.base[0]}–${D.base[1]}, months ≥ 85% reported`;
+const SOURCE_LINE=()=>`Data: hourly ASOS observations via Iowa Environmental Mesonet, ContextClimate hourly archive (quality-controlled)  ·  normal ${D.base[0]}–${D.base[1]}, months ≥ 85% reported${shadeOn()?'  ·  shading between stations, elevation from AWS Terrain Tiles':''}`;
 
 function drawKeyRow(ctx,x,y,W){
   ctx.textBaseline='middle';ctx.textAlign='left';ctx.font=`13px ${MONO}`;
@@ -2058,6 +2181,7 @@ function showError(msg){
   initSearch();bindTimeline();bindMap();
   $('grpSel').innerHTML=VARS.map(V=>`<option value="${V.k}">${V.name}</option>`).join('');
   $('grpSel').addEventListener('change',e=>{const V=VARS.find(x=>x.k===e.target.value);if(V){stopPlay();setLayer(LAST[V.k]||(V.items?V.items[0][0]:V.def));}});
+  $('shSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b&&!b.disabled) setShade(b.dataset.s==='1');});
   $('opSeg').addEventListener('click',e=>{const b=e.target.closest('.cc-segmented-btn');if(b) setOp(b.dataset.o);});
   $('thDn').addEventListener('click',()=>stepThreshold(-1));
   $('thUp').addEventListener('click',()=>stepThreshold(1));
@@ -2081,7 +2205,7 @@ function showError(msg){
   $('gifBtn').onclick=()=>openExport('gif');
   $('mp4Btn').onclick=()=>openExport('mp4');
   initExportPanel();
-  window.__weatherHoursState=()=>({layer:L,mode,year,view,pk,mo,hr,an,sel:sel!=null?ST[sel].id:null,stations:ST.length,scale:SCALE[L],
+  window.__weatherHoursState=()=>({layer:L,mode,year,view,pk,mo,hr,an,shade:shadeOn(),sel:sel!=null?ST[sel].id:null,stations:ST.length,scale:SCALE[L],
     counts:D?counts():null,cells:CELLS,export:{open:XU.open,fmt:XU.fmt,co:XU.co!=null?ST[XU.co].id:null,busy:!!expJob},
     value:id=>{const k=ST.findIndex(s=>s.id===id);return k<0?null:{rec:recOf(k),value:valueOf(k),peak:peakOf(k),dot:dotState(k),rank:RANK&&RANK[k]};},
     grid:async id=>{const k=ST.findIndex(s=>s.id===id);const y=await stationYears(ST[k].id,ST[k].tz);return Array.from(stationGrid(y,L));}});   // read-only hook for automated checks
@@ -2093,7 +2217,7 @@ function showError(msg){
     decodeData(d);buildGeo(gj);placeStations();
   }catch(e){console.error(e);showError('Could not load the weather hours data. Please try again later.');return;}
   $('yrSel').innerHTML=YEARS.slice().reverse().map(y=>`<option value="${y}">${y}</option>`).join('');
-  $('srcLine').innerHTML=`Data: hourly ASOS observations via <a href="https://mesonet.agron.iastate.edu" target="_blank" rel="noopener">Iowa Environmental Mesonet</a>, from the ContextClimate hourly archive (quality-controlled) &middot; hours counted as in the heatmap tools &middot; normal = ${D.base[0]}&ndash;${D.base[1]}, month by month over years with that month &ge; 85% reported (${D.minYears}+ years) &middot; a year's total needs all 12 months &middot; local clock time`;
+  $('srcLine').innerHTML=`Data: hourly ASOS observations via <a href="https://mesonet.agron.iastate.edu" target="_blank" rel="noopener">Iowa Environmental Mesonet</a>, from the ContextClimate hourly archive (quality-controlled) &middot; hours counted as in the heatmap tools &middot; normal = ${D.base[0]}&ndash;${D.base[1]}, month by month over years with that month &ge; 85% reported (${D.minYears}+ years) &middot; a year's total needs all 12 months &middot; local clock time &middot; shading elevation: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS Terrain Tiles</a>`;
   const qs=new URLSearchParams(location.search);
   let lq=qs.get('l');if(lq&&D.alias&&D.alias[lq]) lq=D.alias[lq];if(lq&&LAY[lq]) L=lq;
   {const V=varOf(L);if(V){LAST[V.k]=L;if(LAY[L].op) LAST[V.k+'.'+LAY[L].op]=L;}}
@@ -2101,6 +2225,7 @@ function showError(msg){
   const vq=qs.get('v');if(['month','hour','peak'].includes(vq)) view=vq;
   if(qs.get('pk')==='month') pk='month';
   const mq=+qs.get('mo');if(mq>=1&&mq<=12) mo=mq-1;else mo=new Date().getMonth();
+  if(qs.get('sh')==='1'){shade=true;loadTerrain().then(()=>refresh()).catch(e=>{console.error(e);shade=false;renderControls();});}
   const aq=qs.get('a');if(aq==='pct'||aq==='diff') an=aq;
   const hq=qs.get('hr');if(hq!=null&&+hq>=0&&+hq<=23) hr=+hq;
   const sq=(qs.get('st')||'').toUpperCase();if(sq){const k=ST.findIndex(s=>s.id===sq);if(k>=0) sel=k;}
