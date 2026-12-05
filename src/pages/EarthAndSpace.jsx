@@ -188,6 +188,15 @@ const SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Seasons', 'Real Sun Data', 'Interactive'],
+            title:       'Sun Calendar',
+            description: 'Sunrise, sunset, day length, noon sun angle and insolation for any place and year — with maps of every latitude through the year and a day-by-day calendar.',
+            footerTags:  ['Duration of Insolation', 'Noon Sun Angle', 'Latitude'],
+            to:          '/earthandspace/sun-calendar',
+            thumb:       '/SunCalendar_thumbnail.png',
+            status:      'live',
+          },
+          {
             tags:        ['Seasons', 'Interactive'],
             title:       'Seasons Explorer',
             description: 'Move Earth around its orbit and watch the direct rays sweep between the tropics, with noon Sun angle, daylight and intensity for any latitude. Change the axial tilt to see how the seasons respond.',
