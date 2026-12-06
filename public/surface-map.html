@@ -86,7 +86,7 @@
   <div class="cc-app-main">
     <div class="cc-scene">
       <div class="cc-scene-head sm-head">
-        <div class="cc-segmented" id="style-seg"><button class="cc-segmented-btn is-active" data-s="points" id="style-points">Points</button><button class="cc-segmented-btn" data-s="contour" id="style-contour">Isotherms</button></div>
+        <div class="cc-segmented" id="style-seg"><button class="cc-segmented-btn is-active" data-s="points" id="style-points">Points</button><button class="cc-segmented-btn" data-s="contour" id="style-contour">Isotherms</button><button class="cc-segmented-btn" data-s="shade" id="style-shade">Shaded</button></div>
         <div class="cc-segmented" id="chg-seg"></div>
         <button class="pchip" id="radar-btn">Radar</button>
         <div class="cc-app-spacer"></div>
@@ -196,6 +196,8 @@ const VIEW_ORDER = ['station', 'temp', 'dew', 'pres', 'gust'];
 // Departure from the 1991–2020 hourly normal: fixed ±30 °F on both scales, 5 °F bands.
 const ANOM_K = { temp: .75, dew: 1 }, ANOM_BAND = 5, ANOM_MAX = 30;
 const hasAnom = v => v === 'temp' || v === 'dew';
+// Contours and Shaded both draw the analysed field.
+const fieldStyle = () => S.style === 'contour' || S.style === 'shade';
 const CHGS = [0, 3, 6, 12, 24];
 
 // ═══════════════════════════════════════════════════
@@ -670,7 +672,8 @@ function analysis(fi, G) {
   S.cache.set(key, A); return A;
 }
 // Banded fill: every pixel takes the colour of its band's midpoint.
-function fillCanvas(A, G) {
+// Smooth fill (Shaded): the same field coloured continuously, in steps of a tenth of a band.
+function fillCanvas(A, G, smooth) {
   const { sc, k, band } = curScale(), { grid, field, mask } = A, { nx, ny, step } = grid;
   const W = Math.ceil(G.W), H = Math.ceil(G.H), img = new ImageData(W, H), d = img.data, cache = new Map();
   for (let y = 0; y < H; y++) {
@@ -681,8 +684,8 @@ function fillCanvas(A, G) {
       if (m <= .4) continue;
       const v = (field[k0] * (1 - tx) + field[k0 + 1] * tx) * (1 - ty) + (field[k0 + nx] * (1 - tx) + field[k0 + nx + 1] * tx) * ty;
       if (!isFinite(v)) continue;
-      const b = Math.floor(v / band);
-      let c = cache.get(b); if (!c) { c = colorRGB((b + .5) * band, sc, k); cache.set(b, c); }
+      const b = smooth ? Math.round(v * 10 / band) : Math.floor(v / band);
+      let c = cache.get(b); if (!c) { c = colorRGB(smooth ? b * band / 10 : (b + .5) * band, sc, k); cache.set(b, c); }
       const o = (y * W + x) * 4, a = m >= .5 ? 1 : m <= .4 ? 0 : (m - .4) / .1; d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = Math.round(255 * a);
     }
   }
@@ -712,12 +715,14 @@ function labelLine(c, pts, text, W, H, taken) {
   }
 }
 const fmtLevel = (v, chg) => (chg && v > 0 ? '+' : '') + (v < 0 ? '−' : '') + Math.abs(+v.toFixed(1));
-function drawContours(c, A, G, linesOnly, clipPath) {
+// keyOnly (Shaded): the 0 line on change/anomaly views, 32 °F on temperature, isobars on pressure.
+function drawContours(c, A, G, linesOnly, clipPath, keyOnly) {
   const { sc, k, band } = curScale(), view = A.view;
   const step = view === 'pres' && !A.chg ? 4 : band;
-  const lv = levelsFor(A.field, A.mask, step);
+  let lv = levelsFor(A.field, A.mask, step);
+  if (keyOnly && !(view === 'pres' && !A.chg)) lv = A.chg || A.anom ? lv.filter(v => v === 0) : [];
   const sets = F.contours(A.grid, A.field, lv, A.mask, .45);
-  const frz = view === 'temp' && !A.chg && !A.anom && lv.length && lv[0] < 32 && lv[lv.length - 1] > 32 ? F.contours(A.grid, A.field, [32], A.mask, .45) : [];
+  const frz = view === 'temp' && !A.chg && !A.anom && (keyOnly || (lv.length && lv[0] < 32 && lv[lv.length - 1] > 32)) ? F.contours(A.grid, A.field, [32], A.mask, .45) : [];
   c.save(); if (clipPath) c.clip(clipPath, 'evenodd'); c.lineCap = 'round'; c.lineJoin = 'round';
   for (const s of sets) {
     const dark = linesOnly ? false : lum(colorRGB(s.level, sc, k)) > .32;
@@ -814,13 +819,14 @@ function items(G, fi) {
 function drawMap(c, W, H, fi, opt = {}) {
   const G = opt.G || geom(W, H), base = opt.base !== undefined ? opt.base : baseFor(G);
   c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
-  const contour = S.style === 'contour' && !VIEWS[S.view].pointsOnly && (S.view !== 'station') && modeReady();
+  const shade = S.style === 'shade' && S.view !== 'station';
+  const contour = fieldStyle() && !VIEWS[S.view].pointsOnly && (S.view !== 'station') && modeReady();
   const isobars = S.style === 'contour' && S.view === 'station';
   const A = (contour || isobars) ? analysis(fi, G) : null;
-  const us = drawBase(c, G, base, contour && A ? fillCanvas(A, G) : null);
+  const us = drawBase(c, G, base, contour && A ? fillCanvas(A, G, shade) : null);
   if (S.radar && opt.radar) drawRadar(c, G, opt.radar);
   let taken = [];
-  if (A) taken = drawContours(c, A, G, isobars, us);
+  if (A) taken = drawContours(c, A, G, isobars, us, shade);
   const its = items(G, fi), clip = { x0: 2, y0: 2, x1: W - 2, y1: H - 2 }, reserved = (opt.reserved || []).concat(taken);
   if (S.view === 'station') {
     const live = its.filter(it => it.o && !it.o.ob.fieldsOnly), ob = it => Object.assign({}, it.o.ob, { tend: OBS && SM.tendencyFromHistory(it.o.ob, (S.lists.get(it.s.id) || []).map(q => q.ob)), id: it.s.id });
@@ -882,7 +888,7 @@ function legendSpec0() {
   const V = VIEWS[S.view];
   if (S.view === 'station') { const C = SM.COLORS; return { cats: [['Temp °F', C.temp], ['Dewpoint °F', C.dew], ['Pressure mb (coded)', C.ink], ['Wind kt', C.ink]] }; }
   const vals = [];
-  for (let fi = 0; fi < S.frames.length; fi++) for (const s of S.stations.values()) { if (!s.plot && S.style !== 'contour') continue; const v = stationValue(s, S.frames[fi]); if (v != null) vals.push(v); }
+  for (let fi = 0; fi < S.frames.length; fi++) for (const s of S.stations.values()) { if (!s.plot && !fieldStyle()) continue; const v = stationValue(s, S.frames[fi]); if (v != null) vals.push(v); }
   const { sc, k, band } = S.view === 'gust' ? { sc: SCALES.wind, k: 1, band: 5 } : curScale();
   let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10;
   if (S.view === 'gust') { lo = 0; hi = Math.max(hi, 30); }
@@ -997,7 +1003,7 @@ function hitTest(x, y) {
   for (const it of S.drawn.items) { const d = Math.hypot(it.x - x, it.y - y); if (d < bd) { bd = d; best = it; } }
   if (best) return { x, y, it: best };
   const A = S.drawn.A;
-  if (A && S.style === 'contour' && S.view !== 'station') {
+  if (A && fieldStyle() && S.view !== 'station') {
     const k = Math.round(y / A.grid.step) * A.grid.nx + Math.round(x / A.grid.step);
     if (A.mask[k] >= .45) return { x, y, a: F.sample(A.grid, A.field, x, y) };
   }
@@ -1011,6 +1017,7 @@ function renderControls() {
   setText('style-points', S.view === 'station' ? 'Models' : 'Points');
   setText('style-contour', V.iso || 'Contours');
   if ((S.chg || S.anom) && S.view !== 'station') setText('style-contour', 'Contours');
+  $('style-shade').hidden = S.view === 'station';
   document.querySelectorAll('#style-seg .cc-segmented-btn').forEach(b => b.classList.toggle('is-active', b.dataset.s === S.style));
   const showChg = S.view !== 'station' && S.view !== 'gust';
   $('chg-seg').hidden = !showChg;
@@ -1023,7 +1030,7 @@ function renderControls() {
   sl.max = Math.max(0, n - 1); sl.value = Math.max(0, S.fi); sl.disabled = !n;
   ['t-prev', 't-next', 't-play', 't-latest', 'x-png', 'x-gif', 'x-mp4'].forEach(id => { $(id).disabled = !n || S.exporting; });
   setText('t-label', n ? fmtHour(S.frames[S.fi], true) + (S.fi === n - 1 ? ' · latest' : '') : '');
-  const cap = S.view === 'station' ? 'Station models' + (S.style === 'contour' ? ' · isobars' : '') : V.name + (S.anom ? ', departure from normal' : S.chg ? `, ${S.chg}-hour change` : '');
+  const cap = S.view === 'station' ? 'Station models' + (S.style === 'contour' ? ' · isobars' : '') : V.name + (S.anom ? ', departure from normal' : S.chg ? `, ${S.chg}-hour change` : '') + (S.style === 'shade' && S.view !== 'gust' ? ' · shaded' : '');
   $('cap').innerHTML = `<b>${escH(cap)}</b> · ${escH(MAP_REGIONS[S.region].label)}`;
   setText('src', 'Observations: NOAA ASOS / AWOS routine METARs via Iowa Environmental Mesonet. Plotted: curated airport stations; analysis: every reporting METAR station in and around the map, two-pass Barnes, values that disagree with all neighbours held back.'
     + (S.anom ? ' Normals: 1991–2020, from the site\'s quality-controlled hourly ASOS archive — the same standard-time hour, averaged over the date ±7 days in each year; shown where a station has a complete record.' : '')
@@ -1142,7 +1149,7 @@ function compose(c, AW, AH, fi, G, base, rad) {
   c.fillStyle = '#1E2320'; c.fillRect(0, 0, AW, AH); c.fillStyle = C_ACC; c.fillRect(0, 0, AW, 4);
   c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = C_MUTE; c.font = '700 13px ' + MONO; c.fillText('CONTEXTCLIMATE · SURFACE WEATHER MAP', PAD, 28);
   c.fillStyle = CREAM; c.font = 'bold 27px ' + SERIF; c.fillText(title().replace('Surface Weather Map — ', ''), PAD, 62);
-  c.fillStyle = C_SEC; c.font = '16px ' + SANS; c.fillText(MAP_REGIONS[S.region].label + (S.style === 'contour' && S.view !== 'gust' ? ' · ' + (S.view === 'station' ? 'isobars' : (S.chg || S.anom ? 'contours' : VIEWS[S.view].iso.toLowerCase())) : ''), PAD, 86);
+  c.fillStyle = C_SEC; c.font = '16px ' + SANS; c.fillText(MAP_REGIONS[S.region].label + (S.style === 'contour' && S.view !== 'gust' ? ' · ' + (S.view === 'station' ? 'isobars' : (S.chg || S.anom ? 'contours' : VIEWS[S.view].iso.toLowerCase())) : S.style === 'shade' && S.view !== 'gust' ? ' · shaded' : ''), PAD, 86);
   c.textAlign = 'right'; c.fillStyle = CREAM; c.font = '700 26px ' + MONO; c.fillText(fmtHour(S.frames[fi]), AW - PAD, 62);
   c.fillStyle = C_SEC; c.font = '15px ' + MONO; c.fillText(new Date(S.frames[fi]).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: regionTZ() }), AW - PAD, 86);
   c.save(); c.translate(PAD, HDR); drawMap(c, mw, mh, fi, { G, base, radar: rad, reserved: [] }); c.restore();
@@ -1150,7 +1157,7 @@ function compose(c, AW, AH, fi, G, base, rad) {
   c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = C_MUTE; c.font = '13px ' + MONO; c.fillText(credits(), PAD, AH - 14);
   return { mw, mh };
 }
-const fileStem = () => `surface-map_${S.region}_${S.view}${S.anom ? '-anomaly' : S.chg ? '-' + S.chg + 'h' : ''}${S.style === 'contour' && S.view !== 'gust' ? '-contours' : ''}`;
+const fileStem = () => `surface-map_${S.region}_${S.view}${S.anom ? '-anomaly' : S.chg ? '-' + S.chg + 'h' : ''}${S.style === 'contour' && S.view !== 'gust' ? '-contours' : S.style === 'shade' && S.view !== 'gust' ? '-shaded' : ''}`;
 const utcTag = ms => new Date(ms).toISOString().slice(0, 13).replace('T', '-') + 'Z';
 async function exportPNG() {
   await document.fonts.ready;
@@ -1617,7 +1624,8 @@ function init() {
   const p = new URLSearchParams(location.search);
   if (MAP_REGIONS[p.get('region')]) S.region = p.get('region');
   if (VIEWS[p.get('view')]) S.view = p.get('view');
-  if (p.get('style') === 'contour') S.style = 'contour';
+  if (p.get('style') === 'contour' || p.get('style') === 'shade') S.style = p.get('style');
+  if (S.style === 'shade' && S.view === 'station') S.style = 'contour';
   if (CHGS.includes(+p.get('chg'))) S.chg = +p.get('chg');
   if (p.get('anom') === '1' && hasAnom(S.view)) { S.anom = true; S.chg = 0; }
   S.radar = p.get('radar') === '1';
@@ -1625,7 +1633,7 @@ function init() {
   $('region').innerHTML = ['tristate', 'northeast', 'southeast', 'midwest', 'northernplains', 'southernplains', 'mountainwest', 'southwest', 'pacificnw', 'california', 'conus'].map(k => `<option value="${k}">${MAP_REGIONS[k].label === 'Continental US' ? 'National' : MAP_REGIONS[k].label}</option>`).join('');
   $('region').value = S.region;
   $('chg-seg').innerHTML = CHGS.map(h => `<button class="cc-segmented-btn" data-h="${h}">${h ? h + ' h' : 'Now'}</button>`).join('') + '<button class="cc-segmented-btn" data-h="anom">Anomaly</button>';
-  $('view-tabs').addEventListener('click', e => { const b = e.target.closest('.cc-tab'); if (!b) return; S.view = b.dataset.v; if (S.view === 'station' || S.view === 'gust') S.chg = 0; if (!hasAnom(S.view)) S.anom = false; renderAll(); });
+  $('view-tabs').addEventListener('click', e => { const b = e.target.closest('.cc-tab'); if (!b) return; S.view = b.dataset.v; if (S.view === 'station' || S.view === 'gust') S.chg = 0; if (S.view === 'station' && S.style === 'shade') S.style = 'contour'; if (!hasAnom(S.view)) S.anom = false; renderAll(); });
   $('style-seg').addEventListener('click', e => { const b = e.target.closest('.cc-segmented-btn'); if (!b) return; S.style = b.dataset.s; renderAll(); });
   $('chg-seg').addEventListener('click', e => { const b = e.target.closest('.cc-segmented-btn'); if (!b || b.disabled) return; if (b.dataset.h === 'anom') { S.anom = true; S.chg = 0; } else { S.anom = false; S.chg = +b.dataset.h; } renderAll(); });
   $('radar-btn').addEventListener('click', () => { S.radar = !S.radar; renderAll(); });
