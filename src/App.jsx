@@ -140,6 +140,7 @@ import SkyColor                    from './pages/SkyColor'
 import CloudShades                 from './pages/CloudShades'
 import LIGlacialTerrain            from './pages/LIGlacialTerrain'
 import BigBangModel                from './pages/BigBangModel'
+import OrdersOfMagnitude           from './pages/OrdersOfMagnitude'
 import GravityOrbits               from './pages/GravityOrbits'
 import SnowSleetFreezingRain       from './pages/SnowSleetFreezingRain'
 import RadiationalCooling          from './pages/RadiationalCooling'
@@ -323,6 +324,7 @@ export default function App() {
           <Route path="/earthandspace/planetary-wind-belts"        element={<Navigate to="/ESSRT_19?step=rot" replace />} />
           <Route path="/earthandspace/doppler-shift-challenge"     element={<DopplerShiftChallenge />}      />
           <Route path="/earthandspace/big-bang-model"              element={<BigBangModel />}               />
+          <Route path="/earthandspace/orders-of-magnitude"         element={<OrdersOfMagnitude />}          />
           <Route path="/earthandspace/foucault-pendulum"           element={<FoucaultPendulum />}           />
           <Route path="/earthandspace/seasons-explorer"            element={<SeasonsExplorer />}            />
           <Route path="/earthandspace/light-pollution-explorer"    element={<LightPollutionExplorer />}     />
