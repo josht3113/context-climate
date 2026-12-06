@@ -1,0 +1,85 @@
+# Builds the 1991–2020 hourly temperature and dewpoint normals (public/hourly-normals/)
+# from the hourly archive (josht3113/contextclimate-hourly-data), reading it through
+# the site's own hourly-archive.js and hourly-qc.js. The base period never changes, so
+# this only rebuilds when the code behind the numbers changes (builder, QC, archive
+# reader, roster) or on a manual run. A failed build or validation never overwrites
+# the committed files. Read by public/surface-map.html (Anomaly view).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/build_hourly_normals.mjs'
+      - 'public/hourly-qc.js'
+      - 'public/hourly-archive.js'
+      - 'public/station-roster.js'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Rebuild even if nothing changed'
+        type: boolean
+        default: false
+
+concurrency:
+  group: hourly-normals-data
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Self-test
+        run: node scripts/build_hourly_normals.mjs --selftest
+
+      - name: Check whether a build is needed
+        id: plan
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then echo "mode=build" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "mode=$(node scripts/build_hourly_normals.mjs --check)" >> "$GITHUB_OUTPUT"
+
+      - name: Build hourly normals
+        if: steps.plan.outputs.mode == 'build'
+        run: node scripts/build_hourly_normals.mjs --out "$RUNNER_TEMP/hourly-normals" --jobs 8
+
+      - name: Commit and push
+        id: commit
+        if: steps.plan.outputs.mode == 'build'
+        run: |
+          set -euo pipefail
+          rm -rf public/hourly-normals
+          cp -r "$RUNNER_TEMP/hourly-normals" public/hourly-normals
+          if git diff --quiet -- public/hourly-normals && [ -z "$(git ls-files --others --exclude-standard public/hourly-normals)" ]; then
+            echo "No change in the data."
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A public/hourly-normals
+          git commit -m "Hourly normals data ($(date -u +%Y-%m-%d))"
+          for attempt in 1 2 3; do
+            if git pull --rebase --autostash origin "${{ github.ref_name }}" && git push; then
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "Could not push after 3 attempts."
+          exit 1
+
+      # A push made with GITHUB_TOKEN doesn't start other workflows; a dispatch does.
+      - name: Deploy the site
+        if: steps.commit.outputs.pushed == 'true' && github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}"

@@ -555,6 +555,8 @@ const ALL_FIELDS   = [...BASE_FIELDS, GUST_FIELD, ...ANOM_FIELDS, ...TREND_FIELD
 // so a fit uses ~7x the observations a single cell would give. Without it
 // a slope from ~30-54 points per cell is dominated by noise.
 const TREND_POOL_DAYS = 3;
+// Anomaly and Std Dev fields compare against the date ±7 days at the same hour.
+const ANOM_POOL_DAYS = 7;
 // |t| below this is treated as indistinguishable from zero and the cell is
 // rendered desaturated. 2.0 is ~95% for these sample sizes.
 const TREND_T_THRESHOLD = 2.0;
@@ -840,6 +842,27 @@ function accumToStats(accum) {
     }
     stats.mean[f] = mean;
     stats.sd[f]   = sd;
+  }
+
+  // Anomaly / Std Dev baseline: each cell's mean and SD pooled over the date
+  // ±ANOM_POOL_DAYS at the same hour (NCEI's hourly-normals window), wrapping
+  // across the year end. One calendar date alone is ~30 readings for a 30-year
+  // range, which leaves a few degrees of sampling noise in the baseline.
+  stats.pmean = {}; stats.psd = {};
+  for (const f of ['temp', 'td']) {
+    const a = accum[f], pm = new Float32Array(GRID_SIZE).fill(NaN), ps = new Float32Array(GRID_SIZE).fill(NaN);
+    for (let doy = 0; doy < 366; doy++) for (let h = 0; h < 24; h++) {
+      let s = 0, s2 = 0, n = 0;
+      for (let k = -ANOM_POOL_DAYS; k <= ANOM_POOL_DAYS; k++) {
+        const j = ((doy + k + 366) % 366) * 24 + h;
+        s += a.sum[j]; s2 += a.sum2[j]; n += a.cnt[j];
+      }
+      if (!n) continue;
+      const m = s / n, i = doy * 24 + h;
+      pm[i] = m;
+      if (n > 1) ps[i] = Math.sqrt(Math.max(0, s2 / n - m * m));
+    }
+    stats.pmean[f] = pm; stats.psd[f] = ps;
   }
   // ── Per-cell trend, in °F/decade, with its t statistic ──
   // Plain OLS of window-mean on year. `Sxx`/`Sxy`/`Syy` are the centred
@@ -1432,13 +1455,13 @@ function getGridValue(doy, h) {
   if (activeField === 'temp_anom' || activeField === 'td_anom') {
     if (!singleData || !climoData) return null;
     const bf = activeField === 'temp_anom' ? 'temp' : 'td';
-    const act = singleData[bf][idx], mn = climoData.mean[bf][idx];
+    const act = singleData[bf][idx], mn = climoData.pmean[bf][idx];
     return (isNaN(act) || isNaN(mn)) ? null : act - mn;
   }
   if (activeField === 'temp_z' || activeField === 'td_z') {
     if (!singleData || !climoData) return null;
     const bf = activeField === 'temp_z' ? 'temp' : 'td';
-    const act = singleData[bf][idx], mn = climoData.mean[bf][idx], sd = climoData.sd[bf][idx];
+    const act = singleData[bf][idx], mn = climoData.pmean[bf][idx], sd = climoData.psd[bf][idx];
     return (isNaN(act) || isNaN(mn) || isNaN(sd) || sd < 0.001) ? null : (act-mn)/sd;
   }
 
@@ -1504,13 +1527,13 @@ function getCompareValue(year, doy, h) {
   if (activeField === 'temp_anom' || activeField === 'td_anom') {
     if (!climoData) return null;
     const bf = activeField === 'temp_anom' ? 'temp' : 'td';
-    const act = grid[bf][idx], mn = climoData.mean[bf][idx];
+    const act = grid[bf][idx], mn = climoData.pmean[bf][idx];
     return (isNaN(act) || isNaN(mn)) ? null : act - mn;
   }
   if (activeField === 'temp_z' || activeField === 'td_z') {
     if (!climoData) return null;
     const bf = activeField === 'temp_z' ? 'temp' : 'td';
-    const act = grid[bf][idx], mn = climoData.mean[bf][idx], sd = climoData.sd[bf][idx];
+    const act = grid[bf][idx], mn = climoData.pmean[bf][idx], sd = climoData.psd[bf][idx];
     return (isNaN(act) || isNaN(mn) || isNaN(sd) || sd < 0.001) ? null : (act - mn) / sd;
   }
 
@@ -1518,7 +1541,7 @@ function getCompareValue(year, doy, h) {
   return isNaN(v) ? null : v;
 }
 
-// climoData.mean[field] is hourly (366x24). Collapse it to one mean per
+// climoData.pmean[field] (the pooled anomaly baseline) is hourly (366x24). Collapse it to one mean per
 // day so a compare year's daily mean can be diffed against it on equal
 // footing -- the daily view's anomaly fields need both sides collapsed the
 // same way.
@@ -1526,7 +1549,7 @@ function getClimoDailyMeanArray(field) {
   if (!climoData) return null;
   const cached = climoDailyCache.get(field);
   if (cached) return cached;
-  const src = climoData.mean[field];
+  const src = climoData.pmean[field];
   const arr = new Float32Array(366).fill(NaN);
   for (let doy = 0; doy < 366; doy++) {
     let sum = 0, cnt = 0;
@@ -1910,10 +1933,10 @@ function forecastCellState(doy, h) {
   let v = null;
   if (f === 'temp' || f === 'td' || f === 'clouds' || f === 'wind' || f === 'gust') v = r[f];
   else if (ANOM_FIELDS.includes(f) && climoData) {
-    const bf = baseFieldOf(f), act = r[bf], mn = climoData.mean[bf][idx];
+    const bf = baseFieldOf(f), act = r[bf], mn = climoData.pmean[bf][idx];
     if (act != null && !isNaN(mn)) {
       if (f.endsWith('_anom')) v = act - mn;
-      else { const sd = climoData.sd[bf][idx]; if (!isNaN(sd) && sd >= 0.001) v = (act - mn) / sd; }
+      else { const sd = climoData.psd[bf][idx]; if (!isNaN(sd) && sd >= 0.001) v = (act - mn) / sd; }
     }
   }
   return v == null ? null : { v, st: 'f', rec: r };
@@ -4016,7 +4039,7 @@ function downloadPNG() {
   let period, sub;
   if (mode === 'single') {
     period = `${MONTHS_FULL[activeMonth]} ${currentYear}`;
-    sub = ANOM_FIELDS.includes(activeField) ? `Anomaly vs. ${fromYear}–${toYear} reference` : `Hourly observations  ·  ${st.tzLabel} local time`;
+    sub = ANOM_FIELDS.includes(activeField) ? `Anomaly vs. ${fromYear}–${toYear} reference  ·  same hour, date ±${ANOM_POOL_DAYS} days` : `Hourly observations  ·  ${st.tzLabel} local time`;
   } else if (mode === 'climatology') {
     if (TREND_FIELDS.includes(activeField)) {
       period = `${MONTHS_FULL[activeMonth]} ${fromYear}–${toYear} Trend`;
