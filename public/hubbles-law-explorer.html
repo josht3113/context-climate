@@ -70,6 +70,11 @@
 #card .cc-kv-v i { display: block; font-style: normal; font-weight: 400; font-size: 13px; }
 #card .cc-kv.long { grid-template-columns: auto minmax(0, 1fr); }
 #card .cc-kv.long .cc-kv-v { overflow-wrap: anywhere; }
+.lab-btn { flex: none; align-self: center; font-family: var(--font-body); font-size: 14px; font-weight: 700; padding: 5px 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-hover); background: transparent; color: var(--color-text-secondary); cursor: pointer; white-space: nowrap; }
+.lab-btn:hover { color: var(--color-text-primary); border-color: var(--tool-accent); }
+.lab-btn.on { background: var(--tool-accent); border-color: var(--tool-accent); color: #1E2320; }
+.c3.lab { grid-template-columns: 132px minmax(0, 1fr); }
 #card .key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 7px; vertical-align: 4px; }
 @media (max-width: 1440px) { .tabs .cc-segmented-btn { padding: 11px 16px; } }
 @media (max-width: 1280px) {
@@ -94,6 +99,7 @@
 <div class="cc-app">
   <div class="cc-app-top">
     <h1 class="cc-app-title">Hubble's Law Explorer</h1>
+    <button class="lab-btn" id="labBtn" aria-pressed="false">Lab mode</button>
     <div class="cc-segmented tabs" id="tabs">
       <button class="cc-segmented-btn is-active" data-step="1">Velocity</button>
       <button class="cc-segmented-btn" data-step="2">Distance</button>
@@ -258,8 +264,12 @@ const CEPHEIDS = [
   { host: 'M106',                   star: '',         short: 'M106',      period: 45.0,  m: 23.3, color: '#8FA6C4' }
 ];
 const absMag = P => -2.81 * Math.log10(P) - 1.43;
+const M_SUN = 4.83;                                   // Sun's absolute V magnitude
+const lumOf = M => Math.pow(10, 0.4 * (M_SUN - M));   // true brightness, × Sun
 CEPHEIDS.forEach(c => {
   c.M = absMag(c.period); c.d_pc = Math.pow(10, (c.m - c.M + 5) / 5); c.d_ly = c.d_pc * 3.2616;
+  c.L = lumOf(c.M);
+  c.fainter = Math.pow(10, 0.4 * (c.m - c.M)) * 32.616 * 32.616;   // vs. the same star 1 light-year away (= d², d in ly)
   c.f = clamp((26 - c.m) / 22, 0.15, 1);
 });
 const DAY_WINDOW = 100, DAYS_PER_SEC = 7, PHASE_OFF = [0, 0.35, 0.7, 0.15];
@@ -298,9 +308,9 @@ const MW_I = (() => { let b = 0, bd = Infinity; GAL4.forEach((g, i) => { const d
 
 const SRC = {
   1: 'Heliocentric radial velocities (NED), rounded to 10 km/s, for nebulae on Slipher’s and Hubble’s early lists.',
-  2: 'Leavitt law M = −2.81 log P − 1.43; distance from m − M. SMC, M31 and M106 magnitudes representative; no dust correction.',
-  3: 'Distances: TRGB, Cepheid, SBF and maser (NED-D, EDD), rounded; clusters from calibrated standard candles. Fit through the origin. 1 Mpc = 3.262 Mly.',
-  4: 'Coasting expansion: distances grow at a constant rate, reaching zero one Hubble time (1/H₀ from the Hubble Diagram) ago. The field repeats with no edge. Real expansion has not coasted.'
+  2: 'Leavitt law M = −2.81 log P − 1.43; true brightness = 10^(0.4 (4.83 − M)) × Sun. Distance (light-years) = √(times fainter than at 1 light-year). SMC, M31 and M106 magnitudes representative; no dust correction.',
+  3: 'Distances: TRGB, Cepheid, SBF and maser (NED-D, EDD), rounded; clusters from calibrated standard candles. Fit through the origin.',
+  4: 'Coasting expansion: distances grow at a constant rate, reaching zero one Hubble time (1 ÷ best fit on the Hubble Diagram) ago. The field repeats with no edge; its distance scale is chosen for display. Real expansion has not coasted.'
 };
 const STEP_NAMES = { 1: 'Velocity', 2: 'Distance', 3: 'Hubble Diagram', 4: 'Expansion' };
 
@@ -311,7 +321,8 @@ const ST = {
   cep: 0, day: 0, clockRun: false,
   plotted: new Set(), flights: [], userSlope: null, userTouched: false, showFit: false,
   sel3: null, hover3: null, drag3: false, zoomT: 0, zoomTarget: 0,
-  a: 1, home: MW_I, camX: GAL4[MW_I].x, camY: GAL4[MW_I].y, playing: false, target: null, tween: null, mode: 'stop'
+  a: 1, home: MW_I, camX: GAL4[MW_I].x, camY: GAL4[MW_I].y, playing: false, target: null, tween: null, mode: 'stop',
+  homePicked: false, lab: false
 };
 let capturing = false;
 const HIT = {};
@@ -406,7 +417,8 @@ function panel(c, p, title, dim) {
   c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.font = `700 13px ${FM}`;
   if ('letterSpacing' in c) c.letterSpacing = '1px';
   c.fillStyle = 'rgba(232,228,217,0.8)'; c.fillText(title.toUpperCase(), p.x + 12, p.y + 20);
-  if (dim) { const tw = c.measureText(title.toUpperCase()).width; c.font = `500 13px ${FM}`; c.fillStyle = LABEL; c.fillText('· ' + dim, p.x + 20 + tw, p.y + 20); }
+  if (dim) { const tw = c.measureText(title.toUpperCase()).width; c.font = `500 13px ${FM}`;
+    if (p.x + 20 + tw + c.measureText('· ' + dim).width < p.x + p.w - 10) { c.fillStyle = LABEL; c.fillText('· ' + dim, p.x + 20 + tw, p.y + 20); } }
   if ('letterSpacing' in c) c.letterSpacing = '0px';
 }
 function drawStep2(c, w, h, live) {
@@ -416,7 +428,7 @@ function drawStep2(c, w, h, live) {
   if (live) HIT.g2 = G;
 }
 function drawLanes(c, p, live) {
-  panel(c, p, 'Light curves', 'brightness vs. time (days)');
+  panel(c, p, '① Pulse period', 'brightness vs. time (days)');
   const top = p.y + 32, bottom = p.y + p.h - 30, laneH = (bottom - top) / 4;
   c.font = `600 13px ${FB}`;
   const fullW = Math.max(...CEPHEIDS.map(k => c.measureText(k.host).width));
@@ -449,6 +461,14 @@ function drawLanes(c, p, live) {
       if (px === cx0) c.moveTo(px, y); else c.lineTo(px, y);
     }
     c.strokeStyle = k.color; c.globalAlpha = sel ? 1 : 0.7; c.lineWidth = sel ? 2.2 : 1.5; c.stroke(); c.globalAlpha = 1;
+    if (sel) {   // one period, peak to peak
+      let d0 = (0.25 - PHASE_OFF[i]) * k.period; while (d0 < 0) d0 += k.period;
+      if (d0 + k.period <= DAY_WINDOW) {
+        const bx0 = dayX(d0), bx1 = dayX(d0 + k.period), by = cy0 - 3;
+        c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath();
+        c.moveTo(bx0, by + 5); c.lineTo(bx0, by); c.lineTo(bx1, by); c.lineTo(bx1, by + 5); c.stroke();
+      }
+    }
     const mx = dayX(day), my = cy0 + ch - cepheidB(day / k.period + PHASE_OFF[i]) * ch;
     c.beginPath(); c.arc(mx, my, 4.5, 0, 7); c.fillStyle = '#FFF7E6'; c.fill();
   });
@@ -461,25 +481,26 @@ function drawLanes(c, p, live) {
   if (live) HIT.lanes = { top, laneH, p };
 }
 function drawPL(c, p, live) {
-  panel(c, p, 'Leavitt law');
-  const L = p.x + 58, R = p.x + p.w - 18, T = p.y + 36, B = p.y + p.h - 44;
-  const P0 = 3, P1 = 100, M0 = -7.5, M1 = -2.5;
+  panel(c, p, '② Leavitt law', 'period → true brightness');
+  const L = p.x + 74, R = p.x + p.w - 18, T = p.y + 36, B = p.y + p.h - 44;
+  const P0 = 3, P1 = 100, L0 = 800, L1 = 80000;   // true brightness, × Sun (log scale)
   const X = P => L + (Math.log10(P) - Math.log10(P0)) / (Math.log10(P1) - Math.log10(P0)) * (R - L);
-  const Y = M => T + (M - M0) / (M1 - M0) * (B - T);
+  const Y = M => B - (Math.log10(lumOf(M)) - Math.log10(L0)) / (Math.log10(L1) - Math.log10(L0)) * (B - T);
+  const YL = lum => B - (Math.log10(lum) - Math.log10(L0)) / (Math.log10(L1) - Math.log10(L0)) * (B - T);
   c.font = `500 13px ${FM}`; c.textBaseline = 'alphabetic';
   [3, 5, 10, 20, 50, 100].forEach(P => {
     c.strokeStyle = 'rgba(255,255,255,0.05)'; c.lineWidth = 1; c.beginPath(); c.moveTo(X(P), T); c.lineTo(X(P), B); c.stroke();
     c.fillStyle = LABEL; c.textAlign = 'center'; c.fillText(String(P), X(P), B + 18);
   });
-  for (let M = -7; M <= -3; M++) {
-    c.strokeStyle = 'rgba(255,255,255,0.05)'; c.beginPath(); c.moveTo(L, Y(M)); c.lineTo(R, Y(M)); c.stroke();
-    c.fillStyle = LABEL; c.textAlign = 'right'; c.fillText(minus(M), L - 8, Y(M) + 4);
-  }
+  [1000, 2000, 5000, 10000, 20000, 50000].forEach(lum => {
+    c.strokeStyle = 'rgba(255,255,255,0.05)'; c.beginPath(); c.moveTo(L, YL(lum)); c.lineTo(R, YL(lum)); c.stroke();
+    c.fillStyle = LABEL; c.textAlign = 'right'; c.fillText(lum.toLocaleString('en-US'), L - 8, YL(lum) + 4);
+  });
   c.strokeStyle = 'rgba(232,228,217,0.3)'; c.lineWidth = 1.5;
   c.beginPath(); c.moveTo(L, T); c.lineTo(L, B); c.lineTo(R, B); c.stroke();
   c.font = `500 13px ${FB}`; c.fillStyle = LABEL; c.textAlign = 'center';
   c.fillText('pulse period (days)', (L + R) / 2, p.y + p.h - 8);
-  c.save(); c.translate(p.x + 18, (T + B) / 2); c.rotate(-Math.PI / 2); c.fillText('true brightness (mag)', 0, 0); c.restore();
+  c.save(); c.translate(p.x + 18, (T + B) / 2); c.rotate(-Math.PI / 2); c.fillText('true brightness (× Sun)', 0, 0); c.restore();
   c.beginPath();
   for (let i = 0; i <= 100; i++) { const P = Math.pow(10, Math.log10(P0) + i / 100 * (Math.log10(P1) - Math.log10(P0))); if (i) c.lineTo(X(P), Y(absMag(P))); else c.moveTo(X(P), Y(absMag(P))); }
   c.strokeStyle = 'rgba(60,163,174,0.7)'; c.lineWidth = 2; c.stroke();
@@ -491,14 +512,15 @@ function drawPL(c, p, live) {
     const x = X(k.period), y = Y(k.M), on = i === ST.cep;
     c.beginPath(); c.arc(x, y, on ? 8 : 6, 0, 7); c.fillStyle = k.color; c.globalAlpha = on ? 1 : 0.65; c.fill(); c.globalAlpha = 1;
     c.strokeStyle = PANEL; c.lineWidth = 2; c.stroke();
-    c.font = `${on ? 700 : 500} 13px ${FB}`; c.fillStyle = on ? INK : LABEL; c.textAlign = 'right';
-    c.fillText(k.short, x - 10, y - 11);
+    c.font = `${on ? 700 : 500} 13px ${FB}`; c.fillStyle = on ? INK : LABEL;
+    const left = x - 10 - c.measureText(k.short).width > L + 6;
+    c.textAlign = left ? 'right' : 'left'; c.fillText(k.short, left ? x - 10 : x + 10, left ? y - 11 : y + 18);
     pts.push({ i, x, y });
   });
   if (live) HIT.pl = pts;
 }
 function drawLadder(c, p, live) {
-  panel(c, p, 'Distance', 'light-years, each tick 10× farther');
+  panel(c, p, '③ Distance', 'from how faint it looks · light-years, each tick 10× farther');
   const x0 = p.x + 30, x1 = p.x + p.w - 44, axis = p.y + p.h - 32;
   const X = ly => x0 + (Math.log10(ly) - 2) / 6 * (x1 - x0);
   const mw = X(5e4);
@@ -588,7 +610,7 @@ function drawStep3(c, w, h, live) {
   c.save(); c.translate(20, P.y + P.h / 2); c.rotate(-Math.PI / 2); c.fillText('velocity (km/s)', 0, 0); c.restore();
 
   c.save(); c.beginPath(); c.rect(P.x, P.y - 2, P.w + 2, P.h + 4); c.clip();
-  if (ST.showFit) { const pts = fitPoints(); if (pts.length) ray(c, P, V, fitThroughOrigin(pts), ACC, 2.5); }
+  if (ST.showFit && !ST.lab) { const pts = fitPoints(); if (pts.length) ray(c, P, V, fitThroughOrigin(pts), ACC, 2.5); }
   if (ST.userSlope !== null) ray(c, P, V, ST.userSlope, GOLD, 2);
   const fa = farAlpha(V);
   if (fa > 0) FAR.forEach(g => {
@@ -635,7 +657,7 @@ function drawStep3(c, w, h, live) {
     c.strokeStyle = 'rgba(232,228,217,0.6)'; c.lineWidth = 1; c.beginPath(); c.moveTo(ax + 3, ay - 5); c.lineTo(lx + 4, ly + 5); c.stroke();
     c.fillText('the 20 nebulae', lx, ly); c.globalAlpha = 1;
   }
-  if (ST.showFit) {
+  if (ST.showFit && !ST.lab) {
     const pts = fitPoints();
     if (pts.length) { c.font = `700 16px ${FM}`; c.textAlign = 'left'; c.fillStyle = ACC; c.fillText(`best fit  ${fitThroughOrigin(pts).toFixed(1)} km/s per million light-years`, P.x + 14, P.y + 22); }
   }
@@ -768,8 +790,41 @@ function drawStep4(c, w, h, live) {
     }
   }
   chip(c, timeLabel(a), 12, 12, a < 1 - 1e-3 ? GOLD : a > 1 + 1e-3 ? ACC : INK);
+  drawInset4(c, w, h, a);
+  if (live && !ST.homePicked && a >= 0.3) chip(c, 'Click any galaxy to measure from there', 12, h - 39, LABEL);
   if (!live) return;
   HIT.g4 = { w, h };
+}
+/* inset Hubble diagram, measured from the current home galaxy.
+   Field distance scale for display: 1 field unit today = 1 million light-years. */
+function insetGeom(w, h) {
+  const iw = clamp(w * 0.28, 250, 320), ih = clamp(h * 0.4, 178, 230);
+  return { x: w - iw - 12, y: h - ih - 12, w: iw, h: ih };
+}
+function drawInset4(c, w, h, a) {
+  const p = insetGeom(w, h);
+  panel(c, p, 'Hubble diagram');
+  const L = p.x + 72, R = p.x + p.w - 16, T = p.y + 42, B = p.y + p.h - 44;
+  const reach = Math.hypot(w, h) / 2;                       // farthest tracked galaxy on this stage
+  const dMax = Math.ceil(reach / 250) * 250, vMax = Math.ceil(H0_MLY * reach / 5000) * 5000;
+  const X = d => L + d / dMax * (R - L), Y = v => B - v / vMax * (B - T);
+  c.font = `500 13px ${FM}`; c.textBaseline = 'alphabetic';
+  const vt = []; for (let v = 0; v <= vMax; v += vMax > 20000 ? 10000 : 5000) vt.push(v);
+  vt.forEach(v => {
+    c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, Y(v)); c.lineTo(R, Y(v)); c.stroke();
+    c.fillStyle = LABEL; c.textAlign = 'right'; c.fillText(v.toLocaleString('en-US'), L - 6, Y(v) + 4);
+  });
+  [0, dMax / 2, dMax].forEach(d => { c.fillStyle = LABEL; c.textAlign = d === 0 ? 'left' : d === dMax ? 'right' : 'center'; c.fillText(d.toLocaleString('en-US'), X(d), B + 16); });
+  c.strokeStyle = 'rgba(232,228,217,0.3)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(L, T); c.lineTo(L, B); c.lineTo(R, B); c.stroke();
+  c.font = `500 13px ${FB}`; c.fillStyle = LABEL; c.textAlign = 'center'; c.fillText('distance (million light-years)', (L + R) / 2, p.y + p.h - 8);
+  c.save(); c.translate(p.x + 16, (T + B) / 2); c.rotate(-Math.PI / 2); c.fillText('velocity (km/s)', 0, 0); c.restore();
+  const pts = measureFromHome(a, w, h), rate = H0_MLY / a;
+  c.save(); c.beginPath(); c.rect(L, T - 4, R - L + 4, B - T + 4); c.clip();
+  const dEnd = Math.min(dMax, vMax / rate);
+  c.strokeStyle = ACC; c.lineWidth = 2; c.beginPath(); c.moveTo(X(0), Y(0)); c.lineTo(X(dEnd), Y(rate * dEnd)); c.stroke();
+  c.fillStyle = RED;
+  pts.forEach(q => { const d = q.d, v = H0_MLY * q.v; c.beginPath(); c.arc(X(d), Y(v), 2.6, 0, 7); c.fill(); });
+  c.restore();
 }
 function hit4(p) {
   if (ST.a < 0.3) return -1;
@@ -836,25 +891,29 @@ function fmtLy(ly) {   // distance (light-years) as words a student can copy
   if (ly >= 1e4) return (Math.round(ly / 1000) * 1000).toLocaleString('en-US');
   return (Math.round(ly / 10) * 10).toLocaleString('en-US');
 }
+const SUP = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
+const fmt3 = x => { const p = Math.pow(10, Math.floor(Math.log10(x)) - 2); return (Math.round(x / p) * p).toLocaleString('en-US', { maximumFractionDigits: 0 }); };
+const fmtBig = x => { if (x < 1e6) return fmt3(x); const e = Math.floor(Math.log10(x)), m = x / Math.pow(10, e);
+  return m.toFixed(1) + ' × 10' + String(e).split('').map(ch => SUP[ch]).join(''); };
 const motion = v => v > 0 ? 'Moving away' : v < 0 ? 'Moving toward' : 'At rest';
 function cardModel(w, h) {
   const s = ST.step;
   if (s === 1) {
     const done = NEBULAE.filter(n => n.measured), away = done.filter(n => n.v > 0).length, n = ST.sel1;
-    return { rows: [
+    const rows = [
       { l: 'Nebula', v: n ? n.name : '—', long: true },
-      { l: 'Velocity (km/s)', v: n && n.measured ? fmtVel(n.v) : '—', i: n && n.measured ? motion(n.v) : '' },
-      { l: 'Nebulae measured', v: `${done.length} of ${NEBULAE.length}` },
-      { l: 'Moving away', v: String(away) },
-      { l: 'Moving toward', v: String(done.length - away) }] };
+      { l: 'Velocity (km/s)', v: n && n.measured ? fmtVel(n.v) : '—', i: n && n.measured && !ST.lab ? motion(n.v) : '' },
+      { l: 'Nebulae measured', v: `${done.length} of ${NEBULAE.length}` }];
+    if (!ST.lab) rows.push({ l: 'Moving away', v: String(away) }, { l: 'Moving toward', v: String(done.length - away) });
+    return { rows };
   }
   if (s === 2) {
     const k = CEPHEIDS[ST.cep];
     return { rows: [
       { l: 'Galaxy', v: k.host, long: true, i: k.star ? 'Cepheid ' + k.star : '' },
       { l: 'Pulse period (days)', v: k.period.toFixed(1) },
-      { l: 'True brightness (mag)', v: minus(k.M.toFixed(2)) },
-      { l: 'Apparent brightness (mag)', v: k.m.toFixed(1) },
+      { l: 'True brightness (× Sun)', v: fmt3(k.L) },
+      { l: 'Times fainter than at 1 light-year', v: fmtBig(k.fainter) },
       { l: 'Distance (light-years)', v: fmtLy(k.d_ly) }] };
   }
   if (s === 3) {
@@ -867,10 +926,10 @@ function cardModel(w, h) {
       { l: 'Velocity (km/s)', v: g ? fmtVel(g.v) : '—' },
       { l: `Your line (km/s per ${MLY})`, key: GOLD, v: ST.userSlope !== null && ST.userTouched ? ST.userSlope.toFixed(1) : '—' });
     const pts = fitPoints();
-    if (ST.showFit && pts.length) {
+    if (ST.showFit && !ST.lab && pts.length) {
       const sl = fitThroughOrigin(pts);
-      rows.push({ l: `Best fit (km/s per ${MLY})`, key: ACC, v: sl.toFixed(1), i: (sl * MLY_PER_MPC).toFixed(1) + ' km/s/Mpc' });
-      rows.push({ l: '1 ÷ best fit (billion years)', v: sl > 0 ? (977.8 / (sl * MLY_PER_MPC)).toFixed(1) : '—' });
+      rows.push({ l: `Best fit (km/s per ${MLY})`, key: ACC, v: sl.toFixed(1) });
+      if (ST.zoomTarget === 1) rows.push({ l: '1 ÷ best fit (billion years)', v: sl > 0 ? (977.8 / (sl * MLY_PER_MPC)).toFixed(1) : '—' });
     }
     return { rows };
   }
@@ -919,15 +978,15 @@ function buildControls() {
     document.getElementById('bPlay').onclick = togglePlay2;
     document.getElementById('dayR').oninput = e => { ST.clockRun = false; ST.day = +e.target.value; refresh(); };
   } else if (s === 3) {
-    controls.className = 'cc-scene-bar controls c3';
+    controls.className = 'cc-scene-bar controls c3' + (ST.lab ? ' lab' : '');
     controls.innerHTML = `<div class="col"><button class="cc-btn act" id="bAll">Plot all</button><button class="cc-btn act sm" id="bReset">Reset</button></div>
       <div class="snaps" id="snaps" style="--n:2">${snapHTML([{ n: '20 nebulae', v: '0–65 million ly' }, { n: '+ 5 galaxy clusters', v: '0–3,000 million ly' }])}</div>
-      <button class="cc-btn snap tgl" id="bFit"><span class="n">Best fit</span><span class="v" id="fitV">hidden</span></button>`;
+      ${ST.lab ? '' : '<button class="cc-btn snap tgl" id="bFit"><span class="n">Best fit</span><span class="v" id="fitV">hidden</span></button>'}`;
     document.getElementById('bAll').onclick = () => { let k = 0; NEBULAE.forEach(n => { if (!ST.plotted.has(n)) launch(n, (k++) * 70); }); refresh(); };
     document.getElementById('bReset').onclick = () => { ST.plotted.clear(); ST.flights.length = 0; ST.userSlope = null; ST.userTouched = false;
       ST.showFit = false; ST.sel3 = null; ST.zoomTarget = 0; ST.zoomT = 0; refresh(); };
     controls.querySelectorAll('.snap[data-i]').forEach(b => b.onclick = () => { ST.zoomTarget = +b.dataset.i; if (REDUCED) ST.zoomT = ST.zoomTarget; refresh(); });
-    document.getElementById('bFit').onclick = () => { ST.showFit = !ST.showFit; refresh(); };
+    if (!ST.lab) document.getElementById('bFit').onclick = () => { ST.showFit = !ST.showFit; refresh(); };
   } else {
     controls.className = 'cc-scene-bar controls c4';
     controls.innerHTML = `<button class="cc-btn play" id="bPlay"></button><div class="snaps" id="snaps" style="--n:${SNAPS4.length}">${snapHTML(SNAPS4)}</div>
@@ -961,14 +1020,15 @@ function syncControls() {
     const r = document.getElementById('dayR'); if (document.activeElement !== r) r.value = ST.day;
     document.getElementById('dayV').textContent = 'day ' + Math.floor(ST.day);
   } else if (s === 3) {
-    const n = ST.plotted.size, key = [n, ST.zoomTarget, ST.showFit].join('|'); if (key === lastCtl) return; lastCtl = key;
+    const n = ST.plotted.size, key = [n, ST.zoomTarget, ST.showFit, ST.lab].join('|'); if (key === lastCtl) return; lastCtl = key;
     const z = controls.querySelectorAll('.snap[data-i]');
     z.forEach((b, i) => b.classList.toggle('is-active', i === ST.zoomTarget));
     z[1].disabled = n < ZOOM_AFTER;
     z[1].querySelector('.v').textContent = n < ZOOM_AFTER ? `plot ${ZOOM_AFTER} to unlock` : '0–3,000 million ly';
     z[1].classList.toggle('pulse', n >= ZOOM_AFTER && ST.zoomTarget === 0);
-    const f = document.getElementById('bFit'); f.disabled = n < LINE_AFTER; f.classList.toggle('is-active', ST.showFit);
-    document.getElementById('fitV').textContent = n < LINE_AFTER ? `plot ${LINE_AFTER} first` : ST.showFit ? 'shown' : 'hidden';
+    const f = document.getElementById('bFit');
+    if (f) { f.disabled = n < LINE_AFTER; f.classList.toggle('is-active', ST.showFit);
+      document.getElementById('fitV').textContent = n < LINE_AFTER ? `plot ${LINE_AFTER} first` : ST.showFit ? 'shown' : 'hidden'; }
   } else {
     const st = ST.playing ? 'p' : ST.a >= A_END - 1e-6 ? 'r' : 's';
     const near = SNAPS4.findIndex(sn => Math.abs(sn.a - ST.a) < 0.004);
@@ -1011,6 +1071,12 @@ function setStep(n) {
   requestAnimationFrame(() => { resize(); refresh(); });
 }
 document.querySelectorAll('#tabs [data-step]').forEach(b => b.onclick = () => setStep(+b.dataset.step));
+function setLab(on) {
+  ST.lab = !!on; document.body.classList.toggle('lab', ST.lab);
+  const b = document.getElementById('labBtn'); b.classList.toggle('on', ST.lab); b.setAttribute('aria-pressed', ST.lab ? 'true' : 'false');
+  buildControls(); lastCard = ''; refresh();
+}
+document.getElementById('labBtn').onclick = () => setLab(!ST.lab);
 function refresh() {
   if (ST.userSlope === null && ST.plotted.size >= LINE_AFTER) ST.userSlope = 8;   // gold line appears after five points
   draw(); renderCard(); syncControls();
@@ -1070,7 +1136,7 @@ cv.addEventListener('pointerdown', e => {
       ST.drag3 = true; cv.setPointerCapture(e.pointerId); setSlopeFrom(p); refresh();
     } else { const pt = nearestPoint(p); if (pt) { ST.sel3 = pt; refresh(); } }
   } else {
-    const i = hit4(p); if (i >= 0) { ST.home = i; if (REDUCED) { ST.camX = GAL4[i].x; ST.camY = GAL4[i].y; } refresh(); }
+    const i = hit4(p); if (i >= 0) { ST.home = i; if (i !== MW_I) ST.homePicked = true; if (REDUCED) { ST.camX = GAL4[i].x; ST.camY = GAL4[i].y; } refresh(); }
   }
 });
 cv.addEventListener('pointermove', e => {
@@ -1336,18 +1402,20 @@ document.getElementById('bMP4').onclick = exportMP4;
 /* ══ INIT ═══════════════════════════════════════════════════════════════════ */
 { const i = S.SERIES.findIndex(x => x.key === 'hubble'), nx = S.SERIES[i + 1], a = document.getElementById('nextLink');
   if (nx) { a.href = S.seriesHref(nx.route); a.title = nx.label; document.getElementById('nextName').textContent = nx.label; } else a.style.display = 'none'; }
-function urlStep() {
+function urlParams() {
   const p = new URLSearchParams(location.search);
   try { const h = window.top.location.hash || '', i = h.indexOf('?'); if (i >= 0) new URLSearchParams(h.slice(i + 1)).forEach((v, k) => { if (!p.has(k)) p.set(k, v); }); } catch (e) {}
-  const s = parseInt(p.get('step'), 10); return s >= 1 && s <= 4 ? s : 1;
+  return p;
 }
+function urlStep() { const s = parseInt(urlParams().get('step'), 10); return s >= 1 && s <= 4 ? s : 1; }
 buildSprites();
 (async function init() {
+  if (urlParams().get('lab') === '1') { ST.lab = true; document.body.classList.add('lab'); const b = document.getElementById('labBtn'); b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); }
   setStep(urlStep());
   try { await Promise.all([`700 16px ${FD}`, `600 13px ${FB}`, `500 13px ${FB}`, `700 13px ${FM}`, `500 13px ${FM}`].map(f => document.fonts.load(f))); } catch (e) {}
   resize(); refresh(); requestAnimationFrame(loop);
 })();
-window.__HUB = { ST, NEBULAE, FAR, CEPHEIDS, SNAPS4, GAL4, MW_I, H0_MLY, HUBBLE_T, setStep, refresh, cardModel, measureFromHome, fitPoints, fitThroughOrigin, compose, sweep, exportPNG, exportGIF, exportMP4, launch, goSnap4, togglePlay4, togglePlay2, A_MIN, A_END, drawScene, view3 };
+window.__HUB = { setLab, lumOf, measureFromHome, ST, NEBULAE, FAR, CEPHEIDS, SNAPS4, GAL4, MW_I, H0_MLY, HUBBLE_T, setStep, refresh, cardModel, measureFromHome, fitPoints, fitThroughOrigin, compose, sweep, exportPNG, exportGIF, exportMP4, launch, goSnap4, togglePlay4, togglePlay2, A_MIN, A_END, drawScene, view3 };
 </script>
 </body>
 </html>
