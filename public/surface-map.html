@@ -54,6 +54,7 @@
 .st-name { font-family: var(--font-display); font-size: 20px; font-weight: 600; color: var(--color-text-primary); line-height: 1.2; }
 .st-sub { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-secondary); margin: 2px 0 4px; }
 .st-sub a { color: var(--tool-accent); text-decoration: none; } .st-sub a:hover { text-decoration: underline; }
+.st-norm { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-secondary); margin: 2px 0 8px; } .st-norm b { color: var(--color-text-primary); }
 .sm-box { position: relative; height: 180px; flex-shrink: 0; }
 .sm-box canvas { position: absolute; left: 0; top: 0; }
 .metar-raw { font-family: var(--font-mono); font-size: 14px; line-height: 1.65; padding: 6px 0; color: var(--color-text-secondary); overflow-wrap: anywhere; }
@@ -192,6 +193,9 @@ const VIEWS = {
   gust: { label: 'Wind Gusts', name: 'Wind gusts', unit: 'mph', scale: 'wind', get: ob => ob.fieldsOnly ? null : ob.wind ? (ob.wind.gust != null && ob.wind.gust > ob.wind.kt ? ob.wind.gust * KT : 0) : null, pointsOnly: true },
 };
 const VIEW_ORDER = ['station', 'temp', 'dew', 'pres', 'gust'];
+// Departure from the 1991–2020 hourly normal: fixed ±30 °F on both scales, 5 °F bands.
+const ANOM_K = { temp: .75, dew: 1 }, ANOM_BAND = 5, ANOM_MAX = 30;
+const hasAnom = v => v === 'temp' || v === 'dew';
 const CHGS = [0, 3, 6, 12, 24];
 
 // ═══════════════════════════════════════════════════
@@ -457,7 +461,7 @@ function stationSets(key) {
 // STATE
 // ═══════════════════════════════════════════════════
 const S = {
-  region: 'tristate', view: 'temp', style: 'points', chg: 0, radar: false,
+  region: 'tristate', view: 'temp', style: 'points', chg: 0, anom: false, radar: false,
   stations: new Map(), lists: new Map(), frames: [], fi: -1, full: false, state: 'loading', loadId: 0, ctrl: null,
   sel: null, hover: null, geom: null, drawn: null, cache: new Map(), qcCache: new Map(), radarImgs: new Map(), playT: null, exporting: false, base: {}, baseVal: {},
 };
@@ -500,11 +504,66 @@ function buildFrames() {
   if (S.fi < 0 || S.fi >= S.frames.length) S.fi = S.frames.length - 1;
 }
 const frameOb = (id, H) => OBS.pick(S.lists.get(id), H);
+
+// ── Hourly normals (public/hourly-normals/, built by scripts/build_hourly_normals.mjs) ──
+// index.json: station ids + standard UTC offsets; MMDD.json: 24 LST-hour normals per
+// station, tenths of °F. Hour H's ob is the routine report just before H, which the
+// archive files under LST hour H.
+const NORM = { idx: null, pos: null, days: new Map(), pend: new Map(), ver: 0, err: false };
+function normKey(id, H) {
+  const i = NORM.pos && NORM.pos.get(id); if (i == null) return null;
+  const t = new Date(H + NORM.idx.off[i] * 60000);
+  return { i, day: String(t.getUTCMonth() + 1).padStart(2, '0') + String(t.getUTCDate()).padStart(2, '0'), h: t.getUTCHours() };
+}
+// The normal for a station at hour H: a number, null (no normal), or undefined (not loaded yet).
+function normalFor(id, H, view) {
+  if (!NORM.idx) return undefined;
+  const k = normKey(id, H); if (!k) return null;
+  const d = NORM.days.get(k.day); if (!d) return undefined;
+  const v = d[view === 'dew' ? 'd' : 't'][k.i * 24 + k.h];
+  return v == null ? null : v / 10;
+}
+function normReady() {
+  if (!NORM.idx) return false;
+  const offs = new Set(NORM.idx.off);
+  for (const H of S.frames) for (const o of offs) { const t = new Date(H + o * 60000), day = String(t.getUTCMonth() + 1).padStart(2, '0') + String(t.getUTCDate()).padStart(2, '0'); if (!NORM.days.has(day)) return false; }
+  return true;
+}
+const normFetch = url => fetch(url).then(r => { if (!r.ok) throw new Error(url + ' HTTP ' + r.status); return r.json(); });
+async function ensureNormals() {
+  if (NORM.err) return;
+  try {
+    if (!NORM.idx) {
+      if (!NORM.pend.has('index')) NORM.pend.set('index', normFetch('hourly-normals/index.json'));
+      const ix = await NORM.pend.get('index');
+      if (!NORM.idx) { NORM.idx = ix; NORM.pos = new Map(ix.ids.map((id, i) => [id, i])); }
+    }
+    const want = new Set(), offs = new Set(NORM.idx.off);
+    for (const H of S.frames) for (const o of offs) { const t = new Date(H + o * 60000); want.add(String(t.getUTCMonth() + 1).padStart(2, '0') + String(t.getUTCDate()).padStart(2, '0')); }
+    const todo = [...want].filter(d => !NORM.days.has(d));
+    if (!todo.length) return;
+    await Promise.all(todo.map(d => {
+      if (!NORM.pend.has(d)) NORM.pend.set(d, normFetch(`hourly-normals/${d}.json`).then(j => { NORM.days.set(d, j); NORM.pend.delete(d); }));
+      return NORM.pend.get(d);
+    }));
+    NORM.ver++; S.cache.clear(); S.qcCache.clear(); legendCache.clear();
+    if (S.anom) renderAll();
+  } catch (e) {
+    console.error('Hourly normals:', e); NORM.err = true;
+    if (S.anom) renderAll();
+  }
+}
+const anomReady = () => !S.anom || normReady();
+const modeReady = () => chgReady(S.chg) && anomReady();
 // The value a station contributes for the current view at hour H: the reading,
-// or its change over S.chg hours.
-function stationValue(s, H, view = S.view, chg = S.chg) {
+// its change over S.chg hours, or its departure from the hourly normal.
+function stationValue(s, H, view = S.view, chg = S.chg, anom = S.anom) {
   const V = VIEWS[view]; if (!V.get) return null;
   const o = frameOb(s.id, H); if (!o) return null;
+  if (anom && hasAnom(view)) {
+    const v = V.get(o.ob), n = normalFor(s.id, H, view);
+    return v == null || !isFinite(v) || n == null ? null : v - n;
+  }
   if (!chg) { const v = V.get(o.ob); return v == null || !isFinite(v) ? null : v; }
   const p = frameOb(s.id, H - chg * HOUR); if (!p) return null;
   if (view === 'pres') {
@@ -517,11 +576,11 @@ function stationValue(s, H, view = S.view, chg = S.chg) {
 function chgReady(c) { return !c || S.full || c <= 3; }
 // Values held back from the analysis: they disagree with all their neighbours.
 function qcSet(fi) {
-  const key = `${S.view}|${S.chg}|${fi}`;
+  const key = `${S.view}|${S.chg}|${S.anom}|${NORM.ver}|${fi}`;
   if (S.qcCache.has(key)) return S.qcCache.get(key);
   const V = VIEWS[S.view], H = S.frames[fi], pts = [];
   for (const s of S.stations.values()) { if (s.lat == null) continue; const v = stationValue(s, H); if (v != null) pts.push({ id: s.id, lat: s.lat, lon: s.lon, v }); }
-  const bad = V.qc ? OBS.buddyReject(pts, S.chg ? V.qcChg : V.qc) : new Set();
+  const bad = V.qc ? OBS.buddyReject(pts, S.chg || S.anom ? V.qcChg : V.qc) : new Set();
   S.qcCache.set(key, bad); return bad;
 }
 
@@ -579,14 +638,15 @@ function drawBase(c, G, base, fill) {
 // ═══════════════════════════════════════════════════
 function curScale() {
   const V = VIEWS[S.view === 'station' ? 'pres' : S.view];
+  if (S.anom && hasAnom(S.view)) return { sc: SCALES[V.chgScale], k: ANOM_K[S.view], band: ANOM_BAND };
   if (S.chg && S.view !== 'station') return { sc: SCALES[V.chgScale], k: CHG_K[S.view][S.chg], band: CHG_BAND[S.view][S.chg] };
   return { sc: SCALES[V.scale], k: 1, band: V.band || 4 };
 }
 function analysis(fi, G) {
-  const view = S.view === 'station' ? 'pres' : S.view, chg = S.view === 'station' ? 0 : S.chg;
-  const key = `${view}|${chg}|${fi}|${G.W}x${G.H}|${S.region}`;
+  const view = S.view === 'station' ? 'pres' : S.view, chg = S.view === 'station' ? 0 : S.chg, anom = S.anom && hasAnom(view);
+  const key = `${view}|${chg}|${anom}|${NORM.ver}|${fi}|${G.W}x${G.H}|${S.region}`;
   if (S.cache.has(key)) return S.cache.get(key);
-  const H = S.frames[fi], saveV = S.view, saveC = S.chg; S.view = view; S.chg = chg;
+  const H = S.frames[fi], saveV = S.view, saveC = S.chg, saveA = S.anom; S.view = view; S.chg = chg; S.anom = anom;
   const bad = qcSet(fi), P = [], mx = G.W * .35, my = G.H * .35;
   for (const s of S.stations.values()) {
     if (s.lat == null || bad.has(s.id)) continue;
@@ -595,7 +655,7 @@ function analysis(fi, G) {
     if (x < -mx || x > G.W + mx || y < -my || y > G.H + my) continue;
     P.push({ x, y, v });
   }
-  S.view = saveV; S.chg = saveC;
+  S.view = saveV; S.chg = saveC; S.anom = saveA;
   if (P.length < 4) { S.cache.set(key, null); return null; }
   const step = Math.max(5, Math.round(Math.min(G.W, G.H) / 110));
   const grid = F.makeGrid(G.W, G.H, step);
@@ -605,7 +665,7 @@ function analysis(fi, G) {
   const nn = nnd.length ? nnd[nnd.length >> 1] : spacing;
   const field = F.barnes(P, grid, { spacing });
   const mask = F.coverage(P, grid, Math.max(18, nn * 1.6), Math.max(50, nn * 3.4));
-  const A = { grid, field, mask, n: P.length, view, chg };
+  const A = { grid, field, mask, n: P.length, view, chg, anom };
   if (S.cache.size > 60) S.cache.delete(S.cache.keys().next().value);
   S.cache.set(key, A); return A;
 }
@@ -657,12 +717,12 @@ function drawContours(c, A, G, linesOnly, clipPath) {
   const step = view === 'pres' && !A.chg ? 4 : band;
   const lv = levelsFor(A.field, A.mask, step);
   const sets = F.contours(A.grid, A.field, lv, A.mask, .45);
-  const frz = view === 'temp' && !A.chg && lv.length && lv[0] < 32 && lv[lv.length - 1] > 32 ? F.contours(A.grid, A.field, [32], A.mask, .45) : [];
+  const frz = view === 'temp' && !A.chg && !A.anom && lv.length && lv[0] < 32 && lv[lv.length - 1] > 32 ? F.contours(A.grid, A.field, [32], A.mask, .45) : [];
   c.save(); if (clipPath) c.clip(clipPath, 'evenodd'); c.lineCap = 'round'; c.lineJoin = 'round';
   for (const s of sets) {
     const dark = linesOnly ? false : lum(colorRGB(s.level, sc, k)) > .32;
     c.strokeStyle = dark ? 'rgba(14,18,16,.72)' : 'rgba(232,228,217,.62)';
-    c.lineWidth = A.chg && s.level === 0 ? 2.2 : (view === 'pres' && !A.chg && s.level % 20 === 0 ? 2 : 1.25);
+    c.lineWidth = (A.chg || A.anom) && s.level === 0 ? 2.2 : (view === 'pres' && !A.chg && s.level % 20 === 0 ? 2 : 1.25);
     strokePts(c, s.pts);
   }
   c.setLineDash([7, 5]); c.lineWidth = 2.2; c.strokeStyle = '#2F6FD0';
@@ -670,7 +730,7 @@ function drawContours(c, A, G, linesOnly, clipPath) {
   c.setLineDash([]);
   const taken = [];
   for (const s of frz) labelLine(c, s.pts, '32°', G.W, G.H, taken);
-  for (const s of sets) labelLine(c, s.pts, fmtLevel(s.level, A.chg) + (view === 'pres' ? '' : '°'), G.W, G.H, taken);
+  for (const s of sets) labelLine(c, s.pts, fmtLevel(s.level, A.chg || A.anom) + (view === 'pres' ? '' : '°'), G.W, G.H, taken);
   c.restore();
   if (view === 'pres' && !A.chg) {
     const cen = F.extrema(A.grid, A.field, A.mask, { radius: Math.max(80, G.W / 9), prominence: 1.2 });
@@ -724,16 +784,18 @@ function drawRadar(c, G, rec) {
 const PT_FONT = '600 26px "Barlow Condensed", sans-serif', PT_FONT_C = '600 18px "Barlow Condensed", sans-serif', ID_FONT = '600 12px "Barlow Condensed", sans-serif';
 function fmtVal(v) {
   if (S.view === 'gust') return String(Math.round(v));
-  if (S.chg) { const r = S.view === 'pres' ? Math.round(v * 10) / 10 : Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '') + (S.view === 'pres' ? Math.abs(r).toFixed(1) : Math.abs(r)); }
+  if (S.chg || S.anom) { const r = S.view === 'pres' ? Math.round(v * 10) / 10 : Math.round(v); return (r > 0 ? '+' : r < 0 ? '−' : '') + (S.view === 'pres' ? Math.abs(r).toFixed(1) : Math.abs(r)); }
   if (S.view === 'pres') return SM.fmtSlp(v);
   return String(Math.round(v));
 }
 function valColor(v) {
   const V = VIEWS[S.view];
+  if (S.anom) return colorRGB(v, SCALES[V.chgScale], ANOM_K[S.view]);
   if (S.chg) return colorRGB(v, SCALES[V.chgScale], CHG_K[S.view][S.chg]);
   return colorRGB(v, SCALES[V.scale]);
 }
 function textColor(v) {
+  if (S.anom) { const V = VIEWS[S.view]; return rgbStr(colorRGB(v, TEXT_SCALES[V.chgScale], ANOM_K[S.view])); }
   if (S.chg) { const V = VIEWS[S.view]; return rgbStr(colorRGB(v, TEXT_SCALES[V.chgScale], CHG_K[S.view][S.chg])); }
   const col = valColor(v); return lum(col) < .2 ? CREAM : rgbStr(col);
 }
@@ -744,14 +806,15 @@ function items(G, fi) {
     const [x, y] = G.project(s.lon, s.lat);
     if (x < -10 || y < -10 || x > G.W + 10 || y > G.H + 10) continue;
     const o = frameOb(s.id, H);
-    out.push({ s, x, y, o, v: o && S.view !== 'station' ? stationValue(s, H) : null, priority: s.id === S.sel ? 0 : s.prio });
+    const v = o && S.view !== 'station' ? stationValue(s, H) : null;
+    out.push({ s, x, y, o, v, noNorm: !!(S.anom && o && v == null && normalFor(s.id, H, S.view) === null), priority: s.id === S.sel ? 0 : s.prio });
   }
   return out;
 }
 function drawMap(c, W, H, fi, opt = {}) {
   const G = opt.G || geom(W, H), base = opt.base !== undefined ? opt.base : baseFor(G);
   c.save(); c.beginPath(); c.rect(0, 0, W, H); c.clip();
-  const contour = S.style === 'contour' && !VIEWS[S.view].pointsOnly && (S.view !== 'station') && chgReady(S.chg);
+  const contour = S.style === 'contour' && !VIEWS[S.view].pointsOnly && (S.view !== 'station') && modeReady();
   const isobars = S.style === 'contour' && S.view === 'station';
   const A = (contour || isobars) ? analysis(fi, G) : null;
   const us = drawBase(c, G, base, contour && A ? fillCanvas(A, G) : null);
@@ -767,7 +830,10 @@ function drawMap(c, W, H, fi, opt = {}) {
     for (const it of th.kept) SM.draw(c, it.x, it.y, it.ob, { lay: it.lay, showId: true });
   } else {
     const live = its.filter(it => it.v != null && !(S.view === 'gust' && !it.v));
-    for (const it of its) if (it.v == null || (S.view === 'gust' && !it.v)) { c.beginPath(); c.arc(it.x, it.y, 2.6, 0, Math.PI * 2); c.fillStyle = 'rgba(148,143,130,.55)'; c.fill(); }
+    for (const it of its) if (it.v == null || (S.view === 'gust' && !it.v)) {
+      c.beginPath(); c.arc(it.x, it.y, it.noNorm ? 3.4 : 2.6, 0, Math.PI * 2);
+      if (it.noNorm) { c.lineWidth = 1.2; c.strokeStyle = 'rgba(148,143,130,.7)'; c.stroke(); } else { c.fillStyle = 'rgba(148,143,130,.55)'; c.fill(); }
+    }
     const font = contour ? PT_FONT_C : PT_FONT;
     const th = SM.thin(c, live, { clip, reserved, layoutFn: it => {
       c.font = font; const w = c.measureText(fmtVal(it.v)).width / 2 + 2;
@@ -775,7 +841,7 @@ function drawMap(c, W, H, fi, opt = {}) {
     } });
     c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
     if (contour) {
-      for (const it of th.kept) { const s = fmtVal(it.v); c.font = font; c.lineWidth = 4; c.strokeStyle = HALO; c.strokeText(s, it.x, it.y); c.fillStyle = S.chg ? textColor(it.v) : '#FFFFFF'; c.fillText(s, it.x, it.y); }
+      for (const it of th.kept) { const s = fmtVal(it.v); c.font = font; c.lineWidth = 4; c.strokeStyle = HALO; c.strokeText(s, it.x, it.y); c.fillStyle = S.chg || S.anom ? textColor(it.v) : '#FFFFFF'; c.fillText(s, it.x, it.y); }
     } else {
       for (const it of th.dropped) { const col = valColor(it.v); c.beginPath(); c.arc(it.x, it.y, 3.4, 0, Math.PI * 2); c.fillStyle = rgbStr(col); c.fill(); }
       for (const it of th.kept) {
@@ -808,7 +874,7 @@ function scaleBar(c, G, W, H) {
 // Range: values across every loaded hour, padded to whole bands, so it holds still while scrubbing.
 const legendCache = new Map();
 function legendSpec() {
-  const ck = [S.region, S.view, S.chg, S.style, S.full, S.frames[S.frames.length - 1]].join('|');
+  const ck = [S.region, S.view, S.chg, S.anom, NORM.ver, S.style, S.full, S.frames[S.frames.length - 1]].join('|');
   if (legendCache.has(ck)) return legendCache.get(ck);
   const L = legendSpec0(); if (S.state === 'ready') legendCache.set(ck, L); return L;
 }
@@ -820,11 +886,12 @@ function legendSpec0() {
   const { sc, k, band } = S.view === 'gust' ? { sc: SCALES.wind, k: 1, band: 5 } : curScale();
   let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 10;
   if (S.view === 'gust') { lo = 0; hi = Math.max(hi, 30); }
-  if (S.chg) { const m = Math.max(Math.abs(lo), Math.abs(hi), band * 2); lo = -m; hi = m; }
+  if (S.anom) { lo = -ANOM_MAX; hi = ANOM_MAX; }
+  else if (S.chg) { const m = Math.max(Math.abs(lo), Math.abs(hi), band * 2); lo = -m; hi = m; }
   lo = Math.floor(lo / band) * band; hi = Math.ceil(hi / band) * band; if (hi - lo < band * 3) { hi += band; lo -= band; }
   let tick = band; while ((hi - lo) / tick > 8) tick *= 2;
   const banded = S.style === 'contour' && S.view !== 'gust';
-  return { lo, hi, tick, band, banded, sc, k, unit: S.chg ? `${V.unit} change, ${S.chg} h` : V.unit, sign: !!S.chg };
+  return { lo, hi, tick, band, banded, sc, k, unit: S.anom ? `${V.unit} vs 1991–2020 normal` : S.chg ? `${V.unit} change, ${S.chg} h` : V.unit, sign: !!(S.chg || S.anom) };
 }
 function legendHTML() {
   const L = legendSpec(); if (!L) return '';
@@ -889,9 +956,10 @@ async function renderMap() {
   const reserved = lg.offsetWidth ? [{ x0: lr.left - sr.left - 4, y0: lr.top - sr.top - 4, x1: lr.right - sr.left + 4, y1: lr.bottom - sr.top + 4 }] : [];
   const hasData = [...S.stations.values()].some(s => frameOb(s.id, S.frames[fi]));
   S.drawn = drawMap(c, W, H, fi, { G, base, radar: rad, reserved });
-  msg.hidden = hasData && chgReady(S.chg);
+  msg.hidden = hasData && modeReady();
   if (!hasData) msg.textContent = 'LOADING THIS HOUR…';
   else if (!chgReady(S.chg)) { msg.hidden = false; msg.textContent = 'LOADING EARLIER HOURS…'; }
+  else if (!anomReady()) { msg.hidden = false; msg.textContent = NORM.err ? 'NORMALS UNAVAILABLE' : 'LOADING NORMALS…'; }
   drawHover();
 }
 function drawHover() {
@@ -906,8 +974,9 @@ function drawHover() {
     if (it.o) {
       const ob = it.o.ob;
       if (S.view === 'station') { const t = tF(ob), d = dF(ob); val = [t != null ? Math.round(t) + '°F' : null, d != null ? 'dewpoint ' + Math.round(d) + '°F' : null, ob.slp != null ? ob.slp.toFixed(1) + ' mb' : null].filter(Boolean).join(' · ') || 'No values'; }
-      else if (it.v == null) val = S.chg ? `No ${S.chg}-hour change` : V.name + ' not reported';
+      else if (it.v == null) val = S.anom ? (it.noNorm ? 'No 1991–2020 normal for this station' : V.name + ' not reported') : S.chg ? `No ${S.chg}-hour change` : V.name + ' not reported';
       else if (S.view === 'gust') val = it.v ? 'Gusts to ' + Math.round(it.v) + ' mph' : 'No gusts';
+      else if (S.anom) { const n = normalFor(s.id, S.frames[S.fi], S.view); val = `${fmtVal(it.v)}°F from normal · ${Math.round(n + it.v)}°F vs ${Math.round(n)}°F`; }
       else if (S.chg) val = fmtVal(it.v) + ' ' + V.unit + ' in ' + S.chg + ' hours';
       else if (S.view === 'pres') val = it.v.toFixed(1) + ' mb';
       else val = Math.round(it.v) + '°F';
@@ -915,7 +984,7 @@ function drawHover() {
     html = `<b>${escH(s.id)}</b> ${escH(s.name)}${s.st ? ', ' + escH(s.st) : ''}<br><span>${escH(val)}</span>${it.o ? `<br><small>observed ${fmtClock(it.o.t)}</small>` : ''}`;
   } else if (h.a != null && S.drawn.A) {
     const V = VIEWS[S.drawn.A.view];
-    html = `<span>${S.chg ? fmtLevel(Math.round(h.a * (S.view === 'pres' ? 10 : 1)) / (S.view === 'pres' ? 10 : 1), true) : S.view === 'pres' ? h.a.toFixed(1) : Math.round(h.a)} ${escH(S.chg ? V.unit + ' in ' + S.chg + ' h' : V.unit)}</span><br><small>analysis</small>`;
+    html = S.anom ? `<span>${fmtLevel(Math.round(h.a), true)} ${escH(V.unit)} vs normal</span><br><small>analysis</small>` : `<span>${S.chg ? fmtLevel(Math.round(h.a * (S.view === 'pres' ? 10 : 1)) / (S.view === 'pres' ? 10 : 1), true) : S.view === 'pres' ? h.a.toFixed(1) : Math.round(h.a)} ${escH(S.chg ? V.unit + ' in ' + S.chg + ' h' : V.unit)}</span><br><small>analysis</small>`;
   } else { tip.hidden = true; return; }
   tip.innerHTML = html; tip.hidden = false;
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -941,28 +1010,33 @@ function renderControls() {
   $('style-seg').hidden = !!V.pointsOnly;
   setText('style-points', S.view === 'station' ? 'Models' : 'Points');
   setText('style-contour', V.iso || 'Contours');
-  if (S.chg && S.view !== 'station') setText('style-contour', 'Contours');
+  if ((S.chg || S.anom) && S.view !== 'station') setText('style-contour', 'Contours');
   document.querySelectorAll('#style-seg .cc-segmented-btn').forEach(b => b.classList.toggle('is-active', b.dataset.s === S.style));
   const showChg = S.view !== 'station' && S.view !== 'gust';
   $('chg-seg').hidden = !showChg;
-  document.querySelectorAll('#chg-seg .cc-segmented-btn').forEach(b => { const h = +b.dataset.h; b.classList.toggle('is-active', h === S.chg); b.disabled = !chgReady(h) && S.state === 'ready'; b.title = b.disabled ? 'Loading earlier hours' : ''; });
+  document.querySelectorAll('#chg-seg .cc-segmented-btn').forEach(b => {
+    if (b.dataset.h === 'anom') { b.hidden = !hasAnom(S.view); b.classList.toggle('is-active', S.anom); return; }
+    const h = +b.dataset.h; b.classList.toggle('is-active', h === S.chg && !S.anom); b.disabled = !chgReady(h) && S.state === 'ready'; b.title = b.disabled ? 'Loading earlier hours' : '';
+  });
   $('radar-btn').classList.toggle('is-active', S.radar);
   const n = S.frames.length, sl = $('t-range');
   sl.max = Math.max(0, n - 1); sl.value = Math.max(0, S.fi); sl.disabled = !n;
   ['t-prev', 't-next', 't-play', 't-latest', 'x-png', 'x-gif', 'x-mp4'].forEach(id => { $(id).disabled = !n || S.exporting; });
   setText('t-label', n ? fmtHour(S.frames[S.fi], true) + (S.fi === n - 1 ? ' · latest' : '') : '');
-  const cap = S.view === 'station' ? 'Station models' + (S.style === 'contour' ? ' · isobars' : '') : V.name + (S.chg ? `, ${S.chg}-hour change` : '');
+  const cap = S.view === 'station' ? 'Station models' + (S.style === 'contour' ? ' · isobars' : '') : V.name + (S.anom ? ', departure from normal' : S.chg ? `, ${S.chg}-hour change` : '');
   $('cap').innerHTML = `<b>${escH(cap)}</b> · ${escH(MAP_REGIONS[S.region].label)}`;
   setText('src', 'Observations: NOAA ASOS / AWOS routine METARs via Iowa Environmental Mesonet. Plotted: curated airport stations; analysis: every reporting METAR station in and around the map, two-pass Barnes, values that disagree with all neighbours held back.'
+    + (S.anom ? ' Normals: 1991–2020, from the site\'s quality-controlled hourly ASOS archive — the same standard-time hour, averaged over the date ±7 days in each year; shown where a station has a complete record.' : '')
     + (S.radar ? ' Radar: NEXRAD composite reflectivity via IEM.' : '') + ' Coastline: Natural Earth / OpenStreetMap; state lines: U.S. Census Bureau. Weather symbols: OGC MetOcean DWG World Weather Symbols (CC BY 4.0).');
   syncURL();
 }
-function renderAll() { renderControls(); renderMap(); renderRank(); renderStation(); }
+function renderAll() { if (S.anom && S.frames.length && !normReady()) ensureNormals(); renderControls(); renderMap(); renderRank(); renderStation(); }
 
 // ── Rail: highest & lowest ──────────────────────────
 function renderRank() {
   const el = $('rank'), view = S.view === 'station' ? 'temp' : S.view, V = VIEWS[view];
-  setText('rank-t', S.chg && S.view !== 'station' ? `Largest ${S.chg}-hour change` : 'Highest & lowest');
+  setText('rank-t', S.anom ? 'Departure from normal' : S.chg && S.view !== 'station' ? `Largest ${S.chg}-hour change` : 'Highest & lowest');
+  if (S.state === 'ready' && S.fi >= 0 && !anomReady()) { el.innerHTML = `<div class="rk-empty">${NORM.err ? 'Normals unavailable' : 'Loading normals…'}</div>`; setText('rank-sub', ''); return; }
   if (S.state !== 'ready' || S.fi < 0) { el.innerHTML = `<div class="rk-empty">${S.state === 'loading' ? 'Loading…' : S.state === 'error' ? 'Unavailable' : 'No reports'}</div>`; setText('rank-sub', ''); return; }
   const H = S.frames[S.fi], G = S.geom, saveV = S.view; S.view = view;
   const bad = qcSet(S.fi), es = [];
@@ -1033,6 +1107,11 @@ function renderStation() {
   let h = `<div class="st-name">${escH(s ? s.name : S.sel)}</div><div class="st-sub">${escH(S.sel)}${s && s.st ? ' · ' + escH(s.st) : ''}${cc}</div>`;
   if (!o || !o.raw) { box.innerHTML = h + '<div class="rk-empty">No report this hour.</div>'; setText('st-time', ''); return; }
   const D = OBS.decodeMetar(o.raw, { name: s.name, st: s.st, t: o.t, fmtTime: fmtClock });
+  if (S.anom && anomReady()) {
+    const V = VIEWS[S.view], n = normalFor(s.id, S.frames[S.fi], S.view), v = V.get(o.ob);
+    h += n == null ? `<div class="st-norm">No 1991–2020 normal for this station</div>`
+      : `<div class="st-norm">${escH(V.name)} normal for ${escH(fmtHour(S.frames[S.fi]).replace(/ [A-Z]{2,4}$/, ''))}: ${n.toFixed(1)}°F${v != null ? ` · <b>${(v - n >= 0 ? '+' : '−') + Math.abs(v - n).toFixed(1)}°</b>` : ''}</div>`;
+  }
   h += `<div class="sm-box" id="sm-box"><canvas id="sm-cv"></canvas></div><div class="metar-raw">${escH(o.raw)}</div>`
     + D.rows.map((R, r) => `<div class="md-row${R.parts.length ? '' : ' plain'}"><span class="md-tok">${escH(D.tok.filter(t => t.r === r).map(t => t.s).join(' '))}</span><span class="md-txt"><b>${escH(R.label)}</b>${escH(R.text)}</span></div>`).join('');
   box.innerHTML = h; setText('st-time', fmtClock(o.t));
@@ -1056,14 +1135,14 @@ function play() {
 // ═══════════════════════════════════════════════════
 // EXPORTS
 // ═══════════════════════════════════════════════════
-function title() { return 'Surface Weather Map — ' + (S.view === 'station' ? 'Station Models' : VIEWS[S.view].name + (S.chg ? `, ${S.chg}-hour change` : '')); }
-function credits() { return 'Observations: NOAA ASOS / AWOS via Iowa Environmental Mesonet' + (S.radar ? '; radar: NEXRAD via IEM' : '') + '  ·  contextclimate.io'; }
+function title() { return 'Surface Weather Map — ' + (S.view === 'station' ? 'Station Models' : VIEWS[S.view].name + (S.anom ? ', departure from 1991–2020 normal' : S.chg ? `, ${S.chg}-hour change` : '')); }
+function credits() { return 'Observations: NOAA ASOS / AWOS via Iowa Environmental Mesonet' + (S.anom ? '; normals: 1991–2020 hourly ASOS archive' : '') + (S.radar ? '; radar: NEXRAD via IEM' : '') + '  ·  contextclimate.io'; }
 function compose(c, AW, AH, fi, G, base, rad) {
   const PAD = 24, HDR = 96, FTR = 40, LEG = S.view === 'station' ? 40 : 48, mw = AW - 2 * PAD, mh = AH - HDR - FTR - LEG;
   c.fillStyle = '#1E2320'; c.fillRect(0, 0, AW, AH); c.fillStyle = C_ACC; c.fillRect(0, 0, AW, 4);
   c.textBaseline = 'alphabetic'; c.textAlign = 'left'; c.fillStyle = C_MUTE; c.font = '700 13px ' + MONO; c.fillText('CONTEXTCLIMATE · SURFACE WEATHER MAP', PAD, 28);
   c.fillStyle = CREAM; c.font = 'bold 27px ' + SERIF; c.fillText(title().replace('Surface Weather Map — ', ''), PAD, 62);
-  c.fillStyle = C_SEC; c.font = '16px ' + SANS; c.fillText(MAP_REGIONS[S.region].label + (S.style === 'contour' && S.view !== 'gust' ? ' · ' + (S.view === 'station' ? 'isobars' : (S.chg ? 'contours' : VIEWS[S.view].iso.toLowerCase())) : ''), PAD, 86);
+  c.fillStyle = C_SEC; c.font = '16px ' + SANS; c.fillText(MAP_REGIONS[S.region].label + (S.style === 'contour' && S.view !== 'gust' ? ' · ' + (S.view === 'station' ? 'isobars' : (S.chg || S.anom ? 'contours' : VIEWS[S.view].iso.toLowerCase())) : ''), PAD, 86);
   c.textAlign = 'right'; c.fillStyle = CREAM; c.font = '700 26px ' + MONO; c.fillText(fmtHour(S.frames[fi]), AW - PAD, 62);
   c.fillStyle = C_SEC; c.font = '15px ' + MONO; c.fillText(new Date(S.frames[fi]).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: regionTZ() }), AW - PAD, 86);
   c.save(); c.translate(PAD, HDR); drawMap(c, mw, mh, fi, { G, base, radar: rad, reserved: [] }); c.restore();
@@ -1071,7 +1150,7 @@ function compose(c, AW, AH, fi, G, base, rad) {
   c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = C_MUTE; c.font = '13px ' + MONO; c.fillText(credits(), PAD, AH - 14);
   return { mw, mh };
 }
-const fileStem = () => `surface-map_${S.region}_${S.view}${S.chg ? '-' + S.chg + 'h' : ''}${S.style === 'contour' && S.view !== 'gust' ? '-contours' : ''}`;
+const fileStem = () => `surface-map_${S.region}_${S.view}${S.anom ? '-anomaly' : S.chg ? '-' + S.chg + 'h' : ''}${S.style === 'contour' && S.view !== 'gust' ? '-contours' : ''}`;
 const utcTag = ms => new Date(ms).toISOString().slice(0, 13).replace('T', '-') + 'Z';
 async function exportPNG() {
   await document.fonts.ready;
@@ -1090,7 +1169,7 @@ async function exportAnim(fmt) {
     await document.fonts.ready;
     const AW = 1200, AH = 820, G = geom(AW - 48, AH - 96 - 40 - 48);
     let base = null; try { base = await loadBase(G); } catch (e) {}
-    const ks = S.frames.map((_, k) => k).filter(k => [...S.stations.values()].some(s => frameOb(s.id, S.frames[k])) && (!S.chg || S.full || S.chg <= 3));
+    const ks = S.frames.map((_, k) => k).filter(k => [...S.stations.values()].some(s => frameOb(s.id, S.frames[k])) && (!S.chg || S.full || S.chg <= 3) && anomReady());
     const anim = { W: AW, H: AH, frames: ks.length,
       prepare: async i => { const k = ks[i]; let rad = null; if (S.radar) { rad = radarImg(k); await rad.p; } return { k, rad }; },
       draw(c, p) { c.save(); compose(c, AW, AH, p.k, G, base, p.rad); const N = ks.length; c.fillStyle = 'rgba(232,228,217,.1)'; c.fillRect(24, 92, AW - 48, 3); c.fillStyle = C_ACC; c.fillRect(24, 92, (AW - 48) * (ks.indexOf(p.k) + 1) / N, 3); c.restore(); } };
@@ -1530,6 +1609,7 @@ function syncURL() {
   const p = new URLSearchParams(location.search);
   p.set('region', S.region); p.set('view', S.view); p.set('style', S.style);
   if (S.chg) p.set('chg', S.chg); else p.delete('chg');
+  if (S.anom) p.set('anom', '1'); else p.delete('anom');
   if (S.radar) p.set('radar', '1'); else p.delete('radar');
   history.replaceState(null, '', location.pathname + '?' + p.toString());
 }
@@ -1539,14 +1619,15 @@ function init() {
   if (VIEWS[p.get('view')]) S.view = p.get('view');
   if (p.get('style') === 'contour') S.style = 'contour';
   if (CHGS.includes(+p.get('chg'))) S.chg = +p.get('chg');
+  if (p.get('anom') === '1' && hasAnom(S.view)) { S.anom = true; S.chg = 0; }
   S.radar = p.get('radar') === '1';
   $('view-tabs').innerHTML = VIEW_ORDER.map(v => `<button class="cc-tab" role="tab" data-v="${v}">${VIEWS[v].label}</button>`).join('');
   $('region').innerHTML = ['tristate', 'northeast', 'southeast', 'midwest', 'northernplains', 'southernplains', 'mountainwest', 'southwest', 'pacificnw', 'california', 'conus'].map(k => `<option value="${k}">${MAP_REGIONS[k].label === 'Continental US' ? 'National' : MAP_REGIONS[k].label}</option>`).join('');
   $('region').value = S.region;
-  $('chg-seg').innerHTML = CHGS.map(h => `<button class="cc-segmented-btn" data-h="${h}">${h ? h + ' h' : 'Now'}</button>`).join('');
-  $('view-tabs').addEventListener('click', e => { const b = e.target.closest('.cc-tab'); if (!b) return; S.view = b.dataset.v; if (S.view === 'station' || S.view === 'gust') S.chg = 0; renderAll(); });
+  $('chg-seg').innerHTML = CHGS.map(h => `<button class="cc-segmented-btn" data-h="${h}">${h ? h + ' h' : 'Now'}</button>`).join('') + '<button class="cc-segmented-btn" data-h="anom">Anomaly</button>';
+  $('view-tabs').addEventListener('click', e => { const b = e.target.closest('.cc-tab'); if (!b) return; S.view = b.dataset.v; if (S.view === 'station' || S.view === 'gust') S.chg = 0; if (!hasAnom(S.view)) S.anom = false; renderAll(); });
   $('style-seg').addEventListener('click', e => { const b = e.target.closest('.cc-segmented-btn'); if (!b) return; S.style = b.dataset.s; renderAll(); });
-  $('chg-seg').addEventListener('click', e => { const b = e.target.closest('.cc-segmented-btn'); if (!b || b.disabled) return; S.chg = +b.dataset.h; renderAll(); });
+  $('chg-seg').addEventListener('click', e => { const b = e.target.closest('.cc-segmented-btn'); if (!b || b.disabled) return; if (b.dataset.h === 'anom') { S.anom = true; S.chg = 0; } else { S.anom = false; S.chg = +b.dataset.h; } renderAll(); });
   $('radar-btn').addEventListener('click', () => { S.radar = !S.radar; renderAll(); });
   $('region').addEventListener('change', e => { S.region = e.target.value; loadRegion(); });
   $('t-range').addEventListener('input', e => { stop(); setFrame(+e.target.value); });
