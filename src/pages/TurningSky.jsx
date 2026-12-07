@@ -4,7 +4,7 @@ export default function TurningSky() {
       <iframe
         src="/the-turning-sky.html"
         title="The Turning Sky"
-        style={{ width: '100%', height: 'calc(100vh - 56px)', border: 'none', display: 'block' }}
+        style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
       />
     </div>
   )
