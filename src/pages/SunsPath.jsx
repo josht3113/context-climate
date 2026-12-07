@@ -7,7 +7,7 @@ export default function SunsPath() {
       <iframe
         src={`/the-suns-path.html${search}`}
         title="The Sun's Path"
-        style={{ width: '100%', height: 'calc(100vh - 56px)', border: 'none', display: 'block' }}
+        style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
       />
     </div>
   )
