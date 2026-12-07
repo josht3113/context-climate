@@ -4,7 +4,7 @@ export default function FoucaultPendulum() {
       <iframe
         src="/foucault-pendulum.html"
         title="Foucault Pendulum"
-        style={{ width: '100%', height: 'calc(100vh - 56px)', border: 'none', display: 'block' }}
+        style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
       />
     </div>
   )
