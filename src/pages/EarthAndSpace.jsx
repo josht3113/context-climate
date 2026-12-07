@@ -382,8 +382,8 @@ const SECTIONS = [
           {
             tags:        ['Natural Law', 'Interactive'],
             title:       'The Inverse Square Law',
-            description: 'See how gravity, solar irradiance, and starlight all weaken with the square of distance.',
-            footerTags:  ['Gravity', 'Solar Irradiance', 'Starlight'],
+            description: "Measure a campfire's heat, judge distance from a lantern's brightness, and test which force law fits the planets.",
+            footerTags:  ['Radiant Heat', 'Standard Candles', 'Gravity', 'Orbits'],
             to:          '/earthandspace/inverse-square-law',
             thumb:       '/InverseSquareLaw_thumbnail.png',
             status:      'live',
