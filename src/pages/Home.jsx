@@ -175,8 +175,8 @@ const SECTIONS = [
       {
         tags:       ['US Cities', 'Updates Daily'],
         title:      'Climate Record Explorer',
-        description:'Rankings, extremes, threshold counts, and first/last dates from the full daily record of 400+ long-term U.S. stations — any statistic, any season or date range, as charts and sortable tables.',
-        footerTags: ['Temperature', 'Precip', 'Snow', 'Degree Days'],
+        description:'Rankings, extremes, threshold counts, and first/last dates for 500+ U.S. stations from daily records and hourly observations — any statistic, any season or date range, with ENSO phase, season-so-far and hour-of-day views.',
+        footerTags: ['Temperature', 'Precip', 'Snow', 'Hourly', 'ENSO'],
         to:         '/climate-explorer',
         thumb:      '/ClimateExplorer_thumbnail.png',
       },
