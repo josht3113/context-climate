@@ -488,8 +488,8 @@ const SECTIONS = [
       {
         tags:       ['Solar Activity', 'Live + Historical', 'Interactive'],
         title:      'Solar Output',
-        description:'The Sun\'s total energy output across the 11-year solar cycle, paired with a live look at how much of that energy is actually reaching the ground at Islip right now versus what\'s typical for the date.',
-        footerTags: ['TSI', 'Live Irradiance', 'LASP · Open-Meteo'],
+        description:'The Sun\'s energy from space to the ground — satellite-measured total irradiance since 1978, how each wavelength changes over the cycle, every step from the Sun to your town, live GOES satellite sunlight for any station against its typical day, and solar forcing beside greenhouse gases.',
+        footerTags: ['TSI', 'Live Satellite Sunlight', 'Spectrum', 'Forcing'],
         to:         '/solar-output',
         thumb:      '/SolarOutput_thumbnail.png',
       },

@@ -1,31 +1,16 @@
-// Wraps the standalone public/solar-output.html tool (Core Sample design
-// system, two panels: TSI solar-cycle context + live surface irradiance
-// at Islip). Iframe pattern matches the site's other standalone-HTML tools.
+import { useLocation } from 'react-router-dom'
 
+// Solar Output: the Sun's energy and what happens to it on the way to the ground.
+// Full-window frame; passes ?tab=…&p=… through so links can open a specific view.
 export default function SolarOutput() {
+  const search = useLocation().search
   return (
-    <div className="page-container">
-
-      <section className="page-hero">
-        <p className="page-eyebrow">Solar</p>
-        <h1 className="page-title">Solar Output</h1>
-        <p className="page-subtitle">
-          The Sun's total energy output across the 11-year solar cycle, plus a live look
-          at how much of that energy is actually reaching the ground right now.
-        </p>
-      </section>
-
+    <div style={{ position: 'fixed', top: '56px', left: 0, right: 0, bottom: 0 }}>
       <iframe
-        src={`${import.meta.env.BASE_URL}solar-output.html`}
+        src={`${import.meta.env.BASE_URL}solar-output.html${search}`}
+        style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
         title="Solar Output"
-        style={{
-          width: '100%',
-          height: '1100px',
-          border: 'none',
-          display: 'block',
-        }}
       />
-
     </div>
   )
 }
