@@ -1020,7 +1020,7 @@ const todayKey = () => new Date().toISOString().slice(0, 10);
 // ACIS id: the ThreadEx thread, or for a roster airport without one, the airport's own record.
 const acisSid = st => (st.isAir ? (/^K[A-Z0-9]{3}$/.test(st.id) ? st.id.slice(1) : st.id) : st.id + 'thr');
 async function fetchRecord(st) {
-  const sid = acisSid(st), key = 'v2:' + sid;
+  const sid = acisSid(st), key = 'v3:' + sid;
   if (memCache.has(key)) return memCache.get(key);
   const c = await idbGet(key);
   let json = c && c.day === todayKey() ? c.json : null;
@@ -1030,7 +1030,7 @@ async function fetchRecord(st) {
       if (k) await new Promise(r => setTimeout(r, 600 * 2 ** k));
       try {
         const res = await fetch(ACIS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sid, sdate: 'por', edate: 'por', elems: CX.ELEMS.map(name => ({ name })).concat(CX.NORMS.map(name => ({ name, normal: '1' }))), meta: ['name', 'state', 'valid_daterange'] }) });
+          body: JSON.stringify({ sid, sdate: 'por', edate: 'por', elems: CX.ELEMS.map(name => ({ name })).concat(CX.NORMS.map(name => ({ name, normal: '1', prec: 1 }))), meta: ['name', 'state', 'valid_daterange'] }) });
         if (!res.ok) { err = new Error('ACIS HTTP ' + res.status); if (res.status < 500 && res.status !== 429 && res.status !== 408) break; continue; }
         const j = await res.json();
         if (!j.data || !j.data.length) { err = new Error(j.error || 'No data for this station'); break; }
@@ -1325,7 +1325,9 @@ async function fetchLive(id, y1) {
   for (let k = 0; k < 4; k++) {
     if (k) await new Promise(r => setTimeout(r, 1200 * 2 ** (k - 1)));
     try {
-      const r = await fetch(url, { cache: 'no-store' });
+      // a stalled request is abandoned and retried rather than left pending
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 60000);
+      const r = await fetch(url, { cache: 'no-store', signal: ac.signal }).finally(() => clearTimeout(to));
       if (!r.ok) { err = new Error('IEM HTTP ' + r.status); if (r.status < 500 && r.status !== 429 && r.status !== 408) break; continue; }
       return await r.text();
     } catch (e) { err = e; }
