@@ -172,6 +172,7 @@
       <div class="cc-scene-head" id="head">
         <button class="tbtn" id="trailBtn" aria-pressed="false"><span class="dot"></span>Star trails</button>
         <button class="tbtn" id="ghostBtn" aria-pressed="false"><span class="dot"></span>Start position</button>
+        <button class="tbtn" id="pointerBtn" aria-pressed="false"><span class="dot"></span>Pointer stars</button>
         <button class="tbtn" id="planetBtn" aria-pressed="false"><span class="dot"></span>Planets</button>
         <button class="tbtn" id="gridBtn" aria-pressed="false"><span class="dot"></span>Grid</button>
         <button class="tbtn" id="labelBtn" aria-pressed="false"><span class="dot"></span>More labels</button>
@@ -386,7 +387,7 @@ function viewDefault(){ return facingFor(LAT>=0?180:0); }
 // One Night: 6 PM → 6 AM standard time on the chosen date.  One Year: 9 PM standard time, day by day.
 function todayIdx(){ const n=easternStd(); return Math.max(0,Math.min(NDAYS-1,dayOf(n.getUTCMonth(),n.getUTCDate()))); }
 let mode='night', t=0, day=todayIdx(), yearF=day, playing=false, speed=1;
-let trails=false, ghost=false, planetsOn=false, locked=false, gridOn=false, moreLabels=false;
+let trails=false, ghost=false, pointers=false, planetsOn=false, locked=false, gridOn=false, moreLabels=false;
 function nightDate(d,tt){ return new Date(YEAR_BASE + d*86400000 + (18 + 12*tt - TZ)*3600000); }
 function currentDate(){ return nightDate(day, mode==='night'?t:0.25); }
 function refDate(){ return mode==='night' ? nightDate(day,0) : nightDate(0,0.25); }
@@ -425,7 +426,16 @@ const rgb=c=>'rgb('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+'
 const rgba=(c,a)=>'rgba('+Math.round(c[0])+','+Math.round(c[1])+','+Math.round(c[2])+','+a+')';
 const GOLD='rgba(245,163,64,0.9)', LAV='#C4B5F2', PLANET_LABEL='#FFD3A3';
 const DIPPER={paths:[[[206.885,49.313],[200.981,54.925],[193.507,55.960],[183.857,57.033],[165.932,61.751],[165.460,56.382],[178.457,53.695],[183.857,57.033]].map(p=>precess(p[0],p[1]))]};
-const DUBHE=P2(165.932,61.751), ACRUX=P2(186.65,-63.10);
+const DUBHE=P2(165.932,61.751), MERAK=P2(165.460,56.382), ACRUX=P2(186.65,-63.10);
+// pointer stars: the great circle from Merak through Dubhe, run out five Merak–Dubhe gaps past Dubhe
+const POINTER=(()=>{
+  const u=(ra,dec)=>{ const a=ra*D2R, d=dec*D2R; return [Math.cos(d)*Math.cos(a), Math.cos(d)*Math.sin(a), Math.sin(d)]; };
+  const M=u(MERAK.ra,MERAK.dec), Dv=u(DUBHE.ra,DUBHE.dec), c=dot(M,Dv), T0=[Dv[0]-c*M[0],Dv[1]-c*M[1],Dv[2]-c*M[2]], tl=Math.hypot(...T0), T=T0.map(x=>x/tl);
+  const gap=Math.acos(c);
+  const at=a=>{ const v=[M[0]*Math.cos(a)+T[0]*Math.sin(a), M[1]*Math.cos(a)+T[1]*Math.sin(a), M[2]*Math.cos(a)+T[2]*Math.sin(a)];
+    return {ra:(Math.atan2(v[1],v[0])*R2D+360)%360, dec:Math.asin(v[2])*R2D}; };
+  return {gap, at};
+})();
 const CRUX=SKY.cons.find(c=>c.id==='Cru');
 const MERIDIAN_GHOST_SET=['Ori','Tau','Gem','CMa','Cnc','Leo','Vir','Crv','Boo','Sco','Sgr','Aql','Lyr','Cyg','Peg','And','Per','Aur'];
 // ── sky palette by Sun altitude ──
@@ -541,6 +551,7 @@ function render(){
   if(trails && mode==='night') drawTrails();
   let mGhost=null;
   if(ghost && skyTurn(jd,rjd)>0.5){ drawPoleGhost(jd,rjd); mGhost=pickMeridianGhost(rjd); if(mGhost){ drawGhostLines(mGhost,rjd); drawGhostTrack(mGhost,jd,rjd); } }
+  _ptr=pointers&&LAT>=0?drawPointers(jd):null;
   drawConLines(jd);
   for(const st of SKY.stars){ const q=skyVec(st[0],st[1],jd); if(q.alt<0) continue; const p=GP(q.v); if(onScreen(p)) drawStar(p.x,p.y,st[2],st[3]); }
   const planets=planetsOn?drawPlanets(jd):[];
@@ -550,7 +561,8 @@ function render(){
 
   drawLandscape(land,dim);
 
-  // labels: fixed markers first, then the rest steer around them
+  // labels: fixed markers first, then the rest steer around them; the pointer line counts as taken space
+  if(_ptr) for(const q of _ptr.pts) _labels.push({x0:q.x-3,y0:q.y-3,x1:q.x+3,y1:q.y+3});
   for(let az=0; az<360; az+=45){
     const p=GP(vec(-2.6,az)); if(!p) continue;
     const big=az%90===0;
@@ -560,6 +572,7 @@ function render(){
   }
   drawZenith();
   labelPolaris(jd);
+  if(_ptr) labelPointers(_ptr);
   drawPole();
   if(sunP&&onScreen(sunP)) placeLabel('Sun',sunP.x+(sunP.x>CW-80?-16:16),sunP.y,{align:sunP.x>CW-80?'right':'left',font:'600 17px "Public Sans"',fill:'rgba(255,224,150,0.95)',force:true});
   if(ghost && skyTurn(jd,rjd)>0.5) labelGhosts(jd,rjd,mGhost);
@@ -659,7 +672,9 @@ function labelPolaris(jd){
   const q=skyVec(POLARIS.ra,POLARIS.dec,jd); if(q.alt<-0.5) return;
   const p=GP(q.v); if(!onScreen(p)) return;
   ctx.beginPath(); ctx.arc(p.x,p.y,9,0,6.283); ctx.strokeStyle='rgba(255,255,255,0.75)'; ctx.lineWidth=1.3; ctx.stroke();
-  placeLabel('Polaris '+Math.max(0,q.alt).toFixed(1)+'°',p.x+14,p.y,{align:'left',font:'600 17px "Public Sans"',fill:'rgba(255,255,255,0.92)',force:true});
+  const t='Polaris '+Math.max(0,q.alt).toFixed(1)+'°', o={font:'600 17px "Public Sans"',fill:'rgba(255,255,255,0.92)'};
+  if(_ptr){ for(const d of [[14,0,'left'],[0,20,'center'],[0,-20,'center'],[-14,0,'right']]) if(placeLabel(t,p.x+d[0],p.y+d[1],{...o,align:d[2]})) return; }   // keep clear of the pointer line
+  placeLabel(t,p.x+14,p.y,{...o,align:'left',force:true});
 }
 // the celestial pole the sky turns around: a small cross, labeled on the side away from Polaris
 function drawPole(){
@@ -674,6 +689,7 @@ function labelStars(jd){
   const list=[...SKY.named].sort((a,b)=>a.mag-b.mag);
   for(const n of list){
     if(n.name==='Polaris') continue;
+    if(_ptr&&(n.name==='Merak'||n.name==='Dubhe')) continue;
     if(!moreLabels && !KEY_STARS.includes(n.name)) continue;
     if(moreLabels && n.mag>2.6 && !KEY_STARS.includes(n.name)) continue;
     const q=skyVec(n.ra,n.dec,jd); if(q.alt<2) continue;
@@ -719,6 +735,49 @@ function drawTrails(){
 
 // ── start position ──
 function refTag(){ return mode==='night' ? fmtLocal(refDate()).hourOnly : 'JAN 1'; }
+// ── pointer stars: the Big Dipper picked out, the Merak–Dubhe gap, and that gap laid off five times toward Polaris ──
+const PTR_COL='#FFD98A';
+let _ptr=null;                                   // this frame's pointer overlay (null when off)
+function drawPointers(jd){
+  const P=(ra,dec)=>{ const q=skyVec(ra,dec,jd); return q.alt>=0?GP(q.v):null; };
+  ctx.save(); ctx.lineJoin='round'; ctx.lineCap='round';
+  // Big Dipper figure, brighter than the other figures
+  ctx.strokeStyle='rgba(232,228,217,0.8)'; ctx.lineWidth=1.8;
+  for(const seg of DIPPER.paths){ ctx.beginPath(); let on=false; for(const pt of seg){ const p=P(pt[0],pt[1]); if(!p){on=false;continue;} if(!on){ctx.moveTo(p.x,p.y);on=true;} else ctx.lineTo(p.x,p.y); } ctx.stroke(); }
+  const pts=[];
+  const line=(a0,a1,dash,w)=>{ ctx.setLineDash(dash); ctx.lineWidth=w; ctx.strokeStyle=PTR_COL; ctx.beginPath(); let on=false;
+    for(let a=a0;a<=a1+1e-9;a+=0.25*D2R){ const s=POINTER.at(Math.min(a,a1)), p=P(s.ra,s.dec); if(!p){on=false;continue;} pts.push(p); if(!on){ctx.moveTo(p.x,p.y);on=true;} else ctx.lineTo(p.x,p.y); }
+    ctx.stroke(); ctx.setLineDash([]); };
+  const g=POINTER.gap, end=6*g;
+  line(0,g,[],3);                                            // the pointer gap itself
+  line(g,end,[7,6],1.8);                                     // laid off five more times
+  // tick at each gap, numbered from Dubhe
+  const ticks=[];
+  for(let k=1;k<=5;k++){
+    const s=POINTER.at((k+1)*g), s2=POINTER.at((k+1)*g+0.3*D2R), p=P(s.ra,s.dec), p2=P(s2.ra,s2.dec); if(!p||!p2) continue;
+    const L=Math.hypot(p2.x-p.x,p2.y-p.y)||1, nx=-(p2.y-p.y)/L, ny=(p2.x-p.x)/L;
+    ctx.strokeStyle=PTR_COL; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(p.x-nx*6,p.y-ny*6); ctx.lineTo(p.x+nx*6,p.y+ny*6); ctx.stroke();
+    ticks.push({k,x:p.x,y:p.y,nx,ny});
+  }
+  // rings on the two pointer stars
+  const rings=[];
+  for(const st of [{n:'Merak',s:MERAK},{n:'Dubhe',s:DUBHE}]){ const p=P(st.s.ra,st.s.dec); if(!onScreen(p)) continue;
+    ctx.beginPath(); ctx.arc(p.x,p.y,9,0,6.283); ctx.strokeStyle=PTR_COL; ctx.lineWidth=1.6; ctx.stroke(); rings.push({n:st.n,x:p.x,y:p.y}); }
+  ctx.restore();
+  const pm=P(MERAK.ra,MERAK.dec), pd=P(DUBHE.ra,DUBHE.dec), gapPx=pm&&pd?Math.hypot(pm.x-pd.x,pm.y-pd.y):99;
+  return {ticks,rings,pts,gapPx};
+}
+function labelPointers(o){
+  for(const r of o.rings){
+    const right=r.x>CW-120;
+    for(const d of [[right?-14:14,0],[right?14:-14,0],[0,-20],[0,20]]){
+      const al=d[0]>0?'left':d[0]<0?'right':'center';
+      if(placeLabel(r.n,r.x+d[0],r.y+d[1],{align:al,font:'600 17px "Public Sans"',fill:PTR_COL})) break; }
+  }
+  if(o.gapPx<18) return;                                     // too small to number (all-sky)
+  for(const t of o.ticks){ if(!onScreen(t)) continue;
+    for(const sg of [1,-1]) if(placeLabel(String(t.k),t.x+t.nx*16*sg,t.y+t.ny*16*sg,{align:'center',font:'700 15px "Courier Prime"',fill:PTR_COL,pad:2})) break; }
+}
 function drawGhostLines(c,rjd){
   ctx.save(); ctx.setLineDash([6,4]); ctx.lineWidth=1.6; ctx.strokeStyle='rgba(232,228,217,0.6)';
   for(const seg of c.paths){ ctx.beginPath(); let on=false;
@@ -865,6 +924,7 @@ document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',(
 function bindToggle(id,get,set){ $(id).addEventListener('click',()=>{ set(!get()); syncViewBtns(); render(); }); }
 bindToggle('trailBtn',()=>trails,v=>trails=v);
 bindToggle('ghostBtn',()=>ghost,v=>ghost=v);
+bindToggle('pointerBtn',()=>pointers,v=>pointers=v);
 bindToggle('planetBtn',()=>planetsOn,v=>planetsOn=v);
 bindToggle('gridBtn',()=>gridOn,v=>gridOn=v);
 bindToggle('labelBtn',()=>moreLabels,v=>moreLabels=v);
@@ -902,9 +962,10 @@ function syncViewBtns(){
   $('shackle').setAttribute('d',locked?'M5 7.5V5a3 3 0 0 1 6 0v2.5':'M5 7.5V5a3 3 0 0 1 6 0');
   canvas.classList.toggle('rotating',!locked);
   resetBtn.hidden=locked||viewIsDefault();
+  $('pointerBtn').disabled=LAT<0;                            // Polaris is below the horizon south of the equator
   const sk=$('skyBtn'); sk.classList.toggle('on',G.sky); sk.setAttribute('aria-pressed',G.sky);
   $('faceBar').classList.toggle('corner',G.sky);            // the all-sky circle needs the bottom center
-  for(const [id,on] of [['trailBtn',trails&&mode==='night'],['ghostBtn',ghost],['planetBtn',planetsOn],['gridBtn',gridOn],['labelBtn',moreLabels]]){ $(id).classList.toggle('on',on); $(id).setAttribute('aria-pressed',on); }
+  for(const [id,on] of [['trailBtn',trails&&mode==='night'],['ghostBtn',ghost],['pointerBtn',pointers&&LAT>=0],['planetBtn',planetsOn],['gridBtn',gridOn],['labelBtn',moreLabels]]){ $(id).classList.toggle('on',on); $(id).setAttribute('aria-pressed',on); }
   document.querySelectorAll('[data-face]').forEach(b=>b.classList.toggle('on',!G.sky&&Math.abs(((G.az-parseFloat(b.dataset.face))%360+540)%360-180)<1));
   $('hint').innerHTML='<b>Space</b> or <b>click</b> the sky: next '+(mode==='night'?'hour':'half month')+(locked?'':' &middot; <b>drag</b> to look around');
 }
@@ -1247,11 +1308,12 @@ function loop(ts){
   last=ts; requestAnimationFrame(loop);
 }
 
-// ── deep links: ?lat=40.8 · ?mode=year · ?face=n|e|s|w|sky · ?day=1–366 (day of the year) ──
+// ── deep links: ?lat=40.8 · ?mode=year · ?face=n|e|s|w|sky · ?day=1–366 (day of the year) · ?pointers=1 ──
 function applyLink(){
   const q=new URLSearchParams(location.search), lat=parseFloat(q.get('lat')), d=parseInt(q.get('day'),10), f=(q.get('face')||'').toLowerCase();
   if(!isNaN(lat)) LAT=Math.max(-90,Math.min(90,lat));
   if(!isNaN(d)&&d>=1&&d<=NDAYS){ day=d-1; yearF=day; }
+  if(q.get('pointers')==='1') pointers=true;
   return {mode:q.get('mode')==='year'?'year':'night', face:f};
 }
 
@@ -1271,7 +1333,7 @@ if(document.fonts&&document.fonts.ready) document.fonts.ready.then(render);
 // testing hook
 window.__TS={get s(){ return {mode,t,day,LAT,G:{...G},planetsOn,trails,ghost,CW,CH,GS,Y,NDAYS}; },
   set(o){ if('lat' in o) setLat(o.lat); if('mode' in o) setMode(o.mode); if('day' in o){ day=o.day; yearF=Math.max(0,day); } if('t' in o) t=o.t;
-    if('planetsOn' in o) planetsOn=o.planetsOn; if('trails' in o) trails=o.trails; if('ghost' in o) ghost=o.ghost;
+    if('planetsOn' in o) planetsOn=o.planetsOn; if('trails' in o) trails=o.trails; if('ghost' in o) ghost=o.ghost; if('pointers' in o) pointers=o.pointers;
     if('gridOn' in o) gridOn=o.gridOn; if('moreLabels' in o) moreLabels=o.moreLabels;
     if('face' in o) G=o.face==='sky'?Object.assign(viewDefault(),{sky:true}):facingFor(o.face);
     syncAll(); syncViewBtns(); render(); },
