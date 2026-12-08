@@ -368,8 +368,8 @@ const SECTIONS = [
       {
         tags:       ['ENSO History', 'El Niño / La Niña'],
         title:      'ENSO Analog Spaghetti',
-        description:'Every historical El Niño and La Niña trajectory overlaid on a single 24-month window with the current event bold on top. Compare past years to today at a glance.',
-        footerTags: ['Niño 3.4', 'ONI', 'Analogs', '1870–Present'],
+        description:'Every El Niño and La Niña since 1870 on one 30-month window with the current event on top — the closest analogs, where they went next, and what followed the next winter.',
+        footerTags: ['RONI', 'Analogs', 'Next Winter', '1870–Present'],
         to:         '/enso-spaghetti',
         thumb:      '/enso-analog-spaghetti_thumbnail.png',
       },
