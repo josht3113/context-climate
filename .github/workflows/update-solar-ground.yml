@@ -1,0 +1,43 @@
+name: Update Solar Ground Baseline
+# NSRDB typical-day baseline for every roster station (resumable backfill: ~2,000
+# station-years a day until 374 × 27 are cached, then a cheap no-op), plus the
+# monthly satellite-vs-USCRN calibration used by the Solar Output Ground tab.
+# Needs repository secrets NLR_API_KEY and NLR_EMAIL (developer.nlr.gov).
+on:
+  schedule:
+    - cron: '13 4 * * *'
+  workflow_dispatch:
+    inputs:
+      calibrate: { description: 'Rebuild the USCRN calibration', type: boolean, default: false }
+permissions:
+  contents: write
+concurrency:
+  group: solar-ground
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      NLR_API_KEY: ${{ secrets.NLR_API_KEY }}
+      NLR_EMAIL: ${{ secrets.NLR_EMAIL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: NSRDB baseline backfill
+        if: env.NLR_API_KEY != ''
+        run: python3 scripts/build_solar_ground.py --key "$NLR_API_KEY" --email "$NLR_EMAIL" --budget 1900
+      - name: USCRN calibration (1st of the month, when missing, or on request)
+        run: |
+          if [ "${{ github.event.inputs.calibrate }}" = "true" ] || [ "$(date -u +%d)" = "01" ] || [ ! -f public/data/solar-ground/calibration.json ]; then
+            python3 scripts/solar_referee.py /tmp/referee.json --workers 6 --nsrdb-key "$NLR_API_KEY" --nsrdb-email "$NLR_EMAIL" --nsrdb-n 40
+            python3 scripts/solar_calibration.py /tmp/referee.json public/data/solar-ground/calibration.json
+          fi
+      - name: Commit
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/solar-ground-cache public/data/solar-ground 2>/dev/null || true
+          git diff --cached --quiet && echo "no change" || (git commit -m "data: solar ground baseline [automated]" && (git push || (git pull --rebase && git push)))

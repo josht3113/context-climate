@@ -1,0 +1,36 @@
+name: Update Solar Output Data
+# Daily: TSI composite + TIM instruments (TSIS-1 posts ~5 days in arrears), NRLTSI2,
+# SILSO daily sunspots, NRLSSI2 spectra, UV/radio proxies, IGCC forcing.
+# Replaces fetch-tsi.yml (monthly NRLTSI2-only file).
+on:
+  schedule:
+    - cron: '41 9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Build solar-output.json
+        run: python3 scripts/build_solar_output.py /tmp/solar-output.json
+      - name: Commit if the data changed
+        run: |
+          python3 - <<'PY'
+          import json, os, shutil
+          new = json.load(open('/tmp/solar-output.json')); p = 'public/data/solar-output.json'
+          old = json.load(open(p)) if os.path.exists(p) else {}
+          strip = lambda d: {k: v for k, v in d.items() if k != 'generated'}
+          if strip(new) != strip(old):
+              shutil.copy('/tmp/solar-output.json', p); print('changed')
+          else:
+              print('unchanged')
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add public/data/solar-output.json
+          git diff --cached --quiet && echo "no change" || (git commit -m "data: solar output (TSI, spectrum, forcing) [automated]" && git push)
