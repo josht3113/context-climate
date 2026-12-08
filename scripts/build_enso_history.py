@@ -17,6 +17,10 @@ Monthly series, Jan 1870 → latest month, °C unless noted:
   trop   20°S–20°N mean SST anomaly, 1991–2020 base (HadISST)
   n3, n4 Niño 3 / Niño 4 anomalies, 1991–2020 (HadISST to 1981, OISST from 1982)
   soi    Southern Oscillation Index, BOM (Troup) units, from 1876
+  trend  quadratic trend of the 20°S–20°N mean, fitted 1870 → last full year
+  tadj / tadj3   trend-adjusted Niño 3.4 = fixed − trend, after Paul E. Roundy
+                 (University at Albany): removes the long-term warming of the
+                 tropics without removing the event's own warming of them
 
 plus CPC's weekly Niño 3.4 (relative and traditional) and the official RONI
 outlook (percentiles for 9 seasons).
@@ -362,6 +366,22 @@ def main():
 
     s_trop = [H["trop"][k] if k < nH and np.isfinite(H["trop"][k]) else None for k in range(n)]
 
+    # Trend-adjusted Niño 3.4 (after P. E. Roundy): subtract only the slow,
+    # quadratic warming of the tropical mean, fitted through the last full year.
+    full = [y for y in range(Y0, Y0 + nH // 12 + 1)
+            if all(idx(y, m) < nH and np.isfinite(H["trop"][idx(y, m)]) for m in range(1, 13))]
+    fit_end = max(full)
+    kk = np.arange(idx(fit_end, 12) + 1)
+    tt = Y0 + (kk + 0.5) / 12
+    msk = np.isfinite(H["trop"][kk])
+    coef = np.polyfit(tt[msk] - 1950, H["trop"][kk][msk], 2)
+    trend_at = lambda k: float(np.polyval(coef, Y0 + (k + 0.5) / 12 - 1950))
+    s_trend = [trend_at(k) for k in range(n)]
+    s_tadj = [None if s_fixed[k] is None else s_fixed[k] - s_trend[k] for k in range(n)]
+    s_tadj3 = run3(s_tadj)
+    checks["trend_fit"] = {"through": fit_end, "coef_1950": [round(float(c), 8) for c in coef],
+                           "at_end": round(trend_at(n - 1), 3)}
+
     s_soi = [None] * n
     if soi is not None:
         for k, v in soi.items():
@@ -379,6 +399,7 @@ def main():
     series = {
         "rel": s_rel, "trad": s_trad, "rel3": s_rel3, "trad3": s_trad3, "fixed": s_fixed,
         "trop": s_trop, "n3": s_n3, "n4": s_n4, "soi": s_soi,
+        "trend": s_trend, "tadj": s_tadj, "tadj3": s_tadj3,
     }
     series = {k: [r2(v) if v is not None else None for v in arr] for k, arr in series.items()}
     # SOI is in BOM units (one decimal)
@@ -396,6 +417,7 @@ def main():
         "series": series,
         "weekly": {"rel": wk_rel if wk_rel is not None else prev.get("weekly", {}).get("rel"),
                    "trad": wk_trad if wk_trad is not None else prev.get("weekly", {}).get("trad")},
+        "trend_fit": checks["trend_fit"],
         "outlook": outlook if outlook is not None else prev.get("outlook"),
         "sources": {
             "rel": "CPC relative Niño 3.4 (ERSSTv6) from 1950; HadISST 1.1 (Niño 3.4 − 20°S–20°N mean) × scale before 1950",
@@ -403,6 +425,7 @@ def main():
             "official": "CPC RONI and ONI seasons from 1950",
             "fixed": "HadISST 1.1 before 1950, ERSSTv6 from 1950; 1991–2020 base",
             "trop": "HadISST 1.1, 20°S–20°N area-weighted mean; 1991–2020 base",
+            "tadj": "Niño 3.4 (fixed 1991–2020 base) minus the quadratic trend of the 20°S–20°N mean; after Paul E. Roundy, University at Albany",
             "flavor": "Niño 3 and Niño 4: HadISST 1.1 to 1981, NOAA OISST v2.1 (CPC) from 1982",
             "soi": "Bureau of Meteorology SOI (Troup)",
             "weekly": "CPC weekly OISST Niño 3.4 (relative and traditional), 1991–2020",
@@ -411,6 +434,9 @@ def main():
         },
         "checks": checks,
     }
+    # weekly trend-adjusted: the fixed-base weekly anomaly minus the trend for that month
+    wt = doc["weekly"].get("trad") or []
+    doc["weekly"]["tadj"] = [{"d": w["d"], "v": round(w["v"] - trend_at(idx(int(w["d"][:4]), int(w["d"][5:7]))), 2)} for w in wt]
     doc["version"] = hashlib.sha1(json.dumps(doc["series"]).encode() + json.dumps(doc["outlook"]).encode()
                                   + json.dumps(doc["weekly"]).encode()).hexdigest()[:10]
     with open(OUT, "w") as f:
