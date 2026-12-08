@@ -414,12 +414,12 @@ const SECTIONS = [
         thumb:      '/GlobalTemperatureContext_thumbnail.png',
       },
       {
-        tags:       ['Global Sample', 'Updates Weekly'],
-        title:      'Global Cloud Cover Trend',
-        description:'Global mean cloud cover from a 144-point equal-area ERA5 reanalysis sample, 1980 to present — tracking how planetary cloudiness is trending against the 1991–2020 baseline.',
-        footerTags: ['ERA5 Reanalysis', '144-Point Sample', '1980–Present'],
+        tags:       ['Global', 'Updates Monthly'],
+        title:      'Global Cloud Cover',
+        description:'Total, low, mid and high cloud from ERA5, 1979 to present — the global record by region, anomaly and trend maps for any year or month, and which latitudes are gaining or losing cloud.',
+        footerTags: ['ERA5 Reanalysis', 'Low · Mid · High', '1979–Present'],
         to:         '/global-cloud-cover-trend',
-        thumb:      '/CloudCoverTrend_thumbnail.png',
+        thumb:      '/GlobalCloudCover_thumbnail.png',
       },
       {
         tags:       ['Arctic', 'Antarctic', 'Global', 'Daily'],
