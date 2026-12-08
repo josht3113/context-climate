@@ -359,9 +359,9 @@ const SECTIONS = [
       },
       {
         tags:       ['ENSO History', 'El Niño / La Niña'],
-        title:      'ENSO History Heatmap',
-        description:'Monthly Niño 3.4 SST anomaly from 1870 to present — placing current ENSO conditions in historical context.',
-        footerTags: ['El Niño', 'Model Forecast', '1870–Present'],
+        title:      'ENSO History',
+        description:'Every El Niño and La Niña since 1870 on NOAA\'s Relative Oceanic Niño Index — the current event ranked against the record, with CPC\'s official outlook, event types and the long view.',
+        footerTags: ['RONI', 'CPC Outlook', '1870–Present'],
         to:         '/enso-heatmap',
         thumb:      '/ENSO_Heatmap_thumbnail.png',
       },

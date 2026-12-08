@@ -71,9 +71,51 @@ jobs:
           # 27 Jan 2021 — so it must not be used.
           fetch weekly "https://www.cpc.ncep.noaa.gov/data/indices/wksst9120.for"
 
+          # ENSO History tool (build_enso_history.py). Saved under the
+          # upstream file names; a missing one is carried over from the
+          # committed enso-history.json and fails the run.
+          C=https://www.cpc.ncep.noaa.gov/data/indices
+          fetch RONI.ascii       "$C/RONI.ascii.txt"
+          fetch Rnino34.ascii    "$C/Rnino34.ascii.txt"
+          fetch oni.ascii        "$C/oni.ascii.txt"
+          fetch rel_wksst9120    "$C/rel_wksst9120.txt"
+          fetch sstoi            "$C/sstoi.indices"
+          fetch soi.bom          "ftp://ftp.bom.gov.au/anon/home/ncc/www/sco/soi/soiplaintext.html"
+          fetch roni-outlook     "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso/roni/outlook/"
+          cd /tmp/enso
+          cp ersst.raw   detrend.nino34.ascii.txt 2>/dev/null || true
+          cp weekly.raw  wksst9120.for            2>/dev/null || true
+          mv RONI.ascii.raw     RONI.ascii.txt     2>/dev/null || true
+          mv Rnino34.ascii.raw  Rnino34.ascii.txt  2>/dev/null || true
+          mv oni.ascii.raw      oni.ascii.txt      2>/dev/null || true
+          mv rel_wksst9120.raw  rel_wksst9120.txt  2>/dev/null || true
+          mv sstoi.raw          sstoi.indices      2>/dev/null || true
+          mv soi.bom.raw        soi.bom.plain.html 2>/dev/null || true
+          mv roni-outlook.raw   roni-outlook.html  2>/dev/null || true
+
       - name: Validate, parse and build meta
         id: build
         run: python3 scripts/build_enso_data.py
+
+      # Gridded HadISST (~240 MB) is only pulled when the Met Office file is
+      # newer than the one the committed region series came from.
+      - name: Refresh HadISST region series if upstream changed
+        continue-on-error: true
+        run: |
+          URL=https://www.metoffice.gov.uk/hadobs/hadisst/data/HadISST_sst.nc.gz
+          LM=$(curl -sIL --max-time 60 "$URL" | grep -i '^last-modified:' | tail -1 | cut -d' ' -f2- | tr -d '\r')
+          HAVE=$(python3 -c "import json;print(json.load(open('scripts/data/hadisst_enso_regions.json')).get('last_modified') or '')")
+          echo "upstream: $LM / committed: $HAVE"
+          if [ -n "$LM" ] && [ "$LM" != "$HAVE" ]; then
+            pip install --quiet numpy netCDF4
+            curl -fsSL --retry 3 --max-time 900 -o /tmp/HadISST_sst.nc.gz "$URL"
+            python3 scripts/build_hadisst_enso_regions.py /tmp/HadISST_sst.nc.gz --last-modified "$LM"
+          fi
+
+      - name: Build ENSO history (RONI, ONI, flavor, SOI, outlook)
+        run: |
+          pip install --quiet numpy
+          python3 scripts/build_enso_history.py /tmp/enso
 
       - name: Commit if data changed
         run: |
@@ -82,7 +124,9 @@ jobs:
           for f in public/nino34.long.anom.data \
                    public/nino34.ersst6.anom.data \
                    public/nino34.spliced.anom.data \
-                   public/enso-meta.json; do
+                   public/enso-meta.json \
+                   public/enso-history.json \
+                   scripts/data/hadisst_enso_regions.json; do
             [ -f "$f" ] && git add "$f" || true
           done
           if git diff --staged --quiet; then
