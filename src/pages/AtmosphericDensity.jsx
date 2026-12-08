@@ -4,7 +4,7 @@ export default function AtmosphericDensity() {
       <iframe
         src="/atmospheric-density.html"
         title="Atmospheric Density"
-        style={{ width: '100%', height: 'calc(100vh - 56px)', border: 'none', display: 'block' }}
+        style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
       />
     </div>
   )

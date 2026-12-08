@@ -608,10 +608,10 @@ const SECTIONS = [
         label: 'Air, Clouds & Precipitation',
         cards: [
           {
-            tags:        ['Kinetic Molecular Theory', 'Interactive'],
+            tags:        ['Air Density', 'Interactive'],
             title:       'Atmospheric Density',
-            description: 'Watch a box of individual air molecules move and collide in real time as you change composition, temperature, and altitude — and see why humid air is lighter, hot air rises, and colliding air masses build fronts.',
-            footerTags:  ['Air Density', 'Molecular Motion'],
+            description: 'Release a parcel of warm or humid air and weigh a cubic meter of it against the air around it, lift the divider between two air masses, and watch highs and lows form over warm and cool ground.',
+            footerTags:  ['Air Density', 'Air Pressure', 'Air Masses'],
             to:          '/earthandspace/atmospheric-density',
             thumb:       '/atmospheric_density_thumbnail.png',
             status:      'live',
