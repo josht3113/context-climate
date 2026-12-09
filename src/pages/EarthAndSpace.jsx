@@ -849,7 +849,16 @@ const SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Glacial Landforms', 'Interactive'],
+            tags:        ['Glacial Landforms', 'Interactive', '1 of 2'],
+            title:       'Building Long Island',
+            description: 'Watch the ice sheet push to the Ronkonkoma Moraine 22,000 years ago, pull back to build the Harbor Hill Moraine, leave kettles and Glacial Lake Connecticut behind as it melts, then follow the rising sea into Long Island Sound. Map, cross-section and angled views, plus close-ups of moraines, outwash, kettles and erratics.',
+            footerTags:  ['Moraines', 'Ice Sheets', 'Sea Level'],
+            to:          '/earthandspace/building-long-island',
+            thumb:       '/building_long_island_thumbnail.png',
+            status:      'live',
+          },
+          {
+            tags:        ['Glacial Landforms', 'Interactive', '2 of 2'],
             title:       'Long Island Glacial Terrain',
             description: 'Zoom from the continental shelf down to 1 m lidar to trace the Harbor Hill and Ronkonkoma moraines, the outwash plain, kettles and meltwater channels. Switch to the Landforms view, drop sea level to the last glacial maximum, and draw elevation profiles.',
             footerTags:  ['Moraines', 'Kettles', 'Outwash Plain'],

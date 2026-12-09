@@ -140,6 +140,7 @@ import LightPollutionExplorer      from './pages/LightPollutionExplorer'
 import AngleOfInsolation           from './pages/AngleOfInsolation'
 import SkyColor                    from './pages/SkyColor'
 import CloudShades                 from './pages/CloudShades'
+import BuildingLongIsland          from './pages/BuildingLongIsland'
 import LIGlacialTerrain            from './pages/LIGlacialTerrain'
 import BigBangModel                from './pages/BigBangModel'
 import OrdersOfMagnitude           from './pages/OrdersOfMagnitude'
@@ -336,6 +337,7 @@ export default function App() {
           <Route path="/earthandspace/sky-color"                   element={<SkyColor />}                   />
           <Route path="/earthandspace/radiational-cooling"         element={<RadiationalCooling />}         />
           <Route path="/earthandspace/cloud-shades"                element={<CloudShades />}                />
+          <Route path="/earthandspace/building-long-island"        element={<BuildingLongIsland />}         />
           <Route path="/earthandspace/long-island-glacial-terrain" element={<LIGlacialTerrain />}           />
           <Route path="/earthandspace/gravity-orbits"              element={<GravityOrbits />}              />
           <Route path="/earthandspace/mineral-properties-lab"      element={<MineralPropertiesLab />}       />
