@@ -36,6 +36,7 @@ import SedimentTransport           from './pages/SedimentTransport'
 import DepositionSorting           from './pages/DepositionSorting'
 import RiverLandscapes             from './pages/RiverLandscapes'
 import BowensGoldich                from './pages/BowensGoldich'
+import Weathering                  from './pages/Weathering'
 import ESSRT_8_9_10                from './pages/ESSRT_8_9_10'
 import ESSRT_6_7                   from './pages/ESSRT_6_7'
 import ESSRT_14                    from './pages/ESSRT_14'
@@ -320,6 +321,7 @@ export default function App() {
           <Route path="/earthandspace/atmospheric-density"         element={<AtmosphericDensity />}         />
           <Route path="/earthandspace/station-model-builder"       element={<Navigate to="/ESSRT_18?step=build" replace />} />
           <Route path="/earthandspace/contact-metamorphism"        element={<ContactMetamorphism />}        />
+          <Route path="/earthandspace/weathering"                  element={<Weathering />}                 />
           <Route path="/earthandspace/sediment-transport"         element={<SedimentTransport />}        />
           <Route path="/earthandspace/deposition-sorting"         element={<DepositionSorting />}        />
           <Route path="/earthandspace/river-landscapes"           element={<RiverLandscapes />}          />

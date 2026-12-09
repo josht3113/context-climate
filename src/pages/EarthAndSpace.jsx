@@ -814,11 +814,11 @@ const SECTIONS = [
         cards: [
           {
             tags:        ['Weathering', 'Interactive'],
-            title:       "Goldich Stability Series",
-            description: "Manipulate variables such as climate and rock type to simulate weathering rates under different conditions.",
-            footerTags:  ['Goldich Satbility Series', 'Weathering'],
-            to:          '/bowens_goldich',
-            thumb:       '/BowensGoldich_thumbnail.png',
+            title:       'Weathering & the Goldich Series',
+            description: "Watch minerals weather away against ESSRT p. 14's Bowen's chart, test freezing water and rain on rock, follow dissolved rock to the sea and a Long Island olivine beach, and grow a soil.",
+            footerTags:  ['Goldich Series', 'Weathering', 'Soil'],
+            to:          '/earthandspace/weathering',
+            thumb:       '/Weathering_thumbnail.png',
             status:      'live',
           },
           {
