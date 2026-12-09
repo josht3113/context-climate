@@ -164,6 +164,14 @@ const SECTIONS = [
         to:         '/weather-hours-map',
         thumb:      '/WeatherHoursMap_thumbnail.png',
       },
+      {
+        tags:       ['US Cities', 'Updates Hourly'],
+        title:      'US Sunshine Map',
+        description:'How much of a clear sky\'s sunlight actually reached the ground across the lower 48, from GOES-19 scans every 10 minutes: today so far, any recent day, the month or season to date, and the 1998–2024 normal at each station. Play today\'s clouds and click a city for its day.',
+        footerTags: ['Sunshine', 'Satellite', 'Map', 'Normals', 'Animation'],
+        to:         '/sunshine-map',
+        thumb:      '/SunshineMap_thumbnail.png',
+      },
     ],
   },
   {
