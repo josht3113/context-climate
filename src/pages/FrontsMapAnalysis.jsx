@@ -4,7 +4,7 @@ export default function FrontsMapAnalysis() {
       <iframe
         src="/fronts-map-analysis.html"
         title="Find the Front"
-        style={{ width: '100%', height: 'calc(100vh - 56px)', border: 'none', display: 'block' }}
+        style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
       />
     </div>
   )
