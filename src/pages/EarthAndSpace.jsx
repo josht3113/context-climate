@@ -566,6 +566,15 @@ const SECTIONS = [
         label: 'Weather Maps & Fronts',
         cards: [
           {
+            tags:        ['Air Masses', 'Fronts', 'Interactive'],
+            title:       'Air Masses',
+            description: 'See where air masses form on a world map of real temperatures and dew points, follow them across North America as fronts appear where they meet, ride along as lakes, mountains and oceans change them, and replay the January 2014 arctic outbreak.',
+            footerTags:  ['Source Regions', 'Air-Mass Modification'],
+            to:          '/earthandspace/air-masses',
+            thumb:       '/air_masses_thumbnail.png',
+            status:      'live',
+          },
+          {
             tags:        ['Polar Jet Stream', 'Interactive'],
             title:       'The Jet Stream',
             description: 'Explore how the polar jet stream is created by thermal gradients and how the position of ridges and troughs influence weather across North America. Adjust its amplitude, wavelength, and trough/ridge position and toggle between summer and winter',
