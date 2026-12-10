@@ -113,6 +113,7 @@ import SeaIceHeatmap               from './pages/SeaIceHeatmap'
 import SeaIceVolumeExplorer        from './pages/SeaIceVolumeExplorer'
 import SeaIceVolumeHeatmap         from './pages/SeaIceVolumeHeatmap'
 import JetStream                   from './pages/JetStream'
+import AirMasses                   from './pages/AirMasses'
 import FrontsCrossSection         from './pages/FrontsCrossSection'
 import FrontsMapAnalysis          from './pages/FrontsMapAnalysis'
 import SpectralFingerprintLab      from './pages/SpectralFingerprintLab'
@@ -304,6 +305,7 @@ export default function App() {
           <Route path="/seaice-volume-explorer"                    element={<SeaIceVolumeExplorer />}      />
           <Route path="/seaice-volume-heatmap"                     element={<SeaIceVolumeHeatmap />}       />
           <Route path="/earthandspace/jet-stream"                  element={<JetStream />}                 />
+          <Route path="/earthandspace/air-masses"                  element={<AirMasses />}                 />
           <Route path="/earthandspace/fronts-cross-section"        element={<FrontsCrossSection />}        />
           <Route path="/earthandspace/fronts-map-analysis"         element={<FrontsMapAnalysis />}         />
           <Route path="/earthandspace/snow-sleet-freezing-rain"    element={<SnowSleetFreezingRain />}     />
