@@ -1,0 +1,57 @@
+name: Build Sun Events
+# One-off (run by hand): the archive events for the Solar Wavelengths Viewer —
+# stills in every channel, replay frames, coronagraph views, GOES X-ray curves,
+# flares and sunspot regions. Published to the `sun-events` branch; deploy.yml
+# copies it into public/sun-events. Re-run with `only` to rebuild some events.
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Comma-separated event ids to rebuild (blank = all): mercury,min,may2024,max,x9'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sun-events
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install numpy pillow requests netCDF4
+
+      - name: Pull current events branch
+        run: |
+          mkdir -p ev-out
+          if git ls-remote --exit-code --heads origin sun-events > /dev/null; then
+            git fetch --depth=1 origin sun-events
+            git archive FETCH_HEAD | tar -x -C ev-out
+          fi
+
+      - name: Build events
+        run: python scripts/build_sun_data.py events --data-dir ev-out --repo . --only "${{ inputs.only }}"
+
+      - name: Publish to sun-events branch
+        run: |
+          cd ev-out
+          rm -rf .git
+          git init -q
+          git checkout -q -b sun-events
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Sun events $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" sun-events
