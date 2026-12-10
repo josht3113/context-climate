@@ -29,11 +29,12 @@ S = requests.Session(); S.headers.update(UA)
 
 def log(*a): print(*a, flush=True)
 
-def get(url, tries=4, timeout=90, **kw):
+def get(url, tries=4, timeout=90, quiet500=False, **kw):
     for k in range(tries):
         try:
             r = S.get(url, timeout=timeout, **kw)
             if r.status_code == 200: return r
+            if r.status_code == 500 and quiet500: return None   # Helioviewer: no image for this source
             log('  HTTP', r.status_code, url[:160])
             if r.status_code in (400, 404): return None
         except Exception as e:
@@ -110,7 +111,11 @@ def normalise_live(kind, raw, t):
     if kind == 'hmi':
         d = hmi_disk(img)
         if not d: return None
-        return recentre(img, d[0], d[1], d[2], FRAME, FRAME_R)
+        out = recentre(img, d[0], d[1], d[2], FRAME, FRAME_R)
+        m = Image.new('L', out.size, 0)                       # blank the corner timestamp
+        from PIL import ImageDraw
+        ImageDraw.Draw(m).ellipse([FRAME / 2 - FRAME_R * 1.03, FRAME / 2 - FRAME_R * 1.03, FRAME / 2 + FRAME_R * 1.03, FRAME / 2 + FRAME_R * 1.03], fill=255)
+        return Image.composite(out, Image.new('RGB', out.size, (0, 0, 0)), m)
     # CCOR-1 (SWPC 1204×1205 rendering): Sun-size ring centred (596.9, 598.2), radius 24 px
     return recentre(img, 596.9, 598.2, 24.0, WIDE, WIDE_R)
 
@@ -120,7 +125,7 @@ HMI_ID, GONG_ID = 18, 94
 XRT_IDS = list(range(38, 75))
 
 def hv_closest(t, sid):
-    r = get(HV + 'getClosestImage/', params={'date': iso(t), 'sourceId': sid}, timeout=40)
+    r = get(HV + 'getClosestImage/', params={'date': iso(t), 'sourceId': sid}, timeout=40, quiet500=True)
     try:
         j = r.json() if r else None
     except Exception:
