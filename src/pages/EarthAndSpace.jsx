@@ -515,6 +515,15 @@ const SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['The Sun', 'Live Data', 'Interactive'],
+            title:       'Solar Wavelengths Viewer',
+            description: 'See today\'s Sun in X-rays, ultraviolet and visible light, slide a lens or wipe between any two wavelengths, replay the last 24 hours against the live X-ray record, and revisit five past events from a Mercury transit to an X9 flare.',
+            footerTags:  ['EM Spectrum', 'Solar Atmosphere', 'Solar Flares'],
+            to:          '/earthandspace/solar-wavelengths-viewer',
+            thumb:       '/SolarWavelengthsViewer_thumbnail.png',
+            status:      'live',
+          },
+          {
             tags:        ['Cosmology', 'Interactive', '1 of 5'],
             title:       "Hubble's Law Explorer",
             description: 'Stretch a simple row of galaxies and pick any one of them as home to observe the velocity-distance relationship, then build the real Hubble diagram yourself from five galaxy clusters.',
