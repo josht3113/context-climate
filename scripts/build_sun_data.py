@@ -303,8 +303,34 @@ def find_flares(t0, series, step_min=1):
         out.append({'t': iso(t0 + dt.timedelta(minutes=i * step_min)), 'cls': flare_class(val)})
     return sorted(out, key=lambda f: f['t'])
 
+def hek_regions(day):
+    """NOAA SWPC active regions for one day from the Heliophysics Event Knowledgebase (Stonyhurst lon W+, lat)."""
+    a = day.strftime('%Y-%m-%dT00:00:00'); z = day.strftime('%Y-%m-%dT23:59:59')
+    url = ('https://www.lmsal.com/hek/her?cosec=2&cmd=search&type=column&event_type=ar&event_starttime=%s&event_endtime=%s'
+           '&event_coordsys=helioprojective&x1=-1200&x2=1200&y1=-1200&y2=1200&param0=frm_name&op0==&value0=NOAA%%20SWPC%%20Observer'
+           '&return=ar_noaanum,hgs_x,hgs_y,event_starttime,area_atdiskcenter,ar_numspots' % (a, z))
+    r = get(url, tries=3, timeout=120)
+    if not r: return None
+    try: res = r.json().get('result', [])
+    except Exception: return None
+    best = {}
+    for e in res:
+        n = e.get('ar_noaanum')
+        if not n or e.get('hgs_x') is None: continue
+        t = dt.datetime.strptime(e['event_starttime'][:19], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=dt.timezone.utc)
+        d0 = dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc)
+        k = abs((t - d0).total_seconds())
+        if n not in best or k < best[n][0]:
+            # rotate the position back to 00 UT so every list is "valid at 00 UT"
+            lat = float(e['hgs_y']); lon = float(e['hgs_x']) - (13.39 - 2.7 * math.sin(math.radians(lat)) ** 2) * (t - d0).total_seconds() / 86400
+            best[n] = (k, {'n': int(n) + (10000 if int(n) < 5000 else 0), 'lat': round(lat), 'lon': round(lon),
+                           'area': int(e.get('area_atdiskcenter') or 0), 'spots': int(e.get('ar_numspots') or 0)})
+    return [v[1] for v in best.values()]
+
 def srs_regions(day):
-    url = 'https://ftp.swpc.noaa.gov/pub/warehouse/%d/SRS/%sSRS.txt' % (day.year, day.strftime('%Y%m%d'))
+    regs = hek_regions(day)
+    if regs is not None: return regs
+    url = 'https://www.solarmonitor.org/data/%s/meta/noaa_srs_raw_%s.txt' % (day.strftime('%Y/%m/%d'), day.strftime('%Y%m%d'))
     r = get(url, tries=2)
     if not r: return None
     regs, on = [], False
@@ -339,7 +365,26 @@ def daily_sn(day, repo):
     except Exception as e:
         log('sn', e); return None
 
-def run_events(out, repo, only=None):
+def patch_event(out, E, ev):
+    """Fill missing stills and sunspot regions in an event that was already built."""
+    log('== patch', E['id'])
+    t = utc(E['t'])
+    for ch, sid in STILL_SRC.items():
+        if ch in ev['stills']: continue
+        j = hv_closest(t, sid)
+        if not j or abs((j['t'] - t).total_seconds()) > 3 * 86400: continue
+        img = hv_shot(j['t'], [sid], STILL, STILL_R)
+        if img is None: continue
+        rel = '%s/still_%s.jpg' % (E['id'], ch); save_jpg(img, os.path.join(out, rel))
+        ev['stills'][ch] = {'obs': iso(j['t']), 'f': rel, 'src': j.get('name', '')}; log('  still', ch, j['date'])
+    if 'regions' not in ev:
+        day = t.date(); regs = srs_regions(day)
+        if regs is not None:
+            ev['regions'] = {'t': iso(dt.datetime(day.year, day.month, day.day, tzinfo=dt.timezone.utc)), 'list': regs}
+        log('  regions', None if regs is None else len(regs))
+    return ev
+
+def run_events(out, repo, only=None, patch=False):
     idx_path = os.path.join(out, 'index.json')
     idx = json.load(open(idx_path)) if os.path.exists(idx_path) else {'events': []}
     have = {e['id']: e for e in idx.get('events', [])}
@@ -348,6 +393,8 @@ def run_events(out, repo, only=None):
         if only and E['id'] not in only:
             if E['id'] in have: res.append(have[E['id']])
             continue
+        if patch and E['id'] in have:
+            res.append(patch_event(out, E, have[E['id']])); continue
         log('== event', E['id'])
         t = utc(E['t']); day = t.date()
         ev = {k: E[k] for k in ('id', 'name', 'date')}
@@ -438,8 +485,9 @@ if __name__ == '__main__':
     ap.add_argument('--data-dir', required=True)
     ap.add_argument('--repo', default='.')
     ap.add_argument('--only', default='')
+    ap.add_argument('--patch', action='store_true', help='events: only fill missing stills / regions')
     a = ap.parse_args()
     os.makedirs(a.data_dir, exist_ok=True)
-    ch = run_live(a.data_dir) if a.mode == 'live' else run_events(a.data_dir, a.repo, set(filter(None, a.only.split(','))))
+    ch = run_live(a.data_dir) if a.mode == 'live' else run_events(a.data_dir, a.repo, set(filter(None, a.only.split(','))), a.patch)
     open('/tmp/SUN_CHANGED', 'w').write('1' if ch else '0')
     log('changed' if ch else 'unchanged')
