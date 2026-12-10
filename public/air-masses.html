@@ -751,6 +751,60 @@ function drawCities(g,p,M){ for(const c of CITIES){ const q=p(c.ll); if(!q) cont
   haloTxt(g,fmtT(w.T),q[0]-6,q[1]-5,13,'#F4F1E8','right',700,FM,3); haloTxt(g,fmtT(w.Td),q[0]-6,q[1]+14,13,'#9FE0B8','right',700,FM,3);
   haloTxt(g,c.n,q[0]+7,q[1]+4,isl?14:13,isl?'#F4F1E8':C.ink2,'left',700,FB,3); } }
 
+
+/* ── clouds and precipitation in the cross-sections ──
+   cols: left→right, screen px: {x, yb (cloud base), yt (cloud top), yg (ground), type 'cu'|'st'|'cb'|'fog'|null, pk 'rain'|'snow'|null, pi 0–1} */
+const hsh=x=>{ const v=Math.sin(x*12.9898+78.233)*43758.5453; return v-Math.floor(v); };
+function smoothA(a,k){ return a.map((v,i)=>{ let s=0,n=0; for(let j=Math.max(0,i-k);j<=Math.min(a.length-1,i+k);j++){ s+=a[j]; n++; } return s/n; }); }
+const RAINC='110,200,150', SNOWC='228,236,248';
+function paintSky(g,cols,clip){ g.save(); if(clip){ g.beginPath(); g.rect(clip.x,clip.y,clip.w,clip.h); g.clip(); }
+  const runs=[]; for(let i=0;i<cols.length;){ const t=cols[i].type; if(!t){ i++; continue; } let j=i; while(j<cols.length&&cols[j].type===t) j++; runs.push({t,c:cols.slice(i,j)}); i=j; }
+  for(const r of runs) if(r.t==='st'||r.t==='cb') paintCurtain(g,r.c);
+  for(const r of runs){ const wide=r.c[r.c.length-1].x-r.c[0].x>70; if(r.t==='st'&&wide) paintStratus(g,r.c); else if(r.t==='st') paintCumulus(g,r.c); else if(r.t==='cu') paintCumulus(g,r.c); else if(r.t==='cb') paintCb(g,r.c); else if(r.t==='fog') paintFog(g,r.c); }
+  g.restore(); }
+function cloudFill(g,top,bot,a){ const gr=g.createLinearGradient(0,top,0,bot); gr.addColorStop(0,`rgba(247,249,251,${a})`); gr.addColorStop(1,`rgba(160,169,180,${a})`); return gr; }
+/* layered cloud: smooth base, lumpy top, long tapered ends */
+function paintStratus(g,c){ const n=c.length; if(n<2) return; const W=c[n-1].x-c[0].x, dx=Math.max(0.5,W/(n-1)), k=Math.max(1,Math.round(14/dx)), thMax=Math.max(...c.map(o=>o.yb-o.yt)), tp=Math.max(2,Math.round(Math.min(W*0.3,Math.max(30,W*0.12,thMax*0.5))/dx));
+  const yt=smoothA(c.map(o=>o.yt),k), yb=smoothA(c.map(o=>o.yb),k), e=i=>smooth(-1,tp,Math.min(i,n-1-i)), P=new Path2D();
+  const top=[], bot=[]; for(let i=0;i<n;i++){ const m=(yt[i]+yb[i])/2; top.push([c[i].x,m+(yt[i]-m)*e(i)]); bot.push([c[i].x,m+(yb[i]-m)*e(i)]); }
+  P.moveTo(...top[0]); for(const p of top) P.lineTo(...p); for(let i=n-1;i>=0;i--) P.lineTo(...bot[i]); P.closePath();
+  /* bumps along the top, sized to the layer's thickness */
+  let acc=0, kk=0; for(let i=1;i<n;i++){ const th=bot[i][1]-top[i][1]; if(th<5) continue; const R=clamp(th*0.28,4,22), d=Math.hypot(top[i][0]-top[i-1][0],top[i][1]-top[i-1][1]); acc+=d;
+    if(acc>=R*1.3){ acc=0; const r=R*(0.75+0.5*hsh(c[i].x+(kk++))); P.moveTo(top[i][0]+r,top[i][1]+r*0.55); P.arc(top[i][0],top[i][1]+r*0.55,r,0,TAU); } }
+  g.save(); g.fillStyle=cloudFill(g,Math.min(...yt)-10,Math.max(...yb),0.93); g.fill(P); g.restore(); }
+/* one heap cloud: solid body with a flat base, cauliflower bumps along its outline */
+function cuCloud(g,cx,yb,h,w,seed){ if(h<3||w<6) return; const N=22, hwf=f=>w*0.5*(1-0.55*Math.pow(f,1.6)), P=new Path2D();
+  P.moveTo(cx-hwf(0),yb); for(let i=1;i<=N;i++){ const f=i/N; P.lineTo(cx-hwf(f),yb-h*f); } for(let i=N;i>=0;i--){ const f=i/N; P.lineTo(cx+hwf(f),yb-h*f); } P.closePath();
+  const rad=clamp(Math.min(w*0.17,h*0.24),3,24), path=[]; for(let i=0;i<=N;i++){ const f=i/N; path.push([cx-hwf(f),yb-h*f]); } for(let i=N;i>=0;i--){ const f=i/N; path.push([cx+hwf(f),yb-h*f]); }
+  let acc=0, k=0; for(let i=1;i<path.length;i++){ const [x0,y0]=path[i-1],[x1,y1]=path[i], d=Math.hypot(x1-x0,y1-y0); acc+=d;
+    while(acc>=rad*1.15){ acc-=rad*1.15; const t=1-acc/d, x=lerp(x0,x1,t), y=lerp(y0,y1,t); if(y>yb-rad*0.7) continue; const r=rad*(0.8+0.5*hsh(seed+(k++)*3.1)); P.moveTo(x+r,y); P.arc(x,y,r,0,TAU); } }
+  const capR=hwf(1)+rad*0.4; P.moveTo(cx+capR,yb-h+capR*0.5); P.arc(cx,yb-h+capR*0.5,capR,0,TAU);
+  g.save(); g.beginPath(); g.rect(cx-w*2,yb-h-w*2,w*4,h+w*2); g.clip(); g.fillStyle=cloudFill(g,yb-h-rad,yb,0.96); g.fill(P); g.restore(); }
+function shaft(g,x0,x1,yb,yg,pk,pi){ if(yg<=yb+2||!(pi>0.1)) return; const col=pk==='snow'?SNOWC:RAINC, a=clamp(0.18+0.4*pi,0,0.6);
+  g.save(); g.beginPath(); g.moveTo(x0,yb); g.lineTo(x1,yb); g.lineTo(x1-4,yg); g.lineTo(x0-4,yg); g.closePath(); g.clip();
+  const gr=g.createLinearGradient(0,yb,0,yg); gr.addColorStop(0,`rgba(${col},${a})`); gr.addColorStop(1,`rgba(${col},${a*0.35})`); g.fillStyle=gr; g.fillRect(x0-6,yb,x1-x0+8,yg-yb);
+  if(pk==='snow'){ g.fillStyle=`rgba(${col},${Math.min(0.9,a+0.3)})`; for(let y=yb+3;y<yg;y+=7) for(let x=x0-6;x<x1+2;x+=7){ const j=hsh(x*0.37+y*0.71); g.fillRect(x+j*5,y+hsh(x+y)*5,1.6,1.6); } }
+  else { g.strokeStyle=`rgba(${col},${Math.min(0.55,a+0.1)})`; g.lineWidth=1; g.beginPath(); for(let x=x0-6;x<x1+6;x+=5){ const off=hsh(x)*8; for(let y=yb+off;y<yg;y+=16){ g.moveTo(x,y); g.lineTo(x-2,y+8); } } g.stroke(); }
+  g.restore(); }
+/* precipitation under layered clouds and storms: one soft curtain per stretch */
+function paintCurtain(g,c){ let i=0; while(i<c.length){ if(!(c[i].pi>0.12&&c[i].pk)){ i++; continue; } let j=i; while(j<c.length&&c[j].pi>0.12&&c[j].pk===c[i].pk) j++;
+    const seg=c.slice(i,j), yb=Math.max(...seg.map(o=>o.yb))-2, yg=Math.max(...seg.map(o=>o.yg)), pi=seg.reduce((s,o)=>s+o.pi,0)/seg.length; shaft(g,seg[0].x,seg[seg.length-1].x,yb,yg,c[i].pk,pi); i=j; } }
+function paintCumulus(g,c){ const n=c.length, x0=c[0].x, x1=c[n-1].x; let x=x0+6;
+  const at=xx=>c[clamp(Math.round((xx-x0)/Math.max(0.5,(x1-x0)/Math.max(1,n-1))),0,n-1)];
+  while(x<x1-2){ const o=at(x), H=Math.max(4,o.yb-o.yt), h=H*(0.6+0.4*hsh(x*0.13)), w=clamp(h*1.25,18,140);
+    if(hsh(x*1.7)>0.18){ if(o.pk&&o.pi>0.12) shaft(g,x-w*0.38,x+w*0.38,o.yb,o.yg,o.pk,o.pi); cuCloud(g,x,o.yb,h,w,x); }
+    x+=w*1.1+6; } }
+/* thunderstorm: a tall tower at the tallest point of the stretch, an anvil spreading downwind from its top, smaller heaps around it */
+function paintCb(g,c){ const n=c.length; let ti=0; for(let i=1;i<n;i++) if(c[i].yt<c[ti].yt) ti=i; const o=c[ti], yb=Math.max(...c.map(q=>q.yb)), top=o.yt, h=yb-top, w=clamp(Math.max((c[n-1].x-c[0].x)*0.6,h*0.32),90,190), cx=o.x;
+  shaft(g,cx-w*0.4,cx+w*0.4,yb,Math.max(...c.map(q=>q.yg)),o.pk||'rain',Math.max(0.6,o.pi||0));
+  for(const s of [-1,1]) cuCloud(g,cx+s*w*0.85,yb,h*0.32,w*0.55,cx+s);
+  const th=clamp(h*0.09,10,24), L=w*1.9;
+  g.save(); g.filter='blur(1px)'; g.beginPath(); g.moveTo(cx-w*0.55,top+th*1.6); g.quadraticCurveTo(cx-w*0.4,top-th*0.2,cx,top); g.quadraticCurveTo(cx+w*0.5+L*0.6,top-th*0.15,cx+w*0.5+L,top+th*0.45);
+  g.quadraticCurveTo(cx+w*0.5+L*0.75,top+th*1.5,cx+w*0.35,top+th*3); g.closePath(); g.fillStyle=cloudFill(g,top,top+th*3,0.95); g.fill(); g.restore();
+  cuCloud(g,cx,yb,h-th*0.6,w,cx); }
+function paintFog(g,c){ const n=c.length; if(n<2) return; g.save(); g.filter='blur(2px)'; g.beginPath(); g.moveTo(c[0].x,c[0].yg); for(const o of c) g.lineTo(o.x,o.yt); for(let i=n-1;i>=0;i--) g.lineTo(c[i].x,c[i].yg); g.closePath();
+  const top=Math.min(...c.map(o=>o.yt)), bot=Math.max(...c.map(o=>o.yg)), gr=g.createLinearGradient(0,top,0,bot); gr.addColorStop(0,'rgba(214,219,224,0.25)'); gr.addColorStop(1,'rgba(214,219,224,0.85)'); g.fillStyle=gr; g.fill(); g.restore(); }
+
 /* ── vertical structure: how deep is the air mass at the ground, and what lies above it ── */
 function columnAt(M,lon,lat,light){ const s=new Float32Array(M.MS.length); scoresAt(M.MS,lon,lat,s); let bi=0; for(let q=1;q<s.length;q++) if(s[q]>s[bi]) bi=q;
   const X=M.MS[bi], Tb=massT(X,lat); let bj=-1; if(X.m.depth<11) for(let q=0;q<s.length;q++){ if(q===bi) continue; if(massT(M.MS[q],lat)>Tb+4&&s[q]>s[bi]-1.2&&(bj<0||s[q]>s[bj])) bj=q; }
@@ -775,16 +829,16 @@ function drawSectionPanel(g,M,A,B,R,opt){ opt=opt||{}; const n=Math.max(60,Math.
   /* frontal surface line */
   g.strokeStyle='rgba(244,241,232,0.9)'; g.lineWidth=2; g.beginPath(); let on=false;
   for(const c of out){ if(c.bj>=0&&c.depth<zMax-0.1&&c.depth>0.02){ const x=X(c.x), y=Y(c.z+c.depth); on?g.lineTo(x,y):g.moveTo(x,y); on=true; } else on=false; } g.stroke();
-  /* clouds as shapes, precipitation as streaks */
-  const cb=[], ct=[]; for(let i=0;i<=n;i++){ const c=out[i], w=c.w; if(w.cloud<0.15){ cb.push(null); ct.push(null); continue; }
-    let zb=Math.max(c.z+0.6,(c.bj>=0?c.z+c.depth:c.z+0.8)+0.2), zt=zb+1.2+4.5*w.cloud; if(w.precip>0.55&&(c.typ==='cold'||w.wx==='tstorm')){ zb=c.z+0.7; zt=Math.max(zt,9); }
-    cb.push(zb); ct.push(Math.min(zMax,zt)); }
-  const sm=a=>a.map((v,i)=>{ if(v==null) return null; let s=0,k=0; for(let j=i-2;j<=i+2;j++) if(a[j]!=null){ s+=a[j]; k++; } return s/k; });
-  const cbs=sm(cb), cts=sm(ct);
-  for(let i=0;i<=n;){ if(cbs[i]==null){ i++; continue; } let j=i; while(j<=n&&cbs[j]!=null) j++;
-    g.beginPath(); for(let k=i;k<j;k++) g.lineTo(xs[k],Y(cts[k])); for(let k=j-1;k>=i;k--) g.lineTo(xs[k],Y(cbs[k])); g.closePath(); g.fillStyle=zMax<6?'rgba(236,240,244,0.6)':'rgba(236,240,244,0.82)'; g.fill();
-    for(let k=i;k<j;k+=Math.max(1,Math.round(6/(R.w/n)))){ const w=out[k].w; if(w.precip<0.18) continue; g.strokeStyle=w.wx==='snow'?'rgba(230,240,252,0.85)':'rgba(110,210,160,0.85)'; g.lineWidth=1.3; g.setLineDash(w.wx==='snow'?[2,3]:[]); g.beginPath(); g.moveTo(xs[k],Y(cbs[k])); g.lineTo(xs[k]-2,Y(out[k].z)); g.stroke(); g.setLineDash([]); }
-    i=j; }
+  /* clouds and precipitation */
+  const summer=st.move.season==='summer', cols=out.map((c,i)=>{ const w=c.w, o={x:xs[i],yg:Y(c.z),type:null,pk:null,pi:0}; if(w.cloud<0.15) return o;
+    const iface=c.bj>=0?c.z+c.depth:c.z; o.type=(c.typ==='warm'||c.typ==='stat'||w.cloud>0.6)?'st':'cu';
+    let zb=o.type==='st'?Math.max(c.z+0.6,iface+0.3):c.z+0.9, zt=o.type==='st'?zb+1+4*w.cloud:zb+0.8+2.4*w.cloud; o.zb=zb; o.zt=zt;
+    if(w.precip>0.15){ o.pk=w.wx==='snow'?'snow':'rain'; o.pi=w.precip; } return o; });
+  /* storms where heavy precipitation sits at a cold front */
+  out.forEach((c,i)=>{ const o=cols[i]; if(!o.type||!(c.w.precip>0.5||c.w.wx==='tstorm')) return; let near=c.w.wx==='tstorm'; for(let k=Math.max(0,i-8);k<=Math.min(n,i+8)&&!near;k++) if(out[k].typ==='cold') near=true;
+    if(near){ o.type='cb'; o.zb=c.z+0.8; o.zt=summer?8.6:7; } });
+  for(const o of cols) if(o.type){ o.yb=Y(o.zb); o.yt=Y(Math.min(zMax-0.15,o.zt)); }
+  paintSky(g,cols,R);
   /* terrain */
   g.fillStyle='#3A352C'; g.beginPath(); g.moveTo(R.x,R.y+R.h); for(const c of out) g.lineTo(X(c.x),Y(c.z)); g.lineTo(R.x+R.w,R.y+R.h); g.closePath(); g.fill();
   g.restore();
@@ -802,113 +856,53 @@ function drawSectionPanel(g,M,A,B,R,opt){ opt=opt||{}; const n=Math.max(60,Math.
 function drawMoveSection(g,W,H,M){ g.fillStyle=C.bg; g.fillRect(0,0,W,H); const R={x:58,y:14,w:W-80,h:H-62};
   drawSectionPanel(g,M,st.move.line[0],st.move.line[1],R,{axes:true,zMax:10}); }
 
-/* ── angled block: the map is the ground, cold domes sit on it, the section is the front face ── */
-const texCv=document.createElement('canvas'), baseTexCache={};
-function blockFrame(A,B){ const D=gcDist(A,B), Dn=clamp(D*0.5,900,1500), mid=d3.geoInterpolate(A,B)(0.5);
-  let best=null; for(const sgn of [1,-1]){ const p0=d3.geoEquirectangular().rotate([-mid[0],-mid[1],0]).scale(1).translate([0,0]); const a=p0(A), b=p0(B); const ang=Math.atan2(b[1]-a[1],b[0]-a[0])/D2R;
-    const p=d3.geoEquirectangular().rotate([-mid[0],-mid[1],sgn*ang]).scale(1).translate([0,0]); const a2=p(A), b2=p(B); const err=Math.abs(a2[1]-b2[1])+(b2[0]>a2[0]?0:10); if(!best||err<best.err) best={err,rot:[-mid[0],-mid[1],sgn*ang]}; }
-  return {D,Dn,rot:best.rot}; }
-function texProj(F,TW){ const ppk=TW/F.D, p=d3.geoEquirectangular().rotate(F.rot).scale(ppk*RE).translate([0,0]); const a=p(F.A); p.translate([-a[0],F.TH-a[1]]); return p; }
-const BLOCK_A=[-104,29.5], BLOCK_B=[-63,29.5], BLOCK_DN=2900;
-function drawMoveAngled(g,W,H,M){ g.fillStyle=C.bg; g.fillRect(0,0,W,H);
-  const A=BLOCK_A, B=BLOCK_B, F=blockFrame(A,B); F.Dn=BLOCK_DN; F.A=A; const TW=440; F.TH=Math.round(TW*F.Dn/F.D);
-  const tp=texProj(F,TW); texCv.width=TW*2; texCv.height=F.TH*2; const tg=texCv.getContext('2d'); tg.setTransform(2,0,0,2,0,0);
-  const bkey='block'+TW; if(!baseTexCache[bkey]){ const c=document.createElement('canvas'); c.width=TW*2; c.height=F.TH*2; const bg=c.getContext('2d'); bg.setTransform(2,0,0,2,0,0);
-    const path=d3.geoPath(tp,bg); bg.fillStyle=C.ocean; bg.fillRect(0,0,TW,F.TH); bg.beginPath(); path(DATA.base.land); bg.fillStyle=C.land; bg.fill('evenodd'); bg.beginPath(); path(DATA.base.lakes); bg.fillStyle=C.lake; bg.fill();
-    const lc=document.createElement('canvas'); lc.width=TW*2; lc.height=F.TH*2; const lg=lc.getContext('2d'); lg.setTransform(2,0,0,2,0,0); const lp=d3.geoPath(tp,lg);
-    lg.beginPath(); lp(DATA.base.admin1); lg.strokeStyle='rgba(232,228,217,0.22)'; lg.lineWidth=0.6; lg.stroke(); lg.beginPath(); lp(DATA.base.admin0); lg.strokeStyle='rgba(232,228,217,0.4)'; lg.lineWidth=0.8; lg.stroke();
-    lg.beginPath(); lp(DATA.base.land); lp(DATA.base.lakes); lg.strokeStyle='rgba(232,228,217,0.75)'; lg.lineWidth=0.8; lg.stroke();
-    baseTexCache[bkey]={fill:c,lines:lc,P:pixGrid(tp,TW,F.TH,0.5,'tex')}; }
-  const BT=baseTexCache[bkey]; tg.drawImage(BT.fill,0,0,TW,F.TH);
-  const sh=st.move.shade, sc=shadePix(BT.P,(lon,lat)=>{ if(sh==='mass'){ const r=gridSample(M,M.R,lon,lat); if(r!==r) return null; return [r,gridSample(M,M.G,lon,lat),gridSample(M,M.B,lon,lat)]; } return lutC(sh==='t'?LUT_T:LUT_D,gridSample(M,sh==='t'?M.T:M.Td,lon,lat)); },0.55);
-  tg.drawImage(sc,0,0,TW,F.TH); tg.drawImage(BT.lines,0,0,TW,F.TH);
-  if(st.layers.fronts) drawFronts(tg,tp,M,0.6,tp);
-  if(st.layers.isobars) drawHL(tg,tp,M);
-  if(st.layers.cities){ for(const c of CITIES){ const q=tp(c.ll); if(!q||q[0]<0||q[1]<0||q[0]>TW||q[1]>F.TH) continue; tg.beginPath(); tg.arc(q[0],q[1],c.n==='Islip'?3.2:2.2,0,TAU); tg.fillStyle='#F4F1E8'; tg.fill(); } }
-  /* screen geometry: ground parallelogram, faces zTop tall */
-  const Wf=Math.min(W*0.62,W-250), ox=Math.min(W*0.24,W-Wf-50), oy=Math.min(H*0.52,H-130), zTop=4, vz=clamp((H-oy-64)/zTop*0.62,8,26), Hp=zTop*vz, X0=Math.max(24,(W-Wf-ox)/2-10), Y0=H-34;
-  const toScr=(u,v,z)=>[X0+ox+(Wf/TW)*u-(ox/F.TH)*v, Y0-oy+(oy/F.TH)*v-z*vz];
-  g.save(); g.setTransform(DPRx*(Wf/TW),0,-DPRx*(ox/F.TH),DPRx*(oy/F.TH),DPRx*(X0+ox),DPRx*(Y0-oy)); g.drawImage(texCv,0,0,TW,F.TH); g.restore();
-  /* cold domes: translucent stacked slices, lighter with height */
-  const SW2=150, SH2=Math.max(20,Math.round(SW2*F.TH/TW)), depth=new Float32Array(SW2*SH2), mc=new Int8Array(SW2*SH2);
-  for(let j=0;j<SH2;j++) for(let i=0;i<SW2;i++){ const ll=tp.invert([(i+0.5)*TW/SW2,(j+0.5)*F.TH/SH2]); if(!ll) continue; const c=columnAt(M,ll[0],ll[1],true); depth[j*SW2+i]=c.depth<11?c.depth:0; mc[j*SW2+i]=c.bi; }
-  const slc=document.createElement('canvas'); slc.width=SW2; slc.height=SH2; const sg=slc.getContext('2d');
-  const slice=(z)=>{ g.save(); g.setTransform(DPRx*(Wf/SW2),0,-DPRx*(ox/SH2),DPRx*(oy/SH2),DPRx*(X0+ox),DPRx*(Y0-oy-z*vz)); g.imageSmoothingEnabled=true; g.drawImage(slc,0,0); g.restore(); };
-  for(let z=0.06;z<=3.1;z+=0.1){ const img=sg.createImageData(SW2,SH2), d=img.data; let any=false; const shd=0.55+0.6*z/3;
-    const ring=Math.abs(z/0.5-Math.round(z/0.5))<0.11;
-    for(let k=0;k<depth.length;k++){ if(depth[k]>z){ const col=AMRGB[M.MS[mc[k]].m.code], top=depth[k]-z<0.1, f=shd*(top?(ring?0.62:1.15):1); d[k*4]=clamp(col[0]*f,0,255); d[k*4+1]=clamp(col[1]*f,0,255); d[k*4+2]=clamp(col[2]*f,0,255); d[k*4+3]=top?(ring?200:110):24; any=true; } }
-    if(!any) break; sg.putImageData(img,0,0); slice(z); }
-  /* cloud deck */
-  if(st.layers.weather){ const img=sg.createImageData(SW2,SH2), d=img.data; for(let j=0;j<SH2;j++) for(let i=0;i<SW2;i++){ const ll=tp.invert([(i+0.5)*TW/SW2,(j+0.5)*F.TH/SH2]); if(!ll) continue; const c=gridSample(M,M.wx.CL,ll[0],ll[1]); if(c>0.25){ const k=(j*SW2+i)*4; d[k]=240; d[k+1]=243; d[k+2]=246; d[k+3]=Math.round(120*c); } }
-    sg.putImageData(img,0,0); slice(3.4); }
-  /* right face: the section running back along the east edge */
-  const Bb=tp.invert([TW,0]); const Wp=Math.hypot(ox,oy);
-  g.save(); g.setTransform(DPRx*(ox/Wp),-DPRx*(oy/Wp),0,DPRx,DPRx*(X0+Wf),DPRx*(Y0-Hp)); drawSectionPanel(g,M,B,Bb,{x:0,y:0,w:Wp,h:Hp},{zMax:zTop}); g.fillStyle='rgba(0,0,0,0.16)'; g.fillRect(0,0,Wp,Hp); g.restore();
-  /* front face: the section along the south edge */
-  drawSectionPanel(g,M,A,B,{x:X0,y:Y0-Hp,w:Wf,h:Hp},{zMax:zTop});
-  /* edges */
-  g.strokeStyle='rgba(232,228,217,0.5)'; g.lineWidth=1; const P=(u,v,z)=>toScr(u,v,z);
-  g.beginPath(); g.moveTo(...P(0,F.TH,0)); g.lineTo(...P(TW,F.TH,0)); g.lineTo(...P(TW,0,0)); g.stroke();
-  g.beginPath(); g.moveTo(...P(0,F.TH,0)); g.lineTo(...P(0,F.TH,zTop)); g.lineTo(...P(TW,F.TH,zTop)); g.lineTo(...P(TW,0,zTop)); g.lineTo(...P(TW,0,0)); g.moveTo(...P(TW,F.TH,0)); g.lineTo(...P(TW,F.TH,zTop)); g.stroke();
-  g.setLineDash([4,5]); g.strokeStyle='rgba(232,228,217,0.3)'; g.beginPath(); g.moveTo(...P(0,F.TH,0)); g.lineTo(...P(0,0,0)); g.lineTo(...P(TW,0,0)); g.moveTo(...P(0,0,0)); g.lineTo(...P(0,0,zTop)); g.lineTo(...P(TW,0,zTop)); g.moveTo(...P(0,0,zTop)); g.lineTo(...P(0,F.TH,zTop)); g.stroke(); g.setLineDash([]);
-  /* labels */
-  const used=[];
-  for(const X of M.MS){ const q=tp([X.lon,X.lat]); if(!q||q[0]<10||q[0]>TW-10||q[1]<6||q[1]>F.TH-6) continue; const c=columnAt(M,X.lon,X.lat); if(c.bi!==M.MS.indexOf(X)) continue;
-    const s2=toScr(q[0],q[1],(c.depth<11?c.depth:0)+0.5); used.push(s2); chip(g,X.m.code,s2[0],s2[1],15,'#F4F1E8','center','rgba(20,24,22,0.9)',AM[X.m.code].c); }
-  if(st.layers.cities){ const q=tp(ISLIP); if(q&&q[0]>0&&q[0]<TW&&q[1]>0&&q[1]<F.TH){ const c=columnAt(M,ISLIP[0],ISLIP[1]), s2=toScr(q[0],q[1],c.depth<11?c.depth:0); g.strokeStyle='#F4F1E8'; g.lineWidth=1.5; const s0=toScr(q[0],q[1],0); g.beginPath(); g.moveTo(...s0); g.lineTo(s2[0],s2[1]-14); g.stroke(); haloTxt(g,'Islip',s2[0]+5,s2[1]-16,13,'#F4F1E8','left',700,FB,3); } }
-  const lab=(ll,t,ax)=>{ const q=tp(ll); if(!q) return; const s2=toScr(clamp(q[0],0,TW),clamp(q[1],0,F.TH),0); haloTxt(g,t,s2[0],s2[1],13,C.ink2,ax||'center',700,FB,3); };
-  txt(g,'South edge · '+Math.round(F.D).toLocaleString()+' km',X0+Wf/2,Y0+20,13,C.ink2,'center',700);
-  const ve=Math.round(vz/(Wf/F.D)/10)*10; txt(g,'VERTICAL EXAGGERATION ×'+ve,W-12,22,13,'rgba(232,228,217,0.75)','right',700,FM);
-  txt(g,'Block '+Math.round(F.D).toLocaleString()+' km × '+Math.round(F.Dn).toLocaleString()+' km · '+zTop+' km tall',W-12,40,13,C.mute,'right',700,FM);
-  if(st.move.shade!=='mass') legendBar(g,W,H,st.move.shade,(st.move.shade==='t'?'Temperature':'Dew point')+' ('+TU()+')',{top:true}); else massLegend(g,W,H,M,true);
-}
 let DPRx=1;
 
 /* ════════════════════════ TAB 3 · MODIFICATION ════════════════════════ */
 /* Idealized trips. Each waypoint: position, surface under the air, surface temperature (°C), ground height (km),
    the air near the ground (T, Td °C), cloud base/top (km above sea level) and weather. */
 const TRIPS={
-  lake:{ name:'Lake effect', code:'cP', clim:'jan', season:'Early winter', ext:[-96.5,-75.5,39.8,50.6], zMax:4, mix:1.4, speed:45,
+  lake:{ name:'Lake effect', code:'cP', zone:3, clim:'jan', season:'Early winter', ext:[-96.5,-75.5,39.8,50.6], zMax:4, mix:1.4, speed:45,
     pts:[ {ll:[-95,49.5],surf:'land',Ts:-14,z:0.35,T:-13,Td:-19,over:'Northwestern Ontario'},
           {ll:[-90.5,44.5],surf:'land',Ts:-10,z:0.3,T:-11,Td:-18,over:'Wisconsin'},
           {ll:[-87.5,41.15],surf:'land',Ts:-6,z:0.22,T:-9.5,Td:-16.5,over:'Northern Indiana'},
           {ll:[-84.2,41.55],surf:'land',Ts:-6,z:0.22,T:-9,Td:-16,over:'Northwestern Ohio'},
           {ll:[-83.2,41.75],surf:'water',Ts:6,z:0.17,T:-8.5,Td:-15.5,over:'Lake Erie'},
-          {ll:[-81.0,42.25],surf:'water',Ts:6,z:0.17,T:-4.5,Td:-8,cb:0.6,ct:2.0,wx:'snow',wi:0.3,over:'Lake Erie'},
-          {ll:[-79.05,42.8],surf:'water',Ts:5,z:0.17,T:-2.5,Td:-4,cb:0.45,ct:3.0,wx:'snow',wi:0.8,over:'Lake Erie'},
-          {ll:[-78.85,42.88],surf:'land',Ts:-2,z:0.18,T:-2.5,Td:-3.5,cb:0.4,ct:3.2,wx:'snow',wi:1,over:'Buffalo'},
-          {ll:[-78.45,42.72],surf:'land',Ts:-4,z:0.5,T:-4.5,Td:-5,cb:0.6,ct:3.2,wx:'snow',wi:1,over:'Boston Hills'},
-          {ll:[-77.6,42.55],surf:'land',Ts:-5,z:0.45,T:-5.5,Td:-9,cb:0.9,ct:1.6,wx:'snow',wi:0.2,over:'Finger Lakes region'} ],
+          {ll:[-81.0,42.25],surf:'water',Ts:6,z:0.17,T:-4.5,Td:-8,cb:0.6,ct:2.0,ctype:'cu',wx:'snow',wi:0.3,over:'Lake Erie'},
+          {ll:[-79.05,42.8],surf:'water',Ts:5,z:0.17,T:-2.5,Td:-4,cb:0.45,ct:3.0,ctype:'cu',wx:'snow',wi:0.8,over:'Lake Erie'},
+          {ll:[-78.85,42.88],surf:'land',Ts:-2,z:0.18,T:-2.5,Td:-3.5,cb:0.4,ct:3.2,ctype:'cu',wx:'snow',wi:1,over:'Buffalo'},
+          {ll:[-78.45,42.72],surf:'land',Ts:-4,z:0.5,T:-4.5,Td:-5,cb:0.6,ct:3.2,ctype:'cu',wx:'snow',wi:1,over:'Boston Hills'},
+          {ll:[-77.6,42.55],surf:'land',Ts:-5,z:0.45,T:-5.5,Td:-9,cb:0.9,ct:1.6,ctype:'cu',wx:'snow',wi:0.2,over:'Finger Lakes region'} ],
     snaps:[[0,'Ontario'],[4,'Shore'],[5,'Mid-lake'],[7,'Buffalo'],[9,'Downwind']] },
-  mtn:{ name:'Mountains', code:'mP', clim:'jan', season:'Winter', ext:[-147,-96,35,52], zMax:6, mix:1.6, speed:40,
-    pts:[ {ll:[-145,42],surf:'water',Ts:12,z:0,T:9,Td:7,cb:0.4,ct:1.2,over:'North Pacific'},
-          {ll:[-130,44],surf:'water',Ts:11,z:0,T:9,Td:7.5,cb:0.4,ct:1.6,over:'North Pacific'},
-          {ll:[-124.05,44.6],surf:'land',Ts:7,z:0.05,T:8.5,Td:7,cb:0.35,ct:3.0,wx:'rain',wi:0.6,over:'Oregon coast'},
-          {ll:[-121.9,44.3],surf:'land',Ts:-3,z:1.7,T:-2,Td:-2,cb:1.7,ct:5.0,wx:'snow',wi:1,over:'Cascade Range'},
+  mtn:{ name:'Mountains', code:'mP', zone:1, clim:'jan', season:'Winter', ext:[-147,-96,35,52], zMax:6, mix:1.6, speed:40,
+    pts:[ {ll:[-145,42],surf:'water',Ts:12,z:0,T:9,Td:7,cb:0.4,ct:1.2,ctype:'st',over:'North Pacific'},
+          {ll:[-130,44],surf:'water',Ts:11,z:0,T:9,Td:7.5,cb:0.4,ct:1.6,ctype:'st',over:'North Pacific'},
+          {ll:[-124.05,44.6],surf:'land',Ts:7,z:0.05,T:8.5,Td:7,cb:0.35,ct:3.0,ctype:'st',wx:'rain',wi:0.6,over:'Oregon coast'},
+          {ll:[-121.9,44.3],surf:'land',Ts:-3,z:1.7,T:-2,Td:-2,cb:1.7,ct:4.2,ctype:'st',wx:'snow',wi:1,over:'Cascade Range'},
           {ll:[-118,43.8],surf:'land',Ts:-2,z:1.2,T:2.9,Td:-3,over:'Oregon high desert'},
           {ll:[-113,43],surf:'land',Ts:-4,z:1.4,T:1,Td:-4.5,over:'Snake River Plain'},
-          {ll:[-108.5,42.5],surf:'land',Ts:-10,z:2.5,T:-7.8,Td:-7.8,cb:2.5,ct:5.2,wx:'snow',wi:0.6,over:'Rocky Mountains'},
+          {ll:[-108.5,42.5],surf:'land',Ts:-10,z:2.5,T:-7.8,Td:-7.8,cb:2.5,ct:3.9,ctype:'st',wx:'snow',wi:0.6,over:'Rocky Mountains'},
           {ll:[-103,41.3],surf:'land',Ts:-4,z:1.3,T:4,Td:-10,over:'Western Nebraska'},
           {ll:[-99,41],surf:'land',Ts:-3,z:0.75,T:8.9,Td:-11,over:'Great Plains'} ],
     snaps:[[0,'Pacific'],[2,'Coast'],[3,'Cascades'],[6,'Rockies'],[8,'Plains']] },
-  gulf:{ name:'Over the Gulf', code:'cP', clim:'jan', season:'Winter', ext:[-110,-82,22,60], zMax:3.5, mix:1.2, speed:30,
+  gulf:{ name:'Over the Gulf', code:'cP', zone:3, clim:'jan', season:'Winter', ext:[-110,-82,22,60], zMax:3.5, mix:1.2, speed:30,
     pts:[ {ll:[-105,58],surf:'land',Ts:-26,z:0.5,T:-26,Td:-30,over:'Northern Canada'},
           {ll:[-99,48],surf:'land',Ts:-15,z:0.5,T:-19,Td:-24,over:'North Dakota'},
           {ll:[-97,38],surf:'land',Ts:-5,z:0.4,T:-10,Td:-17,over:'Kansas'},
           {ll:[-95.3,29.2],surf:'land',Ts:5,z:0.02,T:-2,Td:-10,over:'Texas coast'},
-          {ll:[-94.6,28.6],surf:'water',Ts:18,z:0,T:-0.5,Td:-8.5,cb:0.6,ct:1.0,over:'Gulf of Mexico'},
-          {ll:[-91,25.5],surf:'water',Ts:23,z:0,T:12,Td:6,cb:0.7,ct:2.0,wx:'showers',wi:0.3,over:'Gulf of Mexico'},
-          {ll:[-87.5,27.2],surf:'water',Ts:22,z:0,T:17,Td:13,cb:0.6,ct:2.5,wx:'showers',wi:0.35,over:'Gulf of Mexico'},
-          {ll:[-88.05,30.4],surf:'land',Ts:12,z:0.01,T:17,Td:14,cb:0.5,ct:1.5,over:'Gulf coast'} ],
+          {ll:[-94.6,28.6],surf:'water',Ts:18,z:0,T:-0.5,Td:-8.5,cb:0.6,ct:1.0,ctype:'cu',over:'Gulf of Mexico'},
+          {ll:[-91,25.5],surf:'water',Ts:23,z:0,T:12,Td:6,cb:0.7,ct:2.0,ctype:'cu',wx:'showers',wi:0.3,over:'Gulf of Mexico'},
+          {ll:[-87.5,27.2],surf:'water',Ts:22,z:0,T:17,Td:13,cb:0.6,ct:2.5,ctype:'cu',wx:'showers',wi:0.35,over:'Gulf of Mexico'},
+          {ll:[-88.05,30.4],surf:'land',Ts:12,z:0.01,T:17,Td:14,cb:0.5,ct:1.5,ctype:'st',over:'Gulf coast'} ],
     snaps:[[0,'Canada'],[2,'Kansas'],[3,'Texas'],[5,'Mid-Gulf'],[7,'Gulf coast']] },
-  fog:{ name:'Sea fog', code:'mT', clim:'jul', season:'Late spring', ext:[-79,-66,30,42.3], zMax:2.5, mix:0.9, speed:20,
-    pts:[ {ll:[-70,31],surf:'water',Ts:24,z:0,T:23,Td:20,cb:0.8,ct:1.5,over:'Sargasso Sea'},
-          {ll:[-71,36.5],surf:'water',Ts:22,z:0,T:22,Td:20,cb:0.8,ct:1.4,over:'Gulf Stream'},
+  fog:{ name:'Sea fog', code:'mT', zone:1, clim:'jul', season:'Late spring', ext:[-79,-66,30,42.3], zMax:2.5, mix:0.9, speed:20,
+    pts:[ {ll:[-70,31],surf:'water',Ts:24,z:0,T:23,Td:20,cb:0.8,ct:1.5,ctype:'cu',over:'Sargasso Sea'},
+          {ll:[-71,36.5],surf:'water',Ts:22,z:0,T:22,Td:20,cb:0.8,ct:1.4,ctype:'cu',over:'Gulf Stream'},
           {ll:[-71.8,39.2],surf:'water',Ts:13,z:0,T:19,Td:18.5,over:'Continental shelf'},
           {ll:[-72.6,40.2],surf:'water',Ts:11,z:0,T:15,Td:15,wx:'fog',wi:1,over:'Continental shelf'},
           {ll:[-73.1,40.63],surf:'land',Ts:14,z:0,T:15,Td:15,wx:'fog',wi:1,over:'Fire Island'},
-          {ll:[-73.1,40.8],surf:'land',Ts:21,z:0.03,T:18.5,Td:15.5,cb:0.25,ct:0.55,wx:'fog',wi:0.25,over:'Islip'},
-          {ll:[-73.25,40.95],surf:'land',Ts:22,z:0.05,T:20.5,Td:15.5,cb:1.0,ct:1.5,over:'North shore'} ],
+          {ll:[-73.1,40.8],surf:'land',Ts:21,z:0.03,T:18.5,Td:15.5,cb:0.25,ct:0.55,ctype:'st',wx:'fog',wi:0.25,over:'Islip'},
+          {ll:[-73.25,40.95],surf:'land',Ts:22,z:0.05,T:20.5,Td:15.5,cb:1.0,ct:1.5,ctype:'cu',over:'North shore'} ],
     snaps:[[0,'Sargasso'],[1,'Gulf Stream'],[3,'Shelf'],[4,'South shore'],[5,'Islip']] }
 };
 const TRIP_ORDER=['lake','mtn','gulf','fog'];
@@ -918,9 +912,13 @@ function tripAt(tr,s){ const L=tripGeom(tr), cum=tr._cum, P=tr.pts; s=clamp(s,0,
   const ll=d3.geoInterpolate(a.ll,b.ll)(u), same=a.surf===b.surf;
   const T=lerp(a.T,b.T,us), Td=Math.min(T,lerp(a.Td,b.Td,us)), z=lerp(a.z,b.z,us), Ts=same?lerp(a.Ts,b.Ts,u):a.Ts;
   const wi=lerp(a.wi||0,b.wi||0,us), wx=(u<0.5?(a.wx||b.wx):(b.wx||a.wx))||'none';
-  const cb=(a.cb!=null&&b.cb!=null)?lerp(a.cb,b.cb,us):(u<0.5?a.cb:b.cb), ct=(a.ct!=null&&b.ct!=null)?lerp(a.ct,b.ct,us):(u<0.5?a.ct:b.ct);
-  const hasCloud=(a.cb!=null&&b.cb!=null)||(u<0.5?a.cb!=null:b.cb!=null);
-  const atB=u>0.999; return {ll,T,Td,z,Ts:atB?b.Ts:Ts,surf:atB?b.surf:a.surf,over:atB?b.over:a.over,wx:wi>0.08?wx:'none',wi,cb:hasCloud?cb:null,ct:hasCloud?ct:null,i,u}; }
+  /* a cloud at only one end of the stretch thins out toward the other end */
+  let cb=null, ct=null, hasCloud=false;
+  if(a.cb!=null&&b.cb!=null){ cb=lerp(a.cb,b.cb,us); ct=lerp(a.ct,b.ct,us); hasCloud=true; }
+  else if(a.cb!=null){ const f=1-smooth(0,b.z<a.z-0.2?0.22:1,u); cb=a.cb+(z-a.z); ct=cb+(a.ct-a.cb)*f; hasCloud=f>0.06; }   /* sinking air clears quickly */
+  else if(b.cb!=null){ const f=smooth(b.z>a.z+0.2?0.1:0,1,u); cb=b.cb+(z-b.z); ct=cb+(b.ct-b.cb)*f; hasCloud=f>0.06; }
+  const ctype=(u<0.5?(a.ctype||b.ctype):(b.ctype||a.ctype))||'cu';
+  const atB=u>0.999; return {ll,T,Td,z,Ts:atB?b.Ts:Ts,surf:atB?b.surf:a.surf,over:atB?b.over:a.over,wx:wi>0.08?wx:'none',wi,cb:hasCloud?cb:null,ct:hasCloud?ct:null,ctype,i,u}; }
 function uToS(tr,u){ tripGeom(tr); const n=tr.pts.length-1; u=clamp(u,0,n); const i=Math.min(n-1,Math.floor(u)); return tr._cum[i]+(u-i)*(tr._cum[i+1]-tr._cum[i]); }
 function tripSnapS(tr){ tripGeom(tr); return tr.snaps.map(([i,l])=>[tr._cum[i],l]); }
 function curTrip(){ return TRIPS[st.mod.trip]; }
@@ -947,24 +945,31 @@ function drawTripMap(g,W,H){ const tr=curTrip(), p=makeProj('na',W,H,{ext:tr.ext
   chip(g,tr.code,q[0],q[1]-24,14,'#F4F1E8','center','rgba(20,24,22,0.92)',AM[tr.code].c);
   legendBar(g,W,H,useD?'d':'t',(useD?'Dew point':'Temperature')+' of the air ('+TU()+')');
 }
+const tripZoneS=tr=>{ tripGeom(tr); return tr.zone?tr._cum[tr.zone]:0; };
 function drawTripSection(g,R){ const tr=curTrip(), L=tripGeom(tr), zMax=tr.zMax, sNow=st.mod.s, useD=st.mod.shade==='d';
-  const X=s=>R.x+s/L*R.w, Y=z=>R.y+R.h-z/zMax*R.h, n=Math.max(80,Math.round(R.w/2)), dx=R.w/n+0.6;
+  /* the approach is squeezed into the left of the panel; the stretch where the air changes is drawn to scale */
+  const s0=tripZoneS(tr), fa=s0>0?0.15:0, xb=R.x+R.w*fa;
+  const X=s=>s<s0?R.x+(s/s0)*R.w*fa:xb+(s-s0)/(L-s0)*R.w*(1-fa), Y=z=>R.y+R.h-z/zMax*R.h;
+  const n=Math.max(120,Math.round(R.w/2)), sAt=i=>{ const x=R.x+R.w*i/n; return x<xb?(x-R.x)/(R.w*fa)*s0:s0+(x-xb)/(R.w*(1-fa))*(L-s0); };
   g.save(); g.beginPath(); g.rect(R.x,R.y,R.w,R.h); g.clip(); g.fillStyle='#1A2028'; g.fillRect(R.x,R.y,R.w,R.h);
-  for(let i=0;i<=n;i++){ const s=L*i/n, x=tripAt(tr,s), xx=X(s)-dx/2;
-    if(s<=sNow){ g.fillStyle=rgbStr(useD?rampD(x.Td):rampT(x.T)); g.globalAlpha=0.88; g.fillRect(xx,Y(x.z+tr.mix),dx,Y(x.z)-Y(x.z+tr.mix)); g.globalAlpha=1;
-      if(x.wx==='snow'||x.wx==='rain'||x.wx==='showers'){ if(i%3===0){ const base=x.cb!=null?x.cb:x.z+0.6; g.strokeStyle=x.wx==='snow'?`rgba(235,242,252,${0.4+0.5*x.wi})`:`rgba(110,210,160,${0.4+0.5*x.wi})`; g.lineWidth=1.3; g.setLineDash(x.wx==='snow'?[2,4]:[]); g.beginPath(); g.moveTo(X(s),Y(base)); g.lineTo(X(s)-3,Y(x.z)); g.stroke(); g.setLineDash([]); } }
-      if(x.wx==='fog'){ g.fillStyle=`rgba(214,218,222,${0.35+0.5*x.wi})`; g.fillRect(xx,Y(x.z+0.22*x.wi+0.04),dx,Y(x.z)-Y(x.z+0.22*x.wi+0.04)); } } }
-  /* clouds over the traveled part, as shapes */
-  { const xs=[], tops=[], bots=[]; for(let i=0;i<=n;i++){ const s=L*i/n; if(s>sNow+1e-6) break; const x=tripAt(tr,s); xs.push(X(s)); if(x.cb==null){ tops.push(null); bots.push(null); continue; }
-      const th=(x.ct-x.cb), bump=th*(0.1*Math.sin(s*0.045)+0.07*Math.sin(s*0.11+1)+0.05*Math.sin(s*0.31+2)); tops.push(Math.max(x.ct,x.cb+0.15)+bump); bots.push(x.cb); }
-    for(let i=0;i<xs.length;){ if(tops[i]==null){ i++; continue; } let j=i; while(j<xs.length&&tops[j]!=null) j++;
-      const end=k=>{ const d=Math.min(k-i,j-1-k); return smooth(-1,7,d); };   /* rounded ends */
-      g.beginPath(); for(let k=i;k<j;k++){ const mid=(tops[k]+bots[k])/2, e=end(k); g.lineTo(xs[k],Y(mid+(tops[k]-mid)*e)); } for(let k=j-1;k>=i;k--){ const mid=(tops[k]+bots[k])/2, e=end(k); g.lineTo(xs[k],Y(mid+(bots[k]-mid)*e)); }
-      g.closePath(); g.fillStyle='rgba(238,242,245,0.86)'; g.fill(); i=j; } }
+  if(fa>0){ g.fillStyle='rgba(232,228,217,0.035)'; g.fillRect(R.x,R.y,xb-R.x,R.h); }
+  const samp=[]; for(let i=0;i<=n;i++){ const s=sAt(i); samp.push({s,x:X(s),p:tripAt(tr,s)}); }
+  /* the air the column has traveled through, colored by its temperature or dew point */
+  const dx=R.w/n+0.8;
+  for(const q of samp){ if(q.s>sNow+1e-6) break; const x=q.p; g.fillStyle=rgbStr(useD?rampD(x.Td):rampT(x.T)); g.globalAlpha=0.88; g.fillRect(q.x-dx/2,Y(x.z+tr.mix),dx,Y(x.z)-Y(x.z+tr.mix)); g.globalAlpha=1; }
+  /* clouds, fog and precipitation over the traveled part */
+  const cols=samp.map(q=>{ const x=q.p, o={x:q.x,yg:Y(x.z),type:null,pk:null,pi:0}; if(q.s>sNow+1e-6) return o;
+    if(x.wx==='fog'){ o.type='fog'; o.yt=Y(x.z+0.06+0.24*x.wi); return o; }
+    if(x.cb!=null){ o.type=x.ctype; o.yb=Y(x.cb); o.yt=Y(Math.max(x.ct,x.cb+0.12)); }
+    if(o.type&&(x.wx==='snow'||x.wx==='rain'||x.wx==='showers')){ o.pk=x.wx==='snow'?'snow':'rain'; o.pi=x.wi; } return o; });
+  paintSky(g,cols,R);
   /* ground with its surface */
-  g.fillStyle='#3A352C'; g.beginPath(); g.moveTo(R.x,R.y+R.h); for(let i=0;i<=n;i++){ const s=L*i/n; g.lineTo(X(s),Y(tripAt(tr,s).z)); } g.lineTo(R.x+R.w,R.y+R.h); g.closePath(); g.fill();
-  for(let i=0;i<n;i++){ const s=L*i/n, x=tripAt(tr,s); g.strokeStyle=surfCol(x); g.lineWidth=5; g.beginPath(); g.moveTo(X(s),Y(x.z)+2); g.lineTo(X(L*(i+1)/n),Y(tripAt(tr,L*(i+1)/n).z)+2); g.stroke(); }
+  g.fillStyle='#3A352C'; g.beginPath(); g.moveTo(R.x,R.y+R.h); for(const q of samp) g.lineTo(q.x,Y(q.p.z)); g.lineTo(R.x+R.w,R.y+R.h); g.closePath(); g.fill();
+  for(let i=0;i<n;i++){ const a=samp[i], b=samp[i+1]; g.strokeStyle=surfCol(a.p); g.lineWidth=5; g.beginPath(); g.moveTo(a.x,Y(a.p.z)+2); g.lineTo(b.x,Y(b.p.z)+2); g.stroke(); }
   g.restore();
+  if(fa>0){ g.strokeStyle='rgba(232,228,217,0.55)'; g.lineWidth=1.5; g.setLineDash([4,4]); g.beginPath(); g.moveTo(xb,R.y+6); g.lineTo(xb,R.y+R.h); g.stroke(); g.setLineDash([]);
+    const yg=Y(tripAt(tr,s0).z); g.fillStyle='#1E2320'; g.fillRect(xb-5,yg-8,10,16); g.strokeStyle='#E8E4D9'; g.lineWidth=1.6; g.beginPath(); g.moveTo(xb-6,yg+5); g.lineTo(xb-1,yg-6); g.moveTo(xb+1,yg+5); g.lineTo(xb+6,yg-6); g.stroke();
+    txt(g,'Compressed · '+Math.round(s0).toLocaleString()+' km',(R.x+xb)/2,R.y+18,13,C.ink2,'center',700); }
   /* the moving column and what the surface does to it */
   const x=tripAt(tr,sNow), cx=X(sNow), cw=26, top=Y(x.z+tr.mix), bot=Y(x.z);
   g.strokeStyle='#F4F1E8'; g.lineWidth=2; g.strokeRect(cx-cw/2,top,cw,bot-top);
@@ -975,8 +980,9 @@ function drawTripSection(g,R){ const tr=curTrip(), L=tripGeom(tr), zMax=tr.zMax,
   /* axes and place names */
   for(let z=0;z<=zMax;z+=zMax>4?1:0.5){ txt(g,(z%1?z.toFixed(1):z)+'',R.x-6,Y(z)+5,13,C.ink2,'right',700,FM); }
   g.save(); g.translate(R.x-34,R.y+R.h/2); g.rotate(-Math.PI/2); txt(g,'Height (km)',0,0,13,C.ink2,'center',700); g.restore();
-  let lastX=-1e9; const seenN=new Set(); tr.snaps.forEach(([i,l])=>{ const s=tr._cum[i], xx=X(s); if(xx-lastX<84||seenN.has(tr.pts[i].over)) return; lastX=xx; seenN.add(tr.pts[i].over); g.fillStyle='rgba(232,228,217,0.5)'; g.fillRect(xx-0.5,R.y+R.h,1,6); txt(g,tr.pts[i].over,clamp(xx,R.x+40,R.x+R.w-40),R.y+R.h+19,13,C.ink,'center',700); });
-  const ve=Math.round((R.h/zMax)/(R.w/L)/10)*10; txt(g,'VERTICAL EXAGGERATION ×'+ve,R.x+R.w-8,R.y+18,13,'rgba(232,228,217,0.75)','right',700,FM);
+  let lastR=-1e9; const seenN=new Set(); g.font='700 13px '+FB; tr.pts.forEach((P,i)=>{ const xx=X(tr._cum[i]); if(seenN.has(P.over)) return; const tw=g.measureText(P.over).width, lx=clamp(xx,R.x+tw/2,R.x+R.w-tw/2);
+    if(lx-tw/2<lastR+14) return; lastR=lx+tw/2; seenN.add(P.over); g.fillStyle='rgba(232,228,217,0.5)'; g.fillRect(xx-0.5,R.y+R.h,1,6); txt(g,P.over,lx,R.y+R.h+19,13,C.ink,'center',700); });
+  const ve=Math.round((R.h/zMax)/(R.w*(1-fa)/(L-s0))/10)*10; txt(g,'VERTICAL EXAGGERATION ×'+ve,R.x+R.w-8,R.y+18,13,'rgba(232,228,217,0.75)','right',700,FM);
 }
 function drawMod(g,W,H){ g.fillStyle=C.bg; g.fillRect(0,0,W,H); const v=st.mod.view;
   if(v==='map') return drawTripMap(g,W,H);
@@ -1031,12 +1037,12 @@ const TABS={
   source:{views:[['map','Map'],['globe','Globe'],['column','Column']], seasons:[['jan','January'],['jul','July']], shades:[['t','Temperature'],['d','Dew point'],['off','Off']],
     layers:[['regions','Source regions'],['winds','Winds (10 m)']],
     bar:{lab:'Days over source region', min:0, max:14, snaps:[0,1,3,7,14], tick:v=>v===0?'Day 0':String(v), val:v=>'Day '+(Math.abs(v-Math.round(v))<0.05?Math.round(v):v.toFixed(1)), rate:2.4, get:()=>st.src.day, set:v=>{ st.src.day=v; }}},
-  move:{views:[['map','Map'],['angled','Angled'],['section','Section']], seasons:[['winter','Winter'],['summer','Summer']], shades:[['mass','Air mass'],['t','Temperature'],['d','Dew point']],
+  move:{views:[['map','Map'],['section','Section']], seasons:[['winter','Winter'],['summer','Summer']], shades:[['mass','Air mass'],['t','Temperature'],['d','Dew point']],
     layers:[['fronts','Fronts'],['weather','Clouds & precipitation'],['isobars','Isobars, H & L'],['steer','Steering winds'],['mwinds','Surface winds'],['cities','Cities']],
     bar:{lab:'Time', min:0, max:96, snaps:[0,24,48,72,96], tick:v=>'Day '+(v/24), val:v=>{ const d=Math.floor(v/24+1e-6), h=Math.round(v-d*24); return 'Day '+d+(h?' · +'+h+' h':''); }, rate:11, get:()=>st.move.t, set:v=>{ st.move.t=v; }}},
   mod:{views:[['map','Map'],['both','Both'],['section','Section']], trips:true, shades:[['t','Temperature'],['d','Dew point']], layers:[],
     bar:{lab:'Distance traveled', min:0, max:()=>curTrip().pts.length-1, snaps:()=>curTrip().snaps.map(x=>x[0]), tick:(v,i)=>curTrip().snaps[i][1], val:v=>Math.round(uToS(curTrip(),v)).toLocaleString()+' km',
-      rate:()=>{ const tr=curTrip(), L=tripGeom(tr), i=Math.min(tr.pts.length-2,Math.floor(st.mod.u)); return (L/13)/Math.max(40,tr._cum[i+1]-tr._cum[i]); }, cont:true, get:()=>st.mod.u, set:v=>{ st.mod.u=v; st.mod.s=uToS(curTrip(),v); }}},
+      rate:()=>{ const tr=curTrip(), L=tripGeom(tr), s0=tripZoneS(tr), i=Math.min(tr.pts.length-2,Math.floor(st.mod.u)), kms=st.mod.s<s0?s0/3:(L-s0)/9; return kms/Math.max(20,tr._cum[i+1]-tr._cum[i]); }, cont:true, get:()=>st.mod.u, set:v=>{ st.mod.u=v; st.mod.s=uToS(curTrip(),v); }}},
   y14:{views:[], shades:[['t','Temperature'],['d','Dew point']], layers:[['y_iso','Isobars, H & L'],['y_32','32 °F line'],['y_winds','Winds'],['y_cities','Cities']],
     bar:{lab:'Time (EST)', min:0, max:23, snaps:[2,6,10,14,18,22], tick:v=>'Jan '+(3+Math.round((v-2)/4)), val:v=>DATA.y14?(y14Time(v).date+' · '+y14Time(v).time):'—', rate:2.2, get:()=>st.y14.f, set:v=>{ st.y14.f=v; }}}
 };
@@ -1193,7 +1199,7 @@ const MCACHE=new Map();
 function getMove(t){ t=t==null?st.move.t:t; const q=st.playing?1:0.25; t=Math.round(t/q)*q; const k=st.move.season+'|'+t.toFixed(3); let M=MCACHE.get(k); if(!M){ M=moveModel(t); MCACHE.set(k,M); if(MCACHE.size>16) MCACHE.delete(MCACHE.keys().next().value); } return M; }
 function drawStage(g,W,H,opts){ g.fillStyle=C.bg; g.fillRect(0,0,W,H); if(!DATA.climo||!DATA.base) return;
   if(st.tab==='source') drawSource(g,W,H,opts);
-  else if(st.tab==='move'){ const M=getMove(); if(st.move.view==='section') drawMoveSection(g,W,H,M); else if(st.move.view==='angled') drawMoveAngled(g,W,H,M); else drawMoveMap(g,W,H,M); }
+  else if(st.tab==='move'){ const M=getMove(); if(st.move.view==='section') drawMoveSection(g,W,H,M); else drawMoveMap(g,W,H,M); }
   else if(st.tab==='mod') drawMod(g,W,H);
   else drawY14(g,W,H); }
 let dragFast=false;
