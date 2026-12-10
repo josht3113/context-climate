@@ -1,0 +1,64 @@
+name: Sun data test (live)
+# Hourly: rolling 24 h of GOES-19 SUVI / SDO HMI / GOES-19 CCOR-1 frames and the
+# latest SDO AIA 1600·1700, GONG H-alpha and Hinode XRT images for the Solar
+# Wavelengths Viewer. Published to the `sun-data` branch (one force-pushed
+# commit, so frames never pile up in history); the page reads it from
+# raw.githubusercontent.com, so the site does not redeploy every hour.
+
+on:
+  push:
+    branches: [sun-job-test]
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sun-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install numpy pillow requests
+
+      - name: Pull current data branch
+        run: |
+          mkdir -p sun-out
+          if git ls-remote --exit-code --heads origin sun-data > /dev/null; then
+            git fetch --depth=1 origin sun-data
+            git archive FETCH_HEAD | tar -x -C sun-out
+            echo "Loaded existing sun-data branch"
+          else
+            echo "No sun-data branch yet — first run fills the 24 h window"
+          fi
+
+      - name: Build frames
+        run: python scripts/build_sun_data.py live --data-dir sun-out
+
+      - name: Publish to sun-data branch
+        run: |
+          if [ "$(cat /tmp/SUN_CHANGED 2>/dev/null)" != "1" ]; then
+            echo "Nothing new — skipping publish"
+            exit 0
+          fi
+          cd sun-out
+          rm -rf .git
+          git init -q
+          git checkout -q -b sun-data
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Sun frames $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" sun-data
