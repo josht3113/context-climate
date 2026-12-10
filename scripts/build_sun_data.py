@@ -337,7 +337,7 @@ def hek_regions(day):
             # rotate the position back to 00 UT so every list is "valid at 00 UT"
             lat = float(e['hgs_y']); lon = float(e['hgs_x']) - (13.39 - 2.7 * math.sin(math.radians(lat)) ** 2) * (t - d0).total_seconds() / 86400
             best[n] = (k, {'n': int(n) + (10000 if int(n) < 5000 else 0), 'lat': round(lat), 'lon': round(lon),
-                           'area': int(e.get('area_atdiskcenter') or 0), 'spots': int(e.get('ar_numspots') or 0)})
+                           'area': round(float(e.get('area_atdiskcenter') or 0) / 1.52e6),   # km² → millionths of a hemisphere 'spots': int(e.get('ar_numspots') or 0)})
     return [v[1] for v in best.values()]
 
 def srs_regions(day):
