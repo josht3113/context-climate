@@ -41,6 +41,10 @@
   border-radius: 2px; margin-right: 8px; vertical-align: -1px; }
 .tgl .sx { display: none; }
 .tgl.is-active::before { background: var(--tool-accent); border-color: var(--tool-accent); }
+.readb { padding: 6px 13px; font-size: 13.5px; font-weight: 700; color: var(--tool-accent); border-color: var(--tool-accent); background: rgba(38,43,39,.94); white-space: nowrap; }
+.readb:hover { background: var(--tool-accent); color: var(--color-bg); }
+.readb.is-active { background: var(--tool-accent); color: var(--color-bg); }
+.lab .answer { display: none; }
 .zoom { display: flex; align-items: center; background: rgba(38,43,39,.94); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
 .zoom button { background: none; border: none; border-right: 1px solid var(--color-border); color: var(--color-text-primary); font-family: var(--font-mono);
   font-size: 17px; font-weight: 700; width: 36px; height: 32px; cursor: pointer; }
@@ -86,7 +90,7 @@
 .shead .nm { font-family: var(--font-display); font-size: 19px; font-weight: 700; color: var(--color-text-primary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .shead .hint { font-family: var(--font-body); font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; }
-#card canvas.stn { width: 100%; height: 160px; display: block; margin: 0 0 2px; border-bottom: 1px solid var(--color-border); }
+#card canvas.stn { width: 100%; height: 180px; display: block; margin: 0 0 2px; border-bottom: 1px solid var(--color-border); }
 #card .cc-kv-v small { display: block; font-family: var(--font-body); font-weight: 400; font-size: 13px; line-height: 1.3; }
 .rtt { grid-template-columns: minmax(0, 1fr) 62px 62px; }
 .fh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -112,14 +116,14 @@
 .stale { opacity: .45; }
 #card .cc-card-src { font-size: 13px; }
 @media (min-height: 820px) {
-  #card canvas.stn { height: 190px; }
+  #card canvas.stn { height: 210px; }
 }
 @media (max-height: 700px) {
-  #card canvas.stn { height: 140px; }
+  #card canvas.stn { height: 168px; }
   .cc-kv-tt-h { margin-top: 8px; }
 }
 @media (max-height: 640px) {
-  #card canvas.stn { height: 124px; }
+  #card canvas.stn { height: 150px; }
   .shead .hint { display: none; }
   .ctabs { margin-bottom: 6px; }
   .cc-kv-grp .wl { margin-top: 3px; line-height: 1.3; }
@@ -134,7 +138,7 @@
   #card .cc-kv-grp { padding: 4px 0 5px; }
   #card .cc-kv-cols { margin-top: 3px; }
   .ctabs .cc-segmented-btn { padding: 6px; }
-  #card canvas.stn { height: 112px; }
+  #card canvas.stn { height: 138px; }
   .cc-kv-tt-h { margin-top: 4px; padding-bottom: 3px; }
 }
 @media (max-width: 1440px) { .tabs .cc-segmented-btn { padding: 11px 14px; } }
@@ -194,6 +198,7 @@
           <button class="cc-btn tgl" data-layer="names"><span class="lx">Station names</span><span class="sx">Names</span></button>
         </div>
         <div class="chips chips-r">
+          <button class="cc-btn readb" id="bRead" title="Zoom in until every station shows its numbers">Read stations</button>
           <div class="zoom">
             <button id="bZout" title="Zoom out">−</button>
             <span class="zl" id="zLvl">1×</span>
@@ -463,31 +468,56 @@ function stationModel(ctx, cx, cy, o, opt){
     ctx.restore();
   }
   /* sky cover */
-  const e = clamp(Math.round(o.sky),0,8);
-  ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.fillStyle = '#1B201D'; ctx.fill();
-  ctx.strokeStyle = COL.text; ctx.lineWidth = Math.max(1.3, r*0.19); ctx.stroke();
-  if (e >= 8){ ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.fillStyle = COL.text; ctx.fill(); }
-  else if (e > 0){
-    const frac = (e===7?7.4:e)/8;
-    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+frac*Math.PI*2); ctx.closePath();
-    ctx.fillStyle = COL.text; ctx.fill();
-    if (e===1||e===3||e===5) line(ctx,cx,cy-r,cx,cy+r,COL.text,Math.max(1.2,r*0.18));
-  }
+  skySymbol(ctx, cx, cy, r, skyCat(o.sky), COL.text, '#1B201D', Math.max(1.3, r*0.19));
   if (opt.compact){
     if (opt.dewColor){ ctx.save(); ctx.fillStyle = dewCol(o.Td); ctx.beginPath(); ctx.arc(cx - r - 5.5, cy, 3.4, 0, 7); ctx.fill(); ctx.restore(); }
     return;
   }
-  /* numbers */
+  /* numbers and present weather in the ESSRT p. 18 positions: temperature upper left,
+     weather left of the circle, dew point lower left, sea-level pressure upper right */
+  const G = stnGeom(r, fs);
   const tdC = (opt.dewColor === false) ? COL.text : dewCol(o.Td);
-  txt(ctx, String(o.T),  cx-r*1.45, cy-r*0.30, `700 ${fs}px ${FONT.mono}`, COL.text, 'right');
-  txt(ctx, String(o.Td), cx-r*1.45, cy+r*1.42, `700 ${fs}px ${FONT.mono}`, tdC, 'right');
+  txt(ctx, String(o.T),  cx - r*1.45, cy + G.tB, `700 ${fs}px ${FONT.mono}`, COL.text, 'right');
+  txt(ctx, String(o.Td), cx - r*1.45, cy + G.dB, `700 ${fs}px ${FONT.mono}`, tdC, 'right');
   const code = String(Math.round(o.P*10) % 1000).padStart(3,'0');
-  txt(ctx, code, cx+r*1.45, cy-r*0.30, `700 ${fs}px ${FONT.mono}`, COL.text, 'left');
-  if (o.wx === 'rain'){
-    ctx.save(); ctx.fillStyle = COL.green;
-    for (let i=0;i<3;i++){ ctx.beginPath(); ctx.arc(cx-r*0.34+(i%2)*r*0.68, cy+r*1.62+Math.floor(i/2)*r*0.62, r*0.19, 0, 7); ctx.fill(); }
-    ctx.restore();
+  txt(ctx, code, cx + r*1.45, cy + G.tB, `700 ${fs}px ${FONT.mono}`, COL.text, 'left');
+  if (o.wx === 'rain') rainSymbol(ctx, cx - r*1.45 - fs*0.6, cy, r, COL.green);
+}
+
+/* station-model vertical offsets from the circle center: room for the weather symbol between T and Td */
+function stnGeom(r, fs){
+  const g = Math.max(0.68*r, 0.42*fs);
+  return { g, tB: -g - 1, dB: g + 0.72*fs + 1, top: -g - 1 - 0.72*fs, bot: g + 0.72*fs + 1 };
+}
+/* ESSRT p. 18 (2026) sky cover. Data are in eighths; 3/8 and 5/8 round up to 1/2 and 3/4. */
+const SKY_OKTA = ['0', '1_10', '1_4', '1_2', '1_2', '3_4', '3_4', '9_10', '10'];
+const SKY_NAME = { '0': 'Clear', '1_10': '1/10', '1_4': '1/4', '1_2': '1/2', '3_4': '3/4', '9_10': '9/10', '10': 'Overcast' };
+const skyCat = okta => SKY_OKTA[clamp(Math.round(okta), 0, 8)];
+function skySymbol(ctx, cx, cy, r, cat, ink, paper, lw){
+  const bw = r*0.27, A = Math.PI/2;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fillStyle = paper; ctx.fill();
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip();
+  ctx.fillStyle = ink;
+  const pie = (a0, a1) => { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r + 1, a0, a1); ctx.closePath(); ctx.fill(); };
+  if (cat === '1_10') ctx.fillRect(cx - bw/2, cy - r - 1, bw, 2*r + 2);
+  else if (cat === '1_4') pie(-A, 0);
+  else if (cat === '1_2') pie(-A, A);
+  else if (cat === '3_4') pie(-A, 2*A);
+  else if (cat === '9_10' || cat === '10'){
+    ctx.fillRect(cx - r - 1, cy - r - 1, 2*r + 2, 2*r + 2);
+    if (cat === '9_10'){ ctx.fillStyle = paper; ctx.fillRect(cx - bw/2, cy - r - 1, bw, 2*r + 2); }
   }
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.stroke();
+  ctx.restore();
+}
+/* ESSRT p. 18 steady moderate rain: one dot over two */
+function rainSymbol(ctx, x, y, r, col){
+  const dr = Math.max(1.6, r*0.26);
+  ctx.save(); ctx.fillStyle = col;
+  [[0, -0.36], [-0.4, 0.32], [0.4, 0.32]].forEach(([dx, dy]) => { ctx.beginPath(); ctx.arc(x + dx*r, y + dy*r, dr, 0, 7); ctx.fill(); });
+  ctx.restore();
 }
 
 /* ── ESSRT front symbols along a projected polyline ── */
@@ -796,7 +826,7 @@ function drawMap(ctx, W, H, opt){
     else stationModel(ctx, p[0], p[1], s, { r: 5.5, compact: true, dewColor: S.layers.dew });
     if (S.layers.names){
       ctx.save(); ctx.font = `600 13px ${FONT.body}`;
-      const tw = ctx.measureText(s.name).width, ny = p[1] + (full ? 26 : 17);
+      const tw = ctx.measureText(s.name).width, ny = p[1] + (full ? 31 : 17);
       const bx = [p[0] - tw/2 - 4, ny - 12, p[0] + tw/2 + 4, ny + 4];
       if (nameBoxes.some(q => bx[0] < q[2] && bx[2] > q[0] && bx[1] < q[3] && bx[3] > q[1])){ ctx.restore(); return; }
       nameBoxes.push(bx);
@@ -907,7 +937,7 @@ function renderScene(c, W, H, o){
    READOUT CARD — Station · Results
    ═══════════════════════════════════════════════════════════════════ */
 const cardEl = el('card');
-const KEY_ST = { name: 'Station model key', T: 52, Td: 48, P: 1002.6, sky: 8, wd: 120, ws: 15, wx: 'rain' };
+const KEY_ST = { name: 'Station model key', T: 52, Td: 48, P: 1002.6, sky: 8, wd: 200, ws: 15, wx: 'rain' };
 const SRC_LINE = 'Isobars every 4 mb, analyzed from the plotted pressures';
 cardEl.innerHTML =
   `<div class="cc-segmented ctabs" id="ctabs"><button class="cc-segmented-btn is-active" data-ct="station">Station</button><button class="cc-segmented-btn" data-ct="results" disabled>Results</button></div>` +
@@ -927,8 +957,8 @@ function stationRows(s){
     ['Sea-level pressure (mb)', s.P.toFixed(1), 'Plotted as ' + code],
     ['Wind direction', calm ? 'Calm' : dirName(s.wd)],
     ['Wind speed (knots)', calm ? 'Calm' : String(s.ws)],
-    ['Sky cover', Math.round(s.sky) + '/8'],
-    ['Weather', s.wx === 'rain' ? 'Rain' : 'None']
+    ['Sky cover', SKY_NAME[skyCat(s.sky)]],
+    ['Weather', s.wx === 'rain' ? 'Rain' : 'None', s.wx === 'rain' ? 'Steady, moderate' : '']
   ];
 }
 const kvRow = r => `<div class="cc-kv"><span class="cc-kv-l">${esc(r[0])}</span><span class="cc-kv-v"${r[3] ? ` style="color:${r[3]}"` : ''}>${esc(r[1])}${r[2] ? `<small>${esc(r[2])}</small>` : ''}</span></div>`;
@@ -940,33 +970,34 @@ function stnLayout(c, w, h, s, key){
   const lf = `700 13px ${FONT.body}`;
   c.save(); c.font = lf;
   const lw = k => c.measureText(KEYL[k]).width;
-  const leftL = key ? Math.max(lw('T'), lw('Td')) + 8 : 0, windL = key ? lw('wind') + 6 : 0;
+  const leftL = key ? Math.max(lw('T'), lw('Td'), lw('wx')) + 8 : 0, windL = key ? lw('wind') + 6 : 0;
   c.restore();
-  const a = (s.wd - 90)*Math.PI/180, bx = Math.max(0, Math.cos(a));
-  for (let r = Math.min(20, h*0.15); r >= 10; r -= 0.5){
-    const fs = Math.max(16, Math.round(r*0.92));
+  const a = (s.wd - 90)*Math.PI/180, ca = Math.cos(a), sa = Math.sin(a);
+  for (let r = Math.min(22, h*0.14); r >= 9; r -= 0.5){
+    const fs = Math.max(16, Math.round(r*0.92)), G = stnGeom(r, fs);
     c.save(); c.font = `700 ${fs}px ${FONT.mono}`; const nw = c.measureText('52').width, cw = c.measureText('026').width; c.restore();
-    const left = leftL + nw + r*1.45, right = Math.max(r*1.45 + cw, bx*r*3.9 + windL) + 2;
-    if (left + right <= w || r <= 10){
-      const top = key ? r + 40 : r + 6, bot = key ? r*2.24 + 20 : r*2.0 + 6;
-      const cy = clamp(h*0.44, top, h - bot);
-      return { r, fs, nw, cx: Math.round(left + Math.max(0, w - left - right)/2), cy };
+    const left = Math.max(leftL + Math.max(nw, r*1.1) + r*1.45, -Math.min(0, ca)*r*3.9 + windL/2);
+    const right = Math.max(r*1.45 + cw, Math.max(0, ca)*r*3.9 + windL) + 2;
+    const top = key ? -G.top + 36 : Math.max(r, -G.top, -Math.min(0, sa)*r*3.9) + 6;
+    const bot = key ? Math.max(G.bot + 4, Math.max(0, sa)*r*3.9 + 22) : Math.max(G.bot, Math.max(0, sa)*r*3.9) + 6;
+    if ((left + right <= w && top + bot <= h) || r <= 9){
+      return { r, fs, nw, G, cx: Math.round(left + Math.max(0, w - left - right)/2), cy: Math.round(top + Math.max(0, h - top - bot)/2) };
     }
   }
 }
 function drawStnCanvas(c, w, h, s, key){
-  const { r, fs, nw, cx, cy } = stnLayout(c, w, h, s, key);
+  const { r, fs, nw, G, cx, cy } = stnLayout(c, w, h, s, key);
   stationModel(c, cx, cy, s, { r, fs, dewColor: S.layers.dew });
   if (!key) return;
-  const lf = `700 13px ${FONT.body}`, lc = COL.text2;
+  const lf = `700 13px ${FONT.body}`, lc = COL.text2, lx = cx - r*1.45 - Math.max(nw, r*1.1) - 8;
   const L = (t, x, y, al) => txt(c, t, x, y, lf, lc, al);
-  L(KEYL.T, cx - r*1.45 - nw - 8, cy - r*0.3, 'right');
-  L(KEYL.Td, cx - r*1.45 - nw - 8, cy + r*1.42, 'right');
-  L(KEYL.P, w, cy - r - 25, 'right');
-  L(KEYL.sky, cx, cy - r - 7, 'center');
-  L(KEYL.wx, cx, cy + r*2.24 + 15, 'center');
+  L(KEYL.T, lx, cy + G.tB, 'right');
+  L(KEYL.wx, lx, cy + 4.5, 'right');
+  L(KEYL.Td, lx, cy + G.dB, 'right');
+  L(KEYL.P, w, cy + G.top - 24, 'right');
+  L(KEYL.sky, cx, cy + G.top - 6, 'center');
   const a = (s.wd - 90)*Math.PI/180, tx = cx + Math.cos(a)*r*3.9, ty = cy + Math.sin(a)*r*3.9;
-  L(KEYL.wind, tx + 6, ty + 5, 'left');
+  L(KEYL.wind, tx, ty + 16, 'center');
 }
 function renderCard(){
   const s = cardStation(), key = HOVER === null;
@@ -1067,7 +1098,7 @@ el('bClear').onclick = () => { if (S.tool === 'low') S.low = null; else S.draw[S
 el('bClearAll').onclick = () => { S.draw = { cold: [], warm: [] }; S.low = null; edited(); };
 el('bFlip').onclick = () => { if (S.tool !== 'low'){ S.flip[S.tool] *= -1; edited(); } };
 el('bCheck').onclick = () => { S.checked = evaluate(); S.stale = false; S.checkedOnce = true; syncControls(); setCardTab('results'); draw(); };
-el('bAnswer').onclick = () => { if (!S.checkedOnce) return; S.showAnswer = !S.showAnswer; syncControls(); draw(); };
+el('bAnswer').onclick = () => { if (!S.checkedOnce || LAB) return; S.showAnswer = !S.showAnswer; syncControls(); draw(); };
 document.querySelectorAll('[data-layer]').forEach(b => b.onclick = () => { const k = b.dataset.layer; S.layers[k] = !S.layers[k]; syncControls(); renderCard(); draw(); });
 document.querySelectorAll('#scns [data-scn]').forEach(b => b.onclick = () => {
   if (S.scn === +b.dataset.scn) return;
@@ -1090,8 +1121,14 @@ function syncZoom(){
   el('zLvl').textContent = (V.z < 1.02 ? '1×' : V.z.toFixed(1) + '×');
   el('bFit').classList.toggle('is-active', V.z < 1.02);
   el('bZin').disabled = sc >= SC_MAX - 0.5; el('bZout').disabled = V.z <= 1.001;
+  el('bRead').classList.toggle('is-active', sc >= LOD_FULL);
 }
 el('bZin').onclick = () => zoomAt(1.5, CW/2, CH/2);
+/* jump to the zoom where full station models (numbers) appear, keeping the current center */
+el('bRead').onclick = () => {
+  const sc0 = baseScale(CW, CH, PAD_T), want = (LOD_FULL + 1)/sc0;
+  if (V.z < want) zoomAt(want/V.z, CW/2, centerY(CH, PAD_T));
+};
 el('bZout').onclick = () => zoomAt(1/1.5, CW/2, CH/2);
 el('bFit').onclick = () => { fitView(); syncZoom(); draw(); };
 
@@ -1202,8 +1239,8 @@ function drawCardCanvas(c, x, y, w, h){
     const s = cardStation(), key = HOVER === null;
     txt(c, key ? 'Station model key' : s.name, px, yy + 18, `700 19px ${FONT.disp}`, COL.text, 'left');
     yy += 28;
-    c.save(); c.translate(px, yy); drawStnCanvas(c, pw, 170, s, key); c.restore();
-    yy += 172; hr();
+    c.save(); c.translate(px, yy); drawStnCanvas(c, pw, 190, s, key); c.restore();
+    yy += 192; hr();
     stationRows(s).forEach(r => kv(r[0], r[1], r[2], r[3]));
   } else {
     txt(c, SCEN[S.scn].name, px, yy + 18, `700 19px ${FONT.disp}`, COL.text, 'left');
@@ -1271,7 +1308,7 @@ function compose(c, scale){
   c.restore();
   c.strokeStyle = COL.border; c.lineWidth = 1; roundRect(c, sx + 0.5, sy + 0.5, sw - 1, sh - 1, 6); c.stroke();
   drawCardCanvas(c, sx + sw + 12, sy, cw, sh);
-  txt(c, 'Isobars: Barnes objective analysis of the plotted station pressures · front symbols per NYS ESSRT p. 18', 18, EH - 16, `500 13px ${FONT.mono}`, COL.text2, 'left', 'middle');
+  txt(c, 'Isobars: Barnes analysis of the plotted pressures · symbols per NYS ESSRT p. 18 (2026) · sky cover from eighths, 3/8 and 5/8 rounded up', 18, EH - 16, `500 13px ${FONT.mono}`, COL.text2, 'left', 'middle');
 }
 function saveBlob(b, name){ const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
 const status = t => { el('status').textContent = t; };
@@ -1317,12 +1354,16 @@ async function exportPNG(kind){
 /* ═══════════════════════════════════════════════════════════════════
    INIT
    ═══════════════════════════════════════════════════════════════════ */
+/* ?lab=1 (worksheet QR link) hides the analyzed-fronts button; ?map=midwest|plains|valley opens that map */
+const QS = new URLSearchParams(location.search), LAB = QS.get('lab') === '1';
+if (LAB) document.body.classList.add('lab');
+{ const mi = SCEN.findIndex(sc => sc.id === QS.get('map')); if (mi > 0) document.querySelector(`#scns [data-scn="${mi}"]`).click(); }
 buildField(); buildIso(); syncControls();
 (async function init(){
   try { await Promise.all([`700 16px ${FONT.disp}`, `700 13px ${FONT.mono}`, `600 13px ${FONT.body}`, `500 14px ${FONT.body}`].map(f => document.fonts.load(f))); } catch (e){}
   resize(); renderCard();
 })();
-window.__FTF = { S, V, SCEN, evaluate, draw, compose, drawCardCanvas, exportPNG, setCardTab, zoomAt, fitView, last: () => LAST, resultsModel, makeView, baseScale, clampView, dims: () => [CW, CH] };
+window.__FTF = { S, V, SCEN, evaluate, draw, compose, drawCardCanvas, exportPNG, setCardTab, zoomAt, fitView, last: () => LAST, resultsModel, stationModel, skyCat, makeView, baseScale, clampView, dims: () => [CW, CH] };
 
 })();
 </script>
