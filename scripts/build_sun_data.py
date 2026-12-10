@@ -253,7 +253,20 @@ EVENTS = [
      'replay': ('2024-10-03T11:30', '2024-10-03T13:30', 4), 'ch': ['094', '131', '171', '304']},
 ]
 STILL_SRC = dict(AIA, hmi=HMI_ID, ha=GONG_ID)
-LASCO = [5, 4]   # C3 under C2
+LASCO_C3, LASCO_C2 = 5, 4
+
+def lasco_view(t, size, R):
+    """C3 with C2 laid over it inside a feathered circle (C2's square field would otherwise show)."""
+    c3 = hv_shot(t, [LASCO_C3], size, R)
+    c2 = hv_shot(t, [LASCO_C2], size, R)
+    if c3 is None: return c2
+    if c2 is None: return c3
+    from PIL import ImageDraw, ImageFilter
+    m = Image.new('L', (size, size), 0)
+    r = 5.6 * R
+    ImageDraw.Draw(m).ellipse([size / 2 - r, size / 2 - r, size / 2 + r, size / 2 + r], fill=255)
+    m = m.filter(ImageFilter.GaussianBlur(R * 0.35))
+    return Image.composite(c2.convert('RGB'), c3.convert('RGB'), m)
 
 def goes_xrs(day):
     """1-minute GOES-16 XRS-B (0.1–0.8 nm) flux for one UTC day: (t0, [flux or None]*1440)."""
@@ -365,6 +378,7 @@ def daily_sn(day, repo):
     except Exception as e:
         log('sn', e); return None
 
+rewide = False
 def patch_event(out, E, ev):
     """Fill missing stills and sunspot regions in an event that was already built."""
     log('== patch', E['id'])
@@ -377,6 +391,18 @@ def patch_event(out, E, ev):
         if img is None: continue
         rel = '%s/still_%s.jpg' % (E['id'], ch); save_jpg(img, os.path.join(out, rel))
         ev['stills'][ch] = {'obs': iso(j['t']), 'f': rel, 'src': j.get('name', '')}; log('  still', ch, j['date'])
+    if rewide:
+        j = hv_closest(t, LASCO_C2)
+        img = lasco_view(t, EV_WIDE, EV_WIDE_R)
+        if img is not None and j:
+            rel = '%s/still_wide.jpg' % E['id']; save_jpg(img, os.path.join(out, rel))
+            ev['stills']['wide'] = {'obs': iso(j['t']), 'f': rel, 'src': 'LASCO C2 + C3'}
+        R = EV_WIDE_R * FRAME / EV_WIDE
+        def one(f):
+            im = lasco_view(utc(f['t']), FRAME, R)
+            if im is not None: save_jpg(im, os.path.join(out, f['f']))
+        with ThreadPoolExecutor(4) as ex: list(ex.map(one, ev['replay']['frames'].get('wide', [])))
+        log('  rewide', len(ev['replay']['frames'].get('wide', [])))
     if 'regions' not in ev:
         day = t.date(); regs = srs_regions(day)
         if regs is not None:
@@ -424,7 +450,7 @@ def run_events(out, repo, only=None, patch=False):
                 stills['xrt'] = {'obs': iso(b[1]['t']), 'f': rel, 'src': b[1].get('name', '')}; log('  still xrt', b[1]['date'])
         j = hv_closest(t, 4)
         if j:
-            img = hv_shot(t, LASCO, EV_WIDE, EV_WIDE_R)
+            img = lasco_view(t, EV_WIDE, EV_WIDE_R)
             if img is not None:
                 rel = '%s/still_wide.jpg' % E['id']; save_jpg(img, os.path.join(out, rel))
                 stills['wide'] = {'obs': iso(j['t']), 'f': rel, 'src': 'LASCO C2 + C3'}
@@ -438,9 +464,8 @@ def run_events(out, repo, only=None, patch=False):
         ev['replay'] = {'t0': iso(ta), 't1': iso(tz), 'step': step, 'ch': E['ch'] + ['wide'], 'frames': {}}
         def frame(item):
             ch, k, tt = item
-            sid = LASCO if ch == 'wide' else [STILL_SRC[ch]]
             R = EV_WIDE_R * FRAME / EV_WIDE if ch == 'wide' else FRAME_R   # wide: edge = 16 R
-            img = hv_shot(tt, sid, FRAME, R)
+            img = lasco_view(tt, FRAME, R) if ch == 'wide' else hv_shot(tt, [STILL_SRC[ch]], FRAME, R)
             if img is None: return ch, k, None
             rel = '%s/%s/%s.jpg' % (E['id'], ch, stamp(tt))
             save_jpg(img, os.path.join(out, rel))
@@ -486,7 +511,9 @@ if __name__ == '__main__':
     ap.add_argument('--repo', default='.')
     ap.add_argument('--only', default='')
     ap.add_argument('--patch', action='store_true', help='events: only fill missing stills / regions')
+    ap.add_argument('--rewide', action='store_true', help='with --patch: rebuild the coronagraph views')
     a = ap.parse_args()
+    rewide = a.rewide
     os.makedirs(a.data_dir, exist_ok=True)
     ch = run_live(a.data_dir) if a.mode == 'live' else run_events(a.data_dir, a.repo, set(filter(None, a.only.split(','))), a.patch)
     open('/tmp/SUN_CHANGED', 'w').write('1' if ch else '0')
