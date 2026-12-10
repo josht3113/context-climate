@@ -227,7 +227,7 @@ const SWAP={live:{'193':'195','211':'284','335':'284'}, events:{'195':'193','284
 const LIVE_REPLAY=['094','131','171','195','284','304','hmi'];
 function chName(k){ const c=CH[k]; if(k==='hmi') return 'Visible light'; if(k==='ha') return 'H-alpha'; if(k==='xrt') return 'X-ray'; if(k==='mw') return '10.7 cm'; return c.big+' Å'; }
 function nmTxt(c){ if(Array.isArray(c.nm)) return c.nm[0]+'–'+c.nm[1]; if(c.nm>=1e6) return (c.nm/1e7).toFixed(1)+' cm'; return c.nm>=100?String(c.nm):c.nm.toFixed(1); }
-function tTxt(T){ if(Array.isArray(T)) return tTxt(T[0])+' – '+tTxt(T[1]); if(T>=1e6){ const m=T/1e6; return (m>=10?m.toFixed(0):m.toFixed(1).replace(/\.0$/,''))+' million'; } return Math.round(T).toLocaleString('en-US'); }
+function tTxt(T){ if(Array.isArray(T)) return (T[1]>=1e6&&T[0]>=1e6)?(T[0]/1e6)+'–'+(T[1]/1e6)+' million':tTxt(T[0])+' – '+tTxt(T[1]); if(T>=1e6){ const m=T/1e6; return (m>=10?m.toFixed(0):m.toFixed(1).replace(/\.0$/,''))+' million'; } return Math.round(T).toLocaleString('en-US'); }
 
 /* spectrum (ESSRT p. 3 bands, log wavelength in nm) */
 const SPEC_LO=-3.5, SPEC_HI=10.5;
@@ -328,6 +328,7 @@ async function loadEvents(){
   for(const b of EV_BASES){ try{ evs.idx=await fetchJSON(b+'index.json',12000); evs.base=b; evs.state='ok'; break; }catch(e){} }
   if(!evs.idx) evs.state='fail';
   if(evs.idx&&!evs.idx.events.find(e=>e.id===st.ev)) st.ev=evs.idx.events[0].id;
+  if(st.mode==='events'&&st.tab==='replay'){ if(!replayChannels().includes(st.ch)) st.ch=replayChannels().includes('171')?'171':replayChannels()[0]||st.ch; initReplayTime(); }
   refresh();
 }
 function curEvent(){ return evs.idx?evs.idx.events.find(e=>e.id===st.ev):null; }
@@ -414,6 +415,7 @@ function fmtUTC(t){ const d=new Date(t); return String(d.getUTCHours()).padStart
 function ageTxt(t){ const m=(Date.now()-t)/60000; if(m<60) return Math.max(1,Math.round(m))+' min ago'; if(m<48*60) return Math.round(m/60)+' h ago'; return fmtDate(t); }
 function badge(S){
   if(!S||!S.t) return null;
+  if(S.kind==='replay') return {txt:'24-HOUR REPLAY · '+ageTxt(S.t), col:'#E8E4D9', dot:'#2AA87E'};
   if(S.kind==='archive') return {txt:'ARCHIVE · '+fmtDate(S.t)+' · '+fmtUTC(S.t), col:'#C9C5B8', dot:'#A6A499'};
   const m=(Date.now()-S.t)/60000;
   if(S.kind==='live'&&m<180) return {txt:'LIVE · '+ageTxt(S.t), col:'#E8E4D9', dot:'#2AA87E'};
@@ -605,13 +607,16 @@ function drawCutaway(g,X,Y,W,H){
   const sg=g.createLinearGradient(0,y0,0,y0+12); sg.addColorStop(0,'#E8B864'); sg.addColorStop(1,'#7A4A1A'); g.fillStyle=sg; g.fillRect(x0,y0,x1-x0,12);
   /* layer names (left, inside) */
   txt(g,'Photosphere',x1-8,yH(250)+5,13,'rgba(232,228,217,0.78)','right');
-  txt(g,'Chromosphere',x1-8,yH(900)+5,13,'rgba(232,228,217,0.78)','right');
+  txt(g,'Chromosphere',x1-8,yH(1000)+5,13,'rgba(232,228,217,0.78)','right');
   txt(g,'Transition region',x1-8,yH(2100)+17,13,'rgba(232,228,217,0.78)','right');
   txt(g,'Corona',x0+8,yH(40000)+5,13,'rgba(232,228,217,0.78)','left');
   /* grid & axes */
   g.strokeStyle='rgba(232,228,217,0.14)'; g.lineWidth=1;
-  for(const T of [1e4,1e5,1e6,1e7]){ const x=xT(T); g.beginPath(); g.moveTo(x,y1); g.lineTo(x,y0); g.stroke(); txt(g,T>=1e6?tTxt(T):tTxt(T),x,y0+29,13,'#C9C5B8','center',700,FM); }
-  txt(g,'Temperature (K)',(x0+x1)/2,y0+48,13,'#E8E4D9','center',700,FB);
+  g.font='700 13px '+FM; const stack=xT(1e7)-xT(1e6)<g.measureText('10 million').width+14;
+  for(const T of [1e4,1e5,1e6,1e7]){ const x=xT(T); g.beginPath(); g.moveTo(x,y1); g.lineTo(x,y0); g.stroke();
+    if(stack&&T>=1e6){ txt(g,String(T/1e6),x,y0+27,13,'#C9C5B8','center',700,FM); txt(g,'million',x,y0+41,13,'#C9C5B8','center',700,FM); }
+    else txt(g,tTxt(T),x,y0+29,13,'#C9C5B8','center',700,FM); }
+  txt(g,'Temperature (K)',stack?x0+(x1-x0)*0.3:(x0+x1)/2,y0+48,13,'#E8E4D9','center',700,FB);
   for(const h of [0,500,2000,10000,100000]){ const y=yH(h); g.beginPath(); g.moveTo(x0-4,y); g.lineTo(x0,y); g.stroke(); txt(g,h.toLocaleString('en-US'),x0-7,y+5,13,'#C9C5B8','right',700,FM); }
   g.save(); g.translate(16,(y0+y1)/2); g.rotate(-Math.PI/2); txt(g,'Height above visible surface (km)',0,0,13,'#E8E4D9','center',700,FB); g.restore();
   txt(g,'HEIGHT AXIS: LOG SCALE',x1,y1-14,13,'rgba(232,228,217,0.55)','right',700,FM);
@@ -629,7 +634,7 @@ function drawCutaway(g,X,Y,W,H){
     if(on){ g.fillStyle=c.col; g.globalAlpha=0.28; g.beginPath(); g.arc(x,y,15,0,TAU); g.fill(); g.globalAlpha=1; }
     g.fillStyle=c.col; g.beginPath(); g.arc(x,y,on?7.5:5.5,0,TAU); g.fill(); g.strokeStyle='#0B0D0B'; g.lineWidth=1.5; g.stroke();
     const lab=c.small==='Å'?c.big:chName(k);
-    if(p.h>=2050&&p.h<=2600&&!p.off){ txt(g,lab,x,y-12,on?15:13,on?'#FFFFFF':'#C9C5B8','center',700,FB); }
+    if((p.h>=2050&&p.h<=2600&&!p.off)||p.h===0){ txt(g,lab,x,y-12,on?15:13,on?'#FFFFFF':'#C9C5B8','center',700,FB); }
     else { const right=x<x0+(x1-x0)*0.78; txt(g,lab,x+(right?11:-11),y+5,on?15:13,on?'#FFFFFF':'#C9C5B8',right?'left':'right',700,FB); }
     HIT.cut.push({k,x,y,r:14});
   }
@@ -681,7 +686,7 @@ function drawReplay(g,L,W,H){
     const fc=frameAt(Sc,st.rt), fd=Sd?frameAt(Sd,st.rt):null;
     const frame={c:fc?{e:fc.a.e,geom:fc.a.geom,t:fc.a.t}:null, cb:fc?{e:fc.b.e,geom:fc.b.geom}:null, f:fc?fc.f:0, d:fd?{e:(fd.f>0.5?fd.b:fd.a).e, geom:(fd.f>0.5?fd.b:fd.a).geom, ch}:null};
     const sh=drawWide(g,L,frame); if(frame.c) frame.c.kind=st.mode==='events'?'archive':'live';
-    sh.S=frame.c?Object.assign({},frame.c,{kind:st.mode==='events'?'archive':'live', inst:inst('wide')}):null; return sh;
+    sh.S=frame.c?Object.assign({},frame.c,{kind:st.mode==='events'?'archive':'replay', inst:inst('wide')}):null; return sh;
   }
   if(CH[ch].noImage||!replayChannels().includes(ch)){ const s=drawChannelDisk(g,L,ch); return s; }
   const S=replaySet(ch);
@@ -693,7 +698,7 @@ function drawReplay(g,L,W,H){
   if(fr.f>0&&b.e.ok) ok=drawSolar(g,b,L.cx,L.cy,L.R,fr.f,ext)||ok;
   if(ok) vignette(g,L.cx,L.cy,L.R,ext); else noData(g,L,{loading:true});
   const t=fr.f>0.5?fr.b.t:fr.a.t;
-  return {ch, S:{e:a.e, geom:a.geom, t, kind:st.mode==='events'?'archive':'live', inst:inst(ch)}};
+  return {ch, S:{e:a.e, geom:a.geom, t, kind:st.mode==='events'?'archive':'replay', inst:inst(ch)}};
 }
 function xraySeries(){
   if(st.mode==='events'){ const E=curEvent(); if(!E||!E.xray) return null; const t0=Date.parse(E.xray.t0);
@@ -879,7 +884,7 @@ function renderCard(){
     else h+='<div class="cc-kv-s" style="padding:6px 0">'+(evs.state==='fail'?'Event images not available':'Loading…')+'</div>';
     h+='</div>';
   }
-  h+='<div class="eb2"'+(st.mode==='events'?' style="margin-top:10px"':'')+'><i style="background:'+M.eb.col+'"></i><b'+(M.eb.title.length>16?' class="long"':'')+'>'+M.eb.title+'</b><span>'+M.eb.tag+'</span></div>';
+  h+='<div class="eb2"'+(st.mode==='events'?' style="margin-top:10px"':'')+'><i style="background:'+M.eb.col+'"></i><b'+(M.eb.title.length>16?' class="long"':'')+'>'+M.eb.title+'</b>'+(M.eb.tag&&M.eb.tag!==M.eb.title?'<span>'+M.eb.tag+'</span>':'')+'</div>';
   if(st.tab==='cmp'){
     h+='<div class="sub">Pairs</div><div class="pairs">';
     for(const p of pairList()) h+='<button class="chip'+(p[1]===st.A&&p[2]===st.B?' on':'')+'" data-pair="'+p[1]+','+p[2]+'">'+p[0]+'</button>';
@@ -1192,7 +1197,7 @@ function exportPlan(fps){
   return P;
 }
 async function exportGIF(){
-  if(capturing) return; beginCapture();
+  if(capturing) return; beginCapture(); const name=slug();
   try{
     await preloadAll();
     const GW=960, s=GW/EXW, GH=Math.round(EXH*s), FPS=10;
@@ -1219,7 +1224,7 @@ async function exportGIF(){
           frames.push({x:x0,y:y0,w,h,idx:sub,delay}); } }
       prev=idx; if(k%4===0){ expStatus.textContent='Encoding frame '+(k+1)+'/'+plan.length; await tick(); } }
     frames[frames.length-1].delay+=150;
-    const blob=gifFile(GW,GH,pal,frames); saveBlob(blob,slug()+'.gif');
+    const blob=gifFile(GW,GH,pal,frames); saveBlob(blob,name+'.gif');
     endCapture('GIF saved · '+fmtMB(blob.size)+' · '+plan.length+' frames');
   }catch(e){ console.error(e); endCapture('GIF export failed'); }
 }
@@ -1232,7 +1237,7 @@ async function exportMP4(){
   for(const [codec,kind] of cands){ const cfg={codec,width:W,height:H,bitrate:kind==='avc'?10e6:8e6,framerate:FPS}; if(kind==='avc') cfg.avc={format:'avc'};
     try{ const r=await VideoEncoder.isConfigSupported(cfg); if(r.supported){ pick={cfg,kind,codec}; break; } }catch(e){} }
   if(!pick){ expStatus.textContent='This browser can’t encode MP4 video'; return; }
-  beginCapture();
+  beginCapture(); const name=slug();
   try{
     await preloadAll();
     const samples=[]; let desc=null, err=null;
@@ -1254,7 +1259,7 @@ async function exportMP4(){
     if(pick.kind==='avc'&&!desc) throw new Error('encoder gave no avcC');
     for(let i=1;i<samples.length;i++) if(samples[i].ts<samples[i-1].ts) throw new Error('reordered frames');
     const blob=mp4Mux({kind:pick.kind,codec:pick.codec,width:W,height:H,timescale:FPS*100,delta:100,samples,desc});
-    saveBlob(blob,slug()+'.mp4');
+    saveBlob(blob,name+'.mp4');
     endCapture('MP4 saved · '+fmtMB(blob.size));
   }catch(e){ console.error(e); endCapture('MP4 export failed'); }
 }
