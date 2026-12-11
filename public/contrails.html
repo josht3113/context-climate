@@ -67,6 +67,7 @@ body { padding: 0; overflow: hidden; min-height: 0; }
 
 /* card */
 .card { padding: 12px 16px; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.card > * { flex-shrink: 0; }
 .card .eb { font-family: var(--font-mono); font-size: 13px; letter-spacing: .1em; text-transform: uppercase;
   color: var(--tool-accent); font-weight: 700; padding-bottom: 6px; border-bottom: 1px solid var(--color-border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .hd { display: flex; align-items: center; gap: 10px; padding: 9px 0 8px; border-bottom: 1px solid var(--color-border); }
@@ -86,8 +87,13 @@ body { padding: 0; overflow: hidden; min-height: 0; }
 .card .fl .fs { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; }
 .card .fl .fst { font-weight: 400; font-size: 13px; color: var(--color-text-secondary); margin-left: 8px; }
 .card .fl .fv { font-family: var(--font-display); font-size: 20px; font-weight: 700; text-align: right; white-space: nowrap; }
+.card .eng { padding: 8px 0 8px; border-bottom: 1px solid var(--color-border); }
+.card .engseg { display: flex; width: 100%; margin-top: 5px; }
+.card .engseg .cc-segmented-btn { flex: 1 1 0; min-width: 0; padding: 8px 2px; font-size: 13px; letter-spacing: .02em; text-align: center; white-space: nowrap; overflow: hidden; }
 .card .src { font-family: var(--font-body); font-size: 13px; color: var(--color-text-muted); margin-top: auto; padding-top: 10px; line-height: 1.4; }
 @media (max-height: 700px) {
+  .card .eng { padding: 6px 0 6px; }
+  .card .engseg .cc-segmented-btn { padding: 6px 4px; }
   .card .r { padding: 4px 0 3px; }
   .card .v { font-size: 21px; }
   .card .v.sm { font-size: 18px; }
@@ -103,7 +109,14 @@ body { padding: 0; overflow: hidden; min-height: 0; }
   .play { flex-direction: row; gap: 6px; font-size: 15px; }
   .card .src { font-size: 13px; }
 }
+@media (max-height: 640px) {
+  .card .hd { padding: 4px 0 4px; }
+  .card .eng { padding: 4px 0 4px; }
+  .card .r { padding: 3px 0 2px; }
+  .card .src { padding-top: 6px; }
+}
 @media (max-height: 600px) { .card .src { display: none; } }
+@media (max-height: 640px) and (max-width: 1180px) { .card .src { display: none; } }
 @media (max-height: 560px) { .card .d { display: none; } }
 @media (max-width: 1440px) { .tabs .cc-segmented-btn { padding: 11px 18px; } }
 @media (max-width: 1366px) {
@@ -129,6 +142,7 @@ body { padding: 0; overflow: hidden; min-height: 0; }
   .sl { width: 180px; }
   .play { width: 84px; font-size: 15px; }
   .snap .n { font-size: 14px; }
+  .card .engseg .cc-segmented-btn { letter-spacing: 0; padding: 8px 1px; }
 }
 </style>
 </head>
@@ -191,8 +205,17 @@ const neg = s => s.startsWith('-') ? MINUS + s.slice(1) : s;
 const K0 = 273.15;
 function esw(Tc) { const T = Tc + K0; return Math.exp(54.842763 - 6763.22 / T - 4.210 * Math.log(T) + 0.000367 * T + Math.tanh(0.0415 * (T - 218.8)) * (53.878 - 1331.22 / T - 9.44523 * Math.log(T) + 0.014025 * T)) / 100; }
 function esi(Tc) { if (Tc >= 0) return esw(Tc); const T = Tc + K0; return Math.exp(9.550426 - 5723.265 / T + 3.53068 * Math.log(T) - 0.00728332 * T) / 100; }
-const ENG = { EI: 1.25, cp: 1004, eps: 0.622, Q: 43.2e6, eta: 0.30 };
-const Gslope = p => ENG.EI * ENG.cp * p / (ENG.eps * ENG.Q * (1 - ENG.eta));   // hPa per K, p in hPa
+/* engines: overall efficiencies 0.23 and 0.31 are the two aircraft flown wing by wing in Schumann et al. (2000);
+   hydrogen keeps the 0.31 engine and changes only the fuel (EI 8.94 kg/kg, Q 120 MJ/kg) */
+const CP = 1004, EPS = 0.622;
+const ENGS = {
+  e60: { k: 'e60', n: '1960s', sub: 'Boeing 707 class · 23% efficient', EI: 1.25, Q: 43.2e6, eta: 0.23 },
+  mod: { k: 'mod', n: 'Modern', sub: 'Airbus A340 class · 31% efficient', EI: 1.25, Q: 43.2e6, eta: 0.31 },
+  h2: { k: 'h2', n: 'Hydrogen', sub: 'A340-class engine · hydrogen fuel', EI: 8.94, Q: 120e6, eta: 0.31 },
+};
+const ENG_KEYS = ['e60', 'mod', 'h2'];
+const Gof = (E, p) => E.EI * CP * p / (EPS * E.Q * (1 - E.eta));   // hPa per K, p in hPa
+const heatOf = E => E.Q * (1 - E.eta) / CP;                         // plume warming (K) × kg air per kg fuel
 const P_FP = 250;                       // flight level for Form / Persist (mb)
 const BREATH = { T: 34, RH: 0.85 };     // exhaled air
 const V_JET = 15;                       // km per minute (≈ 250 m/s)
@@ -203,10 +226,10 @@ function scanLine(Ta, ea, g, Tend) {
   for (let T = Ta + 0.03; T <= Tend; T += 0.03) { const d = ea + g * (T - Ta) - esw(T); if (d > 0) { if (T1 === null) T1 = T; T2 = T; } else if (T1 !== null) break; }
   return { T1, T2 };
 }
-function mixJet(Ta, RHi, p) {
-  const key = 'j' + Ta.toFixed(2) + '|' + RHi.toFixed(2) + '|' + p.toFixed(1);
+function mixJet(Ta, RHi, p, g) {
+  const key = 'j' + Ta.toFixed(2) + '|' + RHi.toFixed(2) + '|' + p.toFixed(1) + '|' + g.toPrecision(6);
   let m = MIXC.get(key); if (m) return m;
-  const ea = RHi / 100 * esi(Ta), g = Gslope(p), sc = scanLine(Ta, ea, g, Ta + 90);
+  const ea = RHi / 100 * esi(Ta), sc = scanLine(Ta, ea, g, Ta + 90);
   m = { kind: 'jet', Ta, ea, g, p, RHi, RHw: ea / esw(Ta) * 100, forms: sc.T1 !== null, T1: sc.T1, T2: sc.T2 };
   if (MIXC.size > 4000) MIXC.clear(); MIXC.set(key, m); return m;
 }
@@ -218,8 +241,8 @@ function mixBreath(Ta, RHw) {
   if (MIXC.size > 4000) MIXC.clear(); MIXC.set(key, m); return m;
 }
 const TCC = new Map();
-function tcritJet(RHi, p) { const key = RHi.toFixed(1) + '|' + p; if (TCC.has(key)) return TCC.get(key);
-  let lo = -90, hi = -20; for (let i = 0; i < 32; i++) { const m = (lo + hi) / 2; if (mixJet(m, RHi, p).forms) lo = m; else hi = m; } TCC.set(key, lo); return lo; }
+function tcritJet(RHi, p, g) { const key = RHi.toFixed(1) + '|' + p + '|' + g.toPrecision(6); if (TCC.has(key)) return TCC.get(key); if (TCC.size > 4000) TCC.clear();
+  let lo = -90, hi = -5; for (let i = 0; i < 34; i++) { const m = (lo + hi) / 2; if (mixJet(m, Math.min(RHi, 99.5 * esw(m) / esi(m)), p, g).forms) lo = m; else hi = m; } TCC.set(key, lo); return lo; }
 function tcritBreath(RHw) { const key = 'b' + RHw.toFixed(1); if (TCC.has(key)) return TCC.get(key);
   let lo = -30, hi = 33; for (let i = 0; i < 32; i++) { const m = (lo + hi) / 2; if (mixBreath(m, RHw).forms) lo = m; else hi = m; } TCC.set(key, lo); return lo; }
 
@@ -250,10 +273,11 @@ const FLS = [
   { k: 'fl360', ft: 36000, n: 'FL360', c: '#6FD3C1', pt: [4, 1], hd: 142, s0: -2 },
   { k: 'fl330', ft: 33000, n: 'FL330', c: '#E58F7A', pt: [1, 11], hd: 212, s0: 8 },
 ];
-function flModel(f) { const T = T_ft(f.ft), p = pAtFt(f.ft), RHi = RHi_ft(f.ft), m = mixJet(T, RHi, p); return { T, p, RHi, forms: m.forms, tau: lifetime(RHi) }; }
+function flModel(f) { const T = T_ft(f.ft), p = pAtFt(f.ft), RHi = RHi_ft(f.ft), m = mixJet(T, RHi, p, Gof(ENGS.mod, p)); return { T, p, RHi, forms: m.forms, tau: lifetime(RHi) }; }
 
 /* ═════════════════════════════ STATE ═══════════════════════════════ */
-const S = { tab: 'form', u: 'C', src: 'jet', T: -56, RH: 115, bT: -5, bRH: 70, tp: 0, ts: 0, shear: 4, lay: { z: 36000, pk: 120 }, anim: null, play: null };
+const S = { tab: 'form', u: 'C', src: 'jet', T: -56, RH: 115, bT: -5, bRH: 70, tp: 0, ts: 0, tf: 0, pz: 0.3, flown: false, eng: 'mod', eanim: null, shear: 4, lay: { z: 36000, pk: 120 }, anim: null, play: null };
+const TF0 = -1.75, FLY_MS = 5250, FLY_X = Math.round(-TF0 * 60000 / FLY_MS);   // flyby: plane enters off the left edge; ×20 time
 const FSNAPS = [
   { k: 'warm', n: 'Warm day', T: -40, RH: 60 },
   { k: 'dry', n: 'Cold & dry', T: -56, RH: 50 },
@@ -275,7 +299,28 @@ function fmtMin(m) { if (m === Infinity) return 'lasting'; if (m < 1) return Mat
 const FT250 = Math.round(ftAtP(P_FP) / 500) * 500;
 
 const rhiMax = T => Math.min(JET_RH[1], Math.floor(99.5 * esw(T) / esi(T)));   // above water saturation the air is already cloud
-function jetModel() { return mixJet(S.T, S.RH, P_FP); }
+function curG(p) { const E = ENGS[S.eng]; if (!S.eanim) return Gof(E, p); return lerp(Gof(ENGS[S.eanim.from], p), Gof(E, p), S.eanim.k); }
+function curHeat() { const E = ENGS[S.eng]; if (!S.eanim) return heatOf(E); return lerp(heatOf(ENGS[S.eanim.from]), heatOf(E), S.eanim.k); }
+function jetModel() { return mixJet(S.T, S.RH, P_FP, curG(P_FP)); }
+/* exhaust close-up: position s (0 at the nozzle → 1 well mixed) on a log scale of kg air per kg fuel.
+   Along the mixing line, T − Ta = Q(1−η)/(cp·N) and e − ea = EI·p/(ε·N). Breath: exhaled share 1 → 1% */
+const PZ_N = [2.6, 5.6];
+const pzN = s => Math.pow(10, lerp(PZ_N[0], PZ_N[1], s));
+const nToS = N => (Math.log10(N) - PZ_N[0]) / (PZ_N[1] - PZ_N[0]);
+function parcel(M, s) {
+  if (M.kind === 'breath') { const f = Math.pow(10, -2 * s); return { T: M.Ta + (BREATH.T - M.Ta) * f, e: M.ea + (M.eb - M.ea) * f }; }
+  const dT = curHeat() / pzN(s); return { T: M.Ta + dT, e: M.ea + M.g * dT };
+}
+function sAtT(M, T) {   // inverse of parcel()
+  const dT = T - M.Ta; if (dT <= 0) return 1;
+  if (M.kind === 'breath') return clamp(-Math.log10(dT / (BREATH.T - M.Ta)) / 2, 0, 1);
+  return clamp(nToS(curHeat() / dT), 0, 1);
+}
+const DROP_S = 0.05, PZ_END = 0.6;   // Play carries the parcel to just short of ambient   // width of the droplet band in the close-up before the drops freeze
+function zoomPhase(M, s) {
+  if (!M.forms) return 'clear';
+  const s2 = sAtT(M, M.T2); if (s < s2) return 'clear'; return s < s2 + DROP_S ? 'droplets' : 'ice';
+}
 function curModel() { return (S.tab === 'form' && S.src === 'breath') ? mixBreath(S.bT, S.bRH) : jetModel(); }
 
 /* time ↔ slider position: snaps evenly spaced */
@@ -342,7 +387,7 @@ function laySP(W, H) {
 }
 
 /* ═════════════════════ SIDE VIEW (Form · Persist) ══════════════════ */
-function drawPlaneSide(c, x, y, L) {
+function drawPlaneSide(c, x, y, L, eng) {
   c.save(); c.translate(x, y); const k = L / 100; c.scale(k, k);
   c.fillStyle = '#8E96A1'; c.beginPath(); c.moveTo(-40, 1); c.lineTo(-63, 9.5); c.lineTo(-56, 9.5); c.lineTo(-33, 1); c.closePath(); c.fill();         // far wing
   c.fillStyle = '#C3C9D1'; c.beginPath(); c.moveTo(-86, -4); c.lineTo(-99, -28); c.lineTo(-91, -28); c.lineTo(-72, -4); c.closePath(); c.fill();     // fin
@@ -353,7 +398,10 @@ function drawPlaneSide(c, x, y, L) {
   c.fillStyle = '#2B3A4E'; c.beginPath(); c.moveTo(-1.5, -3.6); c.lineTo(-6.5, -3.6); c.lineTo(-6.5, -1.4); c.lineTo(0.8, -1.4); c.closePath(); c.fill();
   c.fillStyle = '#B4BBC4'; c.beginPath(); c.moveTo(-86, -1.5); c.lineTo(-100, 1.8); c.lineTo(-94, 1.8); c.lineTo(-82, 0); c.closePath(); c.fill();      // stabilizer
   c.fillStyle = '#A9B0BA'; c.beginPath(); c.moveTo(-36, 0.5); c.lineTo(-56, 8); c.lineTo(-50, 8); c.lineTo(-30, 0.5); c.closePath(); c.fill();          // near wing
-  c.fillStyle = '#C9CED5'; rrect(c, -47, 4.6, 14, 5.6, 2.6); c.fill(); c.fillStyle = '#5D6672'; c.fillRect(-47.5, 5.4, 1.6, 4);                       // engine
+  if (eng === 'e60') {   // two slim pods (four-engine jet seen from the side)
+    c.fillStyle = '#B9BFC7'; rrect(c, -58, 7.6, 10, 3.8, 1.8); c.fill(); c.fillStyle = '#5D6672'; c.fillRect(-58.4, 8.2, 1.3, 2.6);
+    c.fillStyle = '#C9CED5'; rrect(c, -46.5, 4.8, 11, 4.2, 2); c.fill(); c.fillStyle = '#5D6672'; c.fillRect(-47, 5.4, 1.4, 3);
+  } else { c.fillStyle = eng === 'h2' ? '#CBD6DA' : '#C9CED5'; rrect(c, -47, 4.6, 14, 5.6, 2.6); c.fill(); c.fillStyle = '#5D6672'; c.fillRect(-47.5, 5.4, 1.6, 4); }   // engine
   c.restore();
   return { x: x - 47.5 * k, y: y + 7.4 * k };
 }
@@ -363,9 +411,9 @@ function sideGeom(R) {
   return { sx, sy, L, yFL, ex: Math.max(1, Math.round(sy / sx)) };
 }
 function drawSideJet(c, R, o) {
-  const G = sideGeom(R), t = S.tab === 'persist' ? S.tp : 0, M = jetModel();
+  const G = sideGeom(R), t = S.tab === 'persist' ? S.tp : S.tf, M = jetModel();
   c.save(); rrect(c, R.x, R.y, R.w, R.h, 6); c.clip();
-  const sky = c.createLinearGradient(0, R.y, 0, R.y + R.h); sky.addColorStop(0, '#0F1C33'); sky.addColorStop(0.55, '#1D3556'); sky.addColorStop(1, '#3B5E86');
+  const sky = c.createLinearGradient(0, R.y, 0, R.y + R.h); sky.addColorStop(0, '#16406F'); sky.addColorStop(0.5, '#2D619C'); sky.addColorStop(1, '#6F9CCB');
   c.fillStyle = sky; c.fillRect(R.x, R.y, R.w, R.h);
   const nose0 = R.x + NOSE_KM * G.sx, nose = nose0 + V_JET * t * G.sx;
   const eng0 = { x: nose0 - 47.5 * G.L / 100, y: G.yFL + 7.4 * G.L / 100 }, engX = eng0.x + V_JET * t * G.sx;
@@ -391,19 +439,84 @@ function drawSideJet(c, R, o) {
   if (nose < R.x + R.w + G.L) {   // exhaust shimmer in the clear gap, then the aircraft
     c.strokeStyle = 'rgba(255,214,170,0.22)'; c.lineWidth = 1.2;
     for (let k = -1; k <= 1; k++) { c.beginPath(); for (let i = 0; i <= 10; i++) { const xx = engX - gap * i / 10, yy = eng0.y + k * 2.2 + Math.sin(i * 1.7 + k + (o.clock || 0) * 6) * 1.1; if (!i) c.moveTo(xx, yy); else c.lineTo(xx, yy); } c.stroke(); }
-    drawPlaneSide(c, nose, G.yFL, G.L);
+    drawPlaneSide(c, nose, G.yFL, G.L, S.eng);
   }
+  if (S.tab === 'form') o.zm = drawZoom(c, R, M, nose < R.x + R.w + G.L && engX > R.x - 2 ? { x: engX - gap * 0.45, y: eng0.y } : null, o);
   // annotations
   chip(c, R.x + 10, R.y + 18, `${P_FP} mb · about ${fmtFt(FT250)} ft`);
   const tg1 = chip(c, R.x + R.w - 10, R.y + 18, 'AIRCRAFT NOT TO SCALE', { align: 'right', col: 'rgba(232,228,217,0.66)', w: 500 });
   chip(c, R.x + R.w - 10, R.y + 42, `VERTICAL ×${G.ex}`, { align: 'right', col: 'rgba(232,228,217,0.66)', w: 500 });
   if (S.tab === 'persist') chip(c, R.x + 10, R.y + 46, `+${t < 9.95 ? (Math.round(t * 10) / 10) : Math.round(t)} min`, { fs: 18, col: '#E8E4D9' });
+  else if (t < 0) chip(c, R.x + 10, R.y + 44, `TIME ×${FLY_X}`, { col: 'rgba(232,228,217,0.78)', w: 500 });
   // scale bar
   const bx = R.x + 14, by = R.y + R.h - 16, bw = 5 * G.sx;
   c.strokeStyle = 'rgba(232,228,217,0.8)'; c.lineWidth = 2; c.beginPath(); c.moveTo(bx, by - 5); c.lineTo(bx, by); c.lineTo(bx + bw, by); c.lineTo(bx + bw, by - 5); c.stroke();
   c.font = `700 13px ${FM}`; c.fillStyle = 'rgba(232,228,217,0.85)'; c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillText('5 km', bx + bw + 7, by + 3);
   c.restore();
   return G;
+}
+/* exhaust close-up (Form): nozzle at right, plume mixing with outside air toward the left */
+const ZPART = (() => { const r = rnd(11), a = []; for (let i = 0; i < 420; i++) { const g = (r() + r() + r() - 1.5) / 1.5; a.push({ s: r(), v: clamp(g, -1, 1), k: r(), ph: r() * 6.28 }); } return a; })();
+const C_PARCEL = '#E8C46A';
+function zoomGeom(R) {
+  const h = clamp(Math.round(R.h * 0.34), 118, 176), w = Math.round(R.w * 0.76), x = R.x + Math.round(R.w * 0.04), y = Math.min(R.y + R.h - h - 30, R.y + Math.round(R.h * 0.55));
+  const top = y + 28, bot = y + h - 44, xr = x + w - 30, xl = x + 10;
+  return { x, y, w, h, top, bot, yc: (top + bot) / 2, xr, xl, X: s => xr - s * (xr - xl), hw: s => 7 + ((bot - top) / 2 - 9) * Math.pow(s, 0.75) };
+}
+function drawZoom(c, R, M, src, o) {
+  const Z = zoomGeom(R), clk = o.clock || 0;
+  if (src) {   // callout from the exhaust just behind the engine
+    c.save(); c.strokeStyle = 'rgba(232,228,217,0.45)'; c.lineWidth = 1.2; c.setLineDash([4, 4]);
+    c.beginPath(); c.moveTo(src.x - 5, src.y + 4); c.lineTo(Z.x + 6, Z.y); c.moveTo(src.x + 5, src.y + 4); c.lineTo(Z.x + Z.w - 6, Z.y); c.stroke(); c.setLineDash([]);
+    c.beginPath(); c.arc(src.x, src.y, 7, 0, Math.PI * 2); c.lineWidth = 1.6; c.strokeStyle = 'rgba(244,242,236,0.85)'; c.stroke(); c.restore();
+  }
+  c.save(); rrect(c, Z.x, Z.y, Z.w, Z.h, 6);
+  const bg = c.createLinearGradient(0, Z.y, 0, Z.y + Z.h); bg.addColorStop(0, '#102641'); bg.addColorStop(1, '#0C1B30'); c.fillStyle = bg; c.fill();
+  c.strokeStyle = 'rgba(232,228,217,0.30)'; c.lineWidth = 1; c.stroke(); c.clip();
+  // plume envelope, warm near the nozzle
+  const N = 64, up = [], dn = []; for (let i = 0; i <= N; i++) { const s = i / N; up.push([Z.X(s), Z.yc - Z.hw(s)]); dn.push([Z.X(s), Z.yc + Z.hw(s)]); }
+  const pg = c.createLinearGradient(Z.xr, 0, Z.xl, 0); pg.addColorStop(0, 'rgba(255,190,140,0.20)'); pg.addColorStop(0.35, 'rgba(255,215,190,0.06)'); pg.addColorStop(1, 'rgba(200,220,255,0.03)');
+  c.beginPath(); up.concat(dn.reverse()).forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fillStyle = pg; c.fill();
+  c.setLineDash([3, 5]); c.strokeStyle = 'rgba(232,228,217,0.22)'; c.lineWidth = 1; strokePts(c, up); strokePts(c, dn.reverse()); c.setLineDash([]);
+  // heat shimmer while the mix is still clear
+  const s2 = M.forms ? sAtT(M, M.T2) : 1;
+  for (let k = -2; k <= 2; k++) { c.beginPath(); let st = false;
+    for (let i = 0; i <= 90; i++) { const s = i / 90 * Math.min(1, s2 + 0.04); const y = Z.yc + k * 0.32 * Z.hw(s) + Math.sin(s * 40 + k * 1.7 - clk * 7) * (1 + 2.5 * s); if (!st) { c.moveTo(Z.X(s), y); st = true; } else c.lineTo(Z.X(s), y); }
+    c.strokeStyle = `rgba(255,205,160,${0.22 - Math.abs(k) * 0.04})`; c.lineWidth = 1.1; c.stroke(); }
+  // droplets and ice crystals
+  if (M.forms) {
+    for (const q of ZPART) { const ph = zoomPhase(M, q.s); if (ph === 'clear') continue;
+      const x = Z.X(q.s) + Math.sin(q.ph + clk * 2) * 1.2, y = Z.yc + q.v * Z.hw(q.s) * 0.92;
+      if (ph === 'droplets') { c.fillStyle = 'rgba(150,205,255,0.95)'; c.beginPath(); c.arc(x, y, 1.6 + q.k * 0.6, 0, Math.PI * 2); c.fill(); continue; }
+      const g = clamp((q.s - s2) / 0.45, 0, 1), r = 1.3 + g * 2.1 + q.k * 0.6, a = 0.55 + 0.4 * q.k;
+      c.strokeStyle = `rgba(255,255,255,${a})`; c.lineWidth = 1; c.beginPath();
+      for (let j = 0; j < 3; j++) { const an = q.ph + j * Math.PI / 3; c.moveTo(x - Math.cos(an) * r, y - Math.sin(an) * r); c.lineTo(x + Math.cos(an) * r, y + Math.sin(an) * r); } c.stroke();
+    }
+  }
+  // nozzle
+  c.fillStyle = '#5D6672'; c.beginPath(); c.moveTo(Z.xr, Z.yc - 9); c.lineTo(Z.x + Z.w + 2, Z.yc - 15); c.lineTo(Z.x + Z.w + 2, Z.yc + 15); c.lineTo(Z.xr, Z.yc + 9); c.closePath(); c.fill();
+  c.fillStyle = '#2B323B'; c.fillRect(Z.xr - 1, Z.yc - 9, 3, 18);
+  // axis: kg air per kg fuel (log)
+  const ay = Z.bot + 14; c.strokeStyle = 'rgba(232,228,217,0.35)'; c.lineWidth = 1; c.beginPath(); c.moveTo(Z.xl, ay - 6.5); c.lineTo(Z.xr, ay - 6.5); c.stroke();
+  c.font = `500 13px ${FM}`; c.fillStyle = 'rgba(232,228,217,0.66)'; c.textAlign = 'center'; c.textBaseline = 'top';
+  for (const n of [1e3, 1e4, 1e5]) { const x = Math.round(Z.X(nToS(n))) + 0.5; c.beginPath(); c.moveTo(x, ay - 10); c.lineTo(x, ay - 3); c.stroke(); c.fillText(n.toLocaleString('en-US'), x, ay - 1); }
+  c.fillStyle = 'rgba(232,228,217,0.72)'; c.fillText('kg of air mixed in per kg of fuel', (Z.xl + Z.xr) / 2, ay + 13);
+  // parcel cursor
+  const px = Z.X(S.pz), P = parcel(M, S.pz), ph = zoomPhase(M, S.pz), hov = o.hover === 'zm';
+  c.strokeStyle = C_PARCEL; c.lineWidth = hov ? 2.4 : 1.8; c.beginPath(); c.moveTo(px, Z.top - 2); c.lineTo(px, Z.bot + 2); c.stroke();
+  c.fillStyle = C_PARCEL; c.beginPath(); c.arc(px, Z.bot + 2, hov ? 6.5 : 5.5, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#0C1B30'; c.lineWidth = 1.5; c.stroke();
+  c.restore();
+  // labels (drawn unclipped on top)
+  chip(c, Z.x + 8, Z.y + 14, 'EXHAUST CLOSE-UP', { bg: 'rgba(12,27,48,0.85)', col: 'rgba(232,228,217,0.9)' });
+  const lg = Z.x + Z.w - 10; c.font = `500 13px ${FM}`; c.textBaseline = 'middle'; c.textAlign = 'right'; c.fillStyle = 'rgba(232,228,217,0.85)';
+  const tIce = 'ice', wIce = c.measureText(tIce).width; c.fillText(tIce, lg, Z.y + 14);
+  let ix = lg - wIce - 12; c.strokeStyle = '#FFFFFF'; c.lineWidth = 1.2; c.beginPath(); for (let j = 0; j < 3; j++) { const an = j * Math.PI / 3; c.moveTo(ix - Math.cos(an) * 4.5, Z.y + 14 - Math.sin(an) * 4.5); c.lineTo(ix + Math.cos(an) * 4.5, Z.y + 14 + Math.sin(an) * 4.5); } c.stroke();
+  const tDr = 'droplets', wDr = c.measureText(tDr).width; c.fillText(tDr, ix - 14, Z.y + 14);
+  c.fillStyle = 'rgba(150,205,255,0.95)'; c.beginPath(); c.arc(ix - 14 - wDr - 9, Z.y + 14, 2.6, 0, Math.PI * 2); c.fill();
+  const ct = `${ph} · ${fmtT(P.T, 1)}`; c.font = `700 13px ${FM}`; const cw = c.measureText(ct).width + 14;
+  const cx = clamp(px - cw / 2, Z.x + 4, Z.x + Z.w - cw - 4); chip(c, cx, Z.top + 11, ct, { bg: 'rgba(12,27,48,0.9)', col: C_PARCEL, border: hexA(C_PARCEL, 0.6) });
+  if (o.hit) o.hit.zm = { R: { x: Z.x, y: Z.y + 24, w: Z.w, h: Z.h - 24 }, Z };
+  return { x: Z.x, y: Z.y, w: Z.w, h: Z.h };
 }
 /* breath on a cold morning */
 function headPath(c, x, y, s) {
@@ -436,10 +549,12 @@ function drawSideBreath(c, R, o) {
   c.fillStyle = '#6A4842'; c.beginPath(); c.moveTo(hx - 37 * sh, hy - 6 * sh); c.bezierCurveTo(hx - 36 * sh, hy - 46 * sh, hx + 42 * sh, hy - 50 * sh, hx + 47 * sh, hy - 2 * sh); c.closePath(); c.fill();
   c.fillStyle = '#7C5650'; rrect(c, hx - 39 * sh, hy - 10 * sh, 88 * sh, 10 * sh, 4 * sh); c.fill();
   const mx = hx - 41 * sh, my = hy + 32 * sh, mPerPx = 1 / (R.w * 0.55);
+  const pr = S.tf >= 0 ? 2 : (S.tf - TF0) / -TF0 * 1.25;
   if (M.forms) {
     const r = rnd(7), puffs = 34;
     for (let i = 0; i < puffs; i++) { const f = i / puffs, d = f * R.w * 0.52, jit = (r() - 0.5) * (8 + f * 46) * s;
-      const rad = (5 + f * 30 + r() * 10) * s, a = 0.42 * Math.pow(1 - f, 1.3) * (0.6 + 0.4 * r());
+      const rad = (5 + f * 30 + r() * 10) * s, a = 0.42 * Math.pow(1 - f, 1.3) * (0.6 + 0.4 * r()) * smooth((pr - f) / 0.12);
+      if (a <= 0.002) continue;
       const g = c.createRadialGradient(mx - d, my + jit - f * 12 * s, 0, mx - d, my + jit - f * 12 * s, rad); g.addColorStop(0, `rgba(250,252,255,${a})`); g.addColorStop(1, 'rgba(250,252,255,0)');
       c.fillStyle = g; c.beginPath(); c.arc(mx - d, my + jit - f * 12 * s, rad, 0, Math.PI * 2); c.fill(); }
   } else {
@@ -469,6 +584,9 @@ function labelOnCurve(c, P, f, T, text, col, above) {
   c.save(); c.translate(x, y); c.rotate(ang); c.font = `700 13px ${FM}`; c.textAlign = 'right'; c.textBaseline = above ? 'bottom' : 'top';
   c.fillStyle = 'rgba(27,32,29,0.75)'; const w = c.measureText(text).width; c.fillRect(-w - 4, above ? -19 : 3, w + 6, 16);
   c.fillStyle = col; c.fillText(text, -2, above ? -4 : 5); c.restore();
+  const v = above ? -11 : 11, co = Math.cos(ang), si = Math.sin(ang), out = [];
+  for (let u = -w - 2; u <= 2; u += 10) { const cx = x + co * u - si * v, cy = y + si * u + co * v; out.push({ x: cx - 9, y: cy - 9, w: 18, h: 18 }); }
+  return out;
 }
 function drawPlot(c, R, o) {
   panelBg(c, R); const P = plotGeom(R), A = P.A, M = curModel(), breath = M.kind === 'breath';
@@ -508,29 +626,51 @@ function drawPlot(c, R, o) {
   }
   c.restore();
   // curve labels (outside clip so they never get cut)
-  const lab = (f, text, col, above, frac) => { const yT = P.iy + P.ih * frac; let best = null; for (let T = A.t0 + 2; T < A.t1 - 1; T += 0.1) { if (P.Y(f(T)) <= yT) { best = T; break; } } if (best !== null && P.X(best) > P.ix + 150) labelOnCurve(c, P, f, best, text, col, above); };
+  const boxes = [], ovl = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const lab = (f, text, col, above, frac) => { const yT = P.iy + P.ih * frac; let best = null; for (let T = A.t0 + 2; T < A.t1 - 1; T += 0.1) { if (P.Y(f(T)) <= yT) { best = T; break; } } if (best !== null && P.X(best) > P.ix + 150) boxes.push(...labelOnCurve(c, P, f, best, text, col, above)); };
   lab(esw, 'saturation over water', C_WATER, breath, breath ? 0.38 : 0.16);
   if (!breath) lab(esi, 'saturation over ice', C_ICE, false, 0.40);
+  // ambient knob geometry (its label reserves space)
+  const kx = P.X(Ta), ky = P.Y(ea), hov = o.hover === 'amb';
+  c.font = `700 13px ${FM}`; const at = 'AMBIENT AIR', aw = c.measureText(at).width;
+  const right = kx + 18 + aw + 6 < P.ix + P.iw, lft = kx - 18 - aw - 6 > P.ix, ly0 = clamp(ky - 6, P.iy + 12, P.iy + P.ih - 24);
+  const cy = d => clamp(ky + d, P.iy + 12, P.iy + P.ih - 24), far = kx - 50 - aw > P.ix;
+  const acand = [[right, kx + 18, ly0], [lft, kx - 18 - aw, ly0], [right, kx + 18, cy(20)], [lft, kx - 18 - aw, cy(20)], [right, kx + 18, cy(-40)], [lft, kx - 18 - aw, cy(-40)],
+    [far, kx - 50 - aw, ly0], [far, kx - 50 - aw, cy(20)], [far, kx - 50 - aw, cy(-40)]].filter(q => q[0]);
+  const aok = q => !boxes.some(b => ovl(b, { x: q[1] - 4, y: q[2] - 9, w: aw + 8, h: 34 }));
+  const ap = acand.find(aok) || acand[0] || [true, kx - 18 - aw, ly0], lx = ap[1], ly = ap[2];
+  boxes.push({ x: lx - 4, y: ly - 9, w: aw + 8, h: 34 }, { x: kx - 16, y: ky - 16, w: 32, h: 32 });
+  // parcel on the mixing line (Form)
+  let pd = null;
+  if (S.tab === 'form') { const q = parcel(M, S.pz), x = P.X(q.T), y = P.Y(q.e); if (x >= P.ix - 1 && x <= P.ix + P.iw + 1 && y >= P.iy - 1 && y <= P.iy + P.ih + 1) { pd = { x, y }; boxes.push({ x: x - 12, y: y - 12, w: 24, h: 24 }); } }
   // line labels
+  c.font = `700 13px ${FM}`; c.textBaseline = 'middle'; c.textAlign = 'left';
   if (!breath) { // arrow toward the exhaust
     const ang = Math.atan2(P.Y(eEnd) - P.Y(ea), P.X(Tend) - P.X(Ta)); let ax = P.X(Tend), ay = P.Y(eEnd);
     if (ay < P.iy) { ax = P.X(Ta) + (P.iy - P.Y(ea)) / Math.tan(ang); ay = P.iy; } if (ax > P.ix + P.iw) { ay = P.Y(ea) + (P.ix + P.iw - P.X(Ta)) * Math.tan(ang); ax = P.ix + P.iw; }
     c.fillStyle = 'rgba(232,228,217,0.85)'; c.save(); c.translate(ax, ay); c.rotate(ang); c.beginPath(); c.moveTo(0, 0); c.lineTo(-11, -5.5); c.lineTo(-11, 5.5); c.closePath(); c.fill(); c.restore();
-    c.font = `700 13px ${FM}`; c.textBaseline = 'middle'; const tx = 'toward hot exhaust', tw = c.measureText(tx).width;
-    let lx = clamp(ax - tw - 14, P.ix + 4, P.ix + P.iw - tw - 4), ly = clamp(ay + 16, P.iy + 10, P.iy + P.ih - 10);
-    c.fillStyle = 'rgba(27,32,29,0.8)'; c.fillRect(lx - 4, ly - 9, tw + 8, 18); c.fillStyle = 'rgba(232,228,217,0.85)'; c.textAlign = 'left'; c.fillText(tx, lx, ly);
+    const tx = 'toward hot exhaust', tw = c.measureText(tx).width, ux = -Math.cos(ang), uy = -Math.sin(ang); let pick = null;
+    const dMax = Math.hypot(ax - kx, ay - ky) - 36;
+    for (let d = 20; d <= dMax && !pick; d += 20) { const px = ax + ux * d, py = ay + uy * d;
+      for (const b of [{ x: px - 12 - tw - 8, y: py - 25, w: tw + 8, h: 18 }, { x: px + 12, y: py + 7, w: tw + 8, h: 18 }, { x: px - 40 - tw - 8, y: py - 9, w: tw + 8, h: 18 }, { x: px - 72 - tw - 8, y: py - 9, w: tw + 8, h: 18 }]) {
+        if (b.x < P.ix + 2 || b.x + b.w > P.ix + P.iw - 2 || b.y < P.iy + 2 || b.y + b.h > P.iy + P.ih - 2) continue; if (boxes.some(q => ovl(q, b))) continue; pick = b; break; } }
+    if (!pick) pick = { x: clamp(ax - tw - 14, P.ix + 4, P.ix + P.iw - tw - 4) - 4, y: clamp(ay + 16, P.iy + 10, P.iy + P.ih - 10) - 9, w: tw + 8, h: 18 };
+    c.fillStyle = 'rgba(27,32,29,0.8)'; c.fillRect(pick.x, pick.y, pick.w, pick.h); c.fillStyle = 'rgba(232,228,217,0.85)'; c.fillText(tx, pick.x + 4, pick.y + 9);
   } else {
     const bx = P.X(BREATH.T), by = P.Y(M.eb); c.fillStyle = '#F0C9A8'; c.beginPath(); c.arc(bx, by, 6, 0, Math.PI * 2); c.fill();
-    c.font = `700 13px ${FM}`; c.textAlign = 'right'; c.textBaseline = 'middle'; const t1 = `exhaled air ${fmtT(BREATH.T)}`, tw = c.measureText(t1).width;
-    c.fillStyle = 'rgba(27,32,29,0.8)'; c.fillRect(bx - 12 - tw - 4, by + 16 - 9, tw + 8, 18); c.fillStyle = '#F0C9A8'; c.fillText(t1, bx - 12, by + 16);
+    const t1 = `exhaled air ${fmtT(BREATH.T)}`, tw = c.measureText(t1).width;
+    const cands = [[bx - 14 - tw - 8, by - 27], [bx - 26 - tw - 8, by - 9], [bx - 14 - tw - 8, by + 9]].map(([x, y]) => ({ x, y, w: tw + 8, h: 18 }));
+    const pick = cands.find(b => b.y >= P.iy + 2 && b.x >= P.ix + 2 && !boxes.some(q => ovl(q, b))) || cands[2];
+    c.fillStyle = 'rgba(27,32,29,0.8)'; c.fillRect(pick.x, pick.y, pick.w, pick.h); c.fillStyle = '#F0C9A8'; c.fillText(t1, pick.x + 4, pick.y + 9);
   }
+  // parcel dot
+  if (pd) { const hp = o.hover === 'pz'; c.fillStyle = hexA(C_PARCEL, 0.25); c.beginPath(); c.arc(pd.x, pd.y, hp ? 13 : 11, 0, Math.PI * 2); c.fill();
+    c.fillStyle = C_PARCEL; c.beginPath(); c.arc(pd.x, pd.y, 6, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#1B201D'; c.lineWidth = 1.6; c.stroke();
+    if (o.hit) o.hit.pz = { x: pd.x, y: pd.y, P }; }
   // ambient knob
-  const kx = P.X(Ta), ky = P.Y(ea), hov = o.hover === 'amb';
   c.fillStyle = 'rgba(109,150,216,0.25)'; c.beginPath(); c.arc(kx, ky, hov ? 17 : 14, 0, Math.PI * 2); c.fill();
   c.fillStyle = '#6D96D8'; c.beginPath(); c.arc(kx, ky, 8.5, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#F4F2EC'; c.lineWidth = 2.2; c.stroke();
-  const left = kx > P.ix + P.iw * 0.62; c.font = `700 13px ${FM}`; const at = 'AMBIENT AIR', aw = c.measureText(at).width;
-  const lx = left ? kx - 18 - aw : kx + 18, ly = clamp(ky - 6, P.iy + 12, P.iy + P.ih - 24);
-  c.fillStyle = 'rgba(27,32,29,0.82)'; c.fillRect(lx - 4, ly - 9, aw + 8, 34); c.fillStyle = '#E8E4D9'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(at, lx, ly);
+  c.fillStyle = 'rgba(27,32,29,0.82)'; c.fillRect(lx - 4, ly - 9, aw + 8, 34); c.fillStyle = '#E8E4D9'; c.font = `700 13px ${FM}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(at, lx, ly);
   c.font = `500 13px ${FM}`; c.fillStyle = 'rgba(232,228,217,0.62)'; c.fillText('drag', lx, ly + 16);
   if (o.hit) o.hit.amb = { x: kx, y: ky, P };
   panelEdge(c, R);
@@ -650,8 +790,8 @@ function drawProfile(c, R, o) {
   const kx = P.X(S.lay.pk), ky = P.Y(S.lay.z), hov = o.hover === 'lay';
   c.fillStyle = 'rgba(109,150,216,0.25)'; c.beginPath(); c.arc(kx, ky, hov ? 17 : 14, 0, Math.PI * 2); c.fill();
   c.fillStyle = '#6D96D8'; c.beginPath(); c.arc(kx, ky, 8.5, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#F4F2EC'; c.lineWidth = 2.2; c.stroke();
-  c.font = `500 13px ${FM}`; c.fillStyle = 'rgba(232,228,217,0.66)'; const left = kx > P.ix + P.iw * 0.7; c.textAlign = left ? 'right' : 'left'; c.textBaseline = 'middle';
-  c.fillText('drag', left ? kx - 20 : kx + 20, ky);
+  c.font = `500 13px ${FM}`; c.textAlign = 'center'; c.textBaseline = 'middle'; const dw = c.measureText('drag').width;
+  c.fillStyle = 'rgba(27,32,29,0.82)'; c.fillRect(kx - dw / 2 - 4, ky - 32, dw + 8, 17); c.fillStyle = 'rgba(232,228,217,0.66)'; c.fillText('drag', kx, ky - 23);
   if (o.hit) o.hit.lay = { x: kx, y: ky, P };
   panelEdge(c, R);
 }
@@ -662,12 +802,13 @@ function renderScene(c, W, H, o) {
   if (S.tab === 'spread') { const L = laySP(W, H); drawSky(c, L.gr, o); panelEdge(c, L.gr); drawProfile(c, L.pr, o); o.layout = L; return; }
   const L = layFP(W, H);
   if (S.tab === 'form' && S.src === 'breath') drawSideBreath(c, L.sc, o); else drawSideJet(c, L.sc, o);
+  if (o.zm) L.zm = o.zm;
   panelEdge(c, L.sc); drawPlot(c, L.pl, o); if (L.tl) drawTimeline(c, L.tl, o); o.layout = L;
 }
 
 /* ═══════════════════════════ CARD ═══════════════════════════════════ */
 const card = document.getElementById('card');
-const SRC_JET = 'Saturation: Murphy & Koop (2005) · mixing line: Schmidt–Appleman criterion (Schumann 1996), modern engine η = 0.30 · 250 m/s';
+const SRC_JET = 'Saturation: Murphy & Koop (2005) · mixing line: Schmidt–Appleman criterion (Schumann 1996) · engine efficiencies: Schumann et al. (2000) · 250 m/s';
 const DEF_RHI = 'Humidity relative to saturation over ice';
 const TRAIL_SVG = `<svg viewBox="0 0 40 26" aria-hidden="true"><path d="M3 15 C 14 12, 24 12, 30 13" stroke="#F4F7FB" stroke-width="5" stroke-linecap="round" fill="none" opacity=".9"/><path d="M30 13 l7 -1" stroke="#F4F7FB" stroke-width="2" stroke-linecap="round"/></svg>`;
 const NONE_SVG = `<svg viewBox="0 0 40 26" aria-hidden="true"><path d="M6 13 h22" stroke="#948F82" stroke-width="2" stroke-dasharray="3 4" stroke-linecap="round"/><path d="M30 13 l7 -1" stroke="#948F82" stroke-width="2" stroke-linecap="round"/></svg>`;
@@ -684,12 +825,12 @@ function cardModel() {
       return { c: f.c, n: f.n, s: `${fmtT(m.T)} · ${Math.round(m.p)} mb`, v: Math.round(m.RHi) + '%', st: !m.forms ? 'no trail' : m.tau === Infinity ? 'lasting' : 'lasts ' + fmtMin(m.tau) }; });
     return { eb: 'Looking straight up', hd: { nm: `${n} of 3 trails`, sub: 'In view', col: n ? '#F4F7FB' : '#A6A499', on: n > 0 }, fl,
       rows: [{ l: 'Wind shear', v: String(S.shear), u: 'm/s per km' }, { l: 'Widest trail', v: widest ? (widest < 1 ? widest.toFixed(1) : widest.toFixed(1)) : '—', u: widest ? 'km' : '' }],
-      src: 'Idealized humidity and temperature profile · standard-atmosphere pressure · view moves with the wind at the moist layer' };
+      src: 'Idealized humidity and temperature profile · standard-atmosphere pressure · modern engines · view moves with the wind at the moist layer' };
   }
-  const M = jetModel(), tau = lifetime(S.RH), tc = tcritJet(S.RH, P_FP);
+  const M = jetModel(), tau = lifetime(S.RH), tc = tcritJet(S.RH, P_FP, curG(P_FP));
   if (S.tab === 'persist') {
     const ps = persistState(S.tp), st = ps.st;
-    return { eb: `${P_FP} mb · ${fmtFt(FT250)} ft`, hd: { nm: ps.n, sub: `+${fmtTime(S.tp)} min`, col: ps.a > 0 ? '#F4F7FB' : '#A6A499', on: ps.a > 0 },
+    return { eb: `${P_FP} mb · ${fmtFt(FT250)} ft`, eng: true, hd: { nm: ps.n, sub: `+${fmtTime(S.tp)} min`, col: ps.a > 0 ? '#F4F7FB' : '#A6A499', on: ps.a > 0 },
       rows: [{ l: 'RH (ice)', v: String(Math.round(S.RH)), u: '%', d: DEF_RHI }, { l: 'Air temperature', v: fmtTn(S.T), u: tUnit() },
         { l: 'Trail lifetime', v: M.forms ? (tau === Infinity ? 'Lasting' : fmtMin(tau)) : '—', u: '' },
         { l: 'Trail depth', v: M.forms && st && st.a > 0.02 ? (st.d + st.fs).toFixed(1) : '—', u: M.forms && st && st.a > 0.02 ? 'km' : '' },
@@ -697,7 +838,7 @@ function cardModel() {
       src: SRC_JET };
   }
   const len = !M.forms ? null : tau === Infinity ? null : V_JET * tau;
-  return { eb: `${P_FP} mb · ${fmtFt(FT250)} ft`, hd: M.forms ? { nm: 'Trail forms', sub: tau === Infinity ? 'Lasting trail' : 'Short trail', col: '#F4F7FB', on: true } : { nm: 'No trail', sub: 'Clear exhaust', col: '#A6A499', on: false },
+  return { eb: `${P_FP} mb · ${fmtFt(FT250)} ft`, eng: true, hd: M.forms ? { nm: 'Trail forms', sub: tau === Infinity ? 'Lasting trail' : 'Short trail', col: '#F4F7FB', on: true } : { nm: 'No trail', sub: 'Clear exhaust', col: '#A6A499', on: false },
     rows: [{ l: 'Air temperature', v: fmtTn(S.T), u: tUnit() }, { l: 'RH (ice)', v: String(Math.round(S.RH)), u: '%', d: DEF_RHI }, { l: 'RH (water)', v: String(Math.round(M.RHw)), u: '%' },
       { l: 'Forms below', v: fmtTn(tc), u: tUnit() }, { l: 'Trail length', v: !M.forms ? '—' : len === null ? 'Lasting' : (len < 10 ? len.toFixed(1) : String(Math.round(len))), u: len === null ? '' : 'km' }],
     src: SRC_JET + ` · ${P_FP} mb` };
@@ -708,11 +849,14 @@ function renderCard() {
   const m = cardModel();
   const html = `<div class="eb">${m.eb}</div>
     <div class="hd"><div class="sw" style="background:${m.hd.on ? '#2F4A6E' : '#2C322D'}">${m.hd.on ? TRAIL_SVG : NONE_SVG}</div><div><div class="nm" style="color:${m.hd.col}">${m.hd.nm}</div><div class="sub">${m.hd.sub}</div></div></div>
+    ${m.eng ? `<div class="eng"><div class="l">Engine</div><div class="cc-segmented engseg">${ENG_KEYS.map(k => `<button class="cc-segmented-btn${k === S.eng ? ' is-active' : ''}" data-eng="${k}">${ENGS[k].n}</button>`).join('')}</div><div class="d">${ENGS[S.eng].sub}</div></div>` : ''}
     ${(m.fl || []).map(f => `<div class="fl"><div class="dot" style="background:${f.c}"></div><div><div class="fn" style="color:${f.c}">${f.n}<span class="fst">${f.st}</span></div><div class="fs">${f.s}</div></div><div class="fv">${f.v}</div></div>`).join('')}
     ${m.rows.map(r => `<div class="r"><div class="l">${r.l}</div><div class="v${r.sm ? ' sm' : ''}">${r.v}${r.u ? `<span class="u">${r.u}</span>` : ''}</div>${r.d ? `<div class="d">${r.d}</div>` : ''}</div>`).join('')}
     <div class="src">${m.src}</div>`;
   if (html !== lastCard) { card.innerHTML = html; lastCard = html; }
 }
+card.addEventListener('click', e => { const b = e.target.closest('[data-eng]'); if (b) setEngine(b.dataset.eng); });
+function setEngine(k) { if (k === S.eng || !ENGS[k]) return; S.eanim = { from: S.eng, t0: performance.now(), dur: 650, k: 0 }; S.eng = k; changed(); }
 
 /* ══════════════════════════ CONTROLS ══════════════════════════════ */
 const ctl = document.getElementById('controls');
@@ -724,6 +868,7 @@ function fSnapText(s) { return s.breath ? `${fmtT(s.bT)} · ${s.bRH}%` : `${fmtT
 function renderControls() {
   ctl.innerHTML = ''; const cb = mk('div', 'cb');
   if (S.tab === 'form') {
+    const pb = mk('button', 'cc-btn play', ''); pb.id = 'bPlay'; pb.onclick = playClick; cb.appendChild(pb);
     const sn = mk('div', 'snaps s4');
     for (const s of FSNAPS) { const b = mk('button', 'cc-btn snap', `<span class="n">${s.n}</span><span class="v">${fSnapText(s)}</span>`); b.dataset.k = s.k; b.onclick = () => goFSnap(s.k); sn.appendChild(b); }
     cb.appendChild(sn);
@@ -760,6 +905,7 @@ function syncControls() {
     ctl.querySelectorAll('.snap').forEach(b => b.classList.toggle('is-active', b.dataset.k === k));
     setVal('sT', br ? S.bT : S.T, fmtT(br ? S.bT : S.T, 1)); setVal('sH', br ? S.bRH : S.RH, Math.round(br ? S.bRH : S.RH) + '%');
     ctl.querySelectorAll('.snap .v').forEach((v, i) => v.textContent = fSnapText(FSNAPS[i]));
+    const fb = document.getElementById('bPlay'); if (fb) { fb.innerHTML = S.play ? '<span class="ic">❚❚</span><span>Pause</span>' : (S.tf >= 0 && S.flown) ? '<span class="ic">↺</span><span>Replay</span>' : '<span class="ic">▶</span><span>Play</span>'; fb.classList.toggle('busy', !!S.play); }
     return;
   }
   const arr = TS[S.tab], t = curT();
@@ -772,7 +918,7 @@ function syncControls() {
   else { setVal('sShear', S.shear, `${S.shear} m/s per km`); setVal('sLay', S.lay.z, fmtFt(S.lay.z) + ' ft'); }
 }
 function goFSnap(k) {
-  const s = FSNAPS.find(q => q.k === k); S.play = null;
+  const s = FSNAPS.find(q => q.k === k);
   if (s.breath) { S.src = 'breath'; S.bT = s.bT; S.bRH = s.bRH; S.anim = null; renderControls(); changed(); return; }
   const wasBreath = S.src === 'breath'; S.src = 'jet';
   if (wasBreath) { S.T = s.T; S.RH = s.RH; S.anim = null; renderControls(); changed(); return; }
@@ -781,6 +927,11 @@ function goFSnap(k) {
 function setTime(t) { if (S.tab === 'persist') S.tp = t; else S.ts = t; changed(); }
 function goTime(t) { S.play = null; const from = curT(); S.play = { from, to: t, t0: performance.now(), dur: 450 + 900 * Math.abs(tToU(t, TS[S.tab]) - tToU(from, TS[S.tab])) * 2, stopAt: true }; syncControls(); kick(); }
 function playClick() {
+  if (S.tab === 'form') {
+    if (S.play) { S.play = null; syncControls(); return; }
+    const from = S.tf >= 0 ? TF0 : S.tf; if (S.tf >= 0) { S.tf = TF0; S.pz = 0; }
+    S.play = { form: true, from, to: 0, t0: performance.now(), dur: FLY_MS * (0 - from) / -TF0 }; changed(); return;
+  }
   const arr = TS[S.tab], t = curT();
   if (S.play) { S.play = null; syncControls(); return; }
   if (t >= arr[arr.length - 1] - 1e-6) { setTime(0); return; }
@@ -807,8 +958,12 @@ function loop(now) {
   if (!capturing) {
     if (S.anim) { const a = S.anim, k = smooth((now - a.t0) / a.dur); S.T = lerp(a.from.T, a.to.T, k); S.RH = lerp(a.from.RH, a.to.RH, k);
       if (k >= 1) { S.T = a.to.T; S.RH = a.to.RH; S.anim = null; } renderCard(); syncControls(); need = true; busy = true; }
-    if (S.play) { const p = S.play, k = clamp((now - p.t0) / p.dur, 0, 1), e = p.stopAt ? smooth(k) : k; const t = lerp(p.from, p.to, e); if (S.tab === 'persist') S.tp = t; else S.ts = t;
-      if (k >= 1) { if (S.tab === 'persist') S.tp = p.to; else S.ts = p.to; S.play = null; } renderCard(); syncControls(); need = true; busy = true; }
+    if (S.eanim) { const a = S.eanim; a.k = smooth((now - a.t0) / a.dur); if (a.k >= 1) S.eanim = null; renderCard(); need = true; busy = true; }
+    if (S.play) { const p = S.play, k = clamp((now - p.t0) / p.dur, 0, 1);
+      if (p.form) { S.tf = lerp(p.from, p.to, k); S.pz = PZ_END * clamp((S.tf - TF0) / -TF0 / 0.8, 0, 1); if (k >= 1) { S.tf = 0; S.play = null; S.flown = true; } }
+      else { const e = p.stopAt ? smooth(k) : k, t = lerp(p.from, p.to, e); if (S.tab === 'persist') S.tp = t; else S.ts = t;
+        if (k >= 1) { if (S.tab === 'persist') S.tp = p.to; else S.ts = p.to; S.play = null; } }
+      renderCard(); syncControls(); need = true; busy = true; }
     if (need) draw();
   }
   if (busy || need) requestAnimationFrame(loop); else running = false;
@@ -820,9 +975,14 @@ function ptr(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.le
 function inR(p, R) { return R && p[0] >= R.x && p[0] <= R.x + R.w && p[1] >= R.y && p[1] <= R.y + R.h; }
 function hitTest(p) {
   if (S.tab === 'spread') { const h = HIT.lay; if (h && (Math.hypot(p[0] - h.x, p[1] - h.y) < 20 || (LAST.pr && inR(p, { x: h.P.ix, y: h.P.iy, w: h.P.iw, h: h.P.ih })))) return 'lay'; return null; }
-  const h = HIT.amb; if (h && (Math.hypot(p[0] - h.x, p[1] - h.y) < 20 || inR(p, { x: h.P.ix, y: h.P.iy, w: h.P.iw, h: h.P.ih }))) return 'amb'; return null;
+  const h = HIT.amb;
+  if (S.tab === 'form') { const z = HIT.zm; if (z && inR(p, z.R)) return 'zm';
+    if (h && Math.hypot(p[0] - h.x, p[1] - h.y) < 12) return 'amb'; const d = HIT.pz; if (d && Math.hypot(p[0] - d.x, p[1] - d.y) < 16) return 'pz'; }
+  if (h && (Math.hypot(p[0] - h.x, p[1] - h.y) < 20 || inR(p, { x: h.P.ix, y: h.P.iy, w: h.P.iw, h: h.P.ih }))) return 'amb'; return null;
 }
 function applyDrag(p) {
+  if (drag === 'zm') { const z = HIT.zm; if (!z) return; S.pz = clamp((z.Z.xr - p[0]) / (z.Z.xr - z.Z.xl), 0, 1); need = true; kick(); return; }
+  if (drag === 'pz') { const d = HIT.pz; if (!d) return; S.pz = sAtT(curModel(), d.P.Ti(p[0])); need = true; kick(); return; }
   if (drag === 'lay') { const P = HIT.lay ? HIT.lay.P : null; if (!P) return; S.lay.z = Math.round(clamp(P.Zi(p[1]), 31000, 41000) / 100) * 100; S.lay.pk = Math.round(clamp(P.Ri(p[0]), 80, 140)); changed(); return; }
   const P = HIT.amb ? HIT.amb.P : null; if (!P) return; S.anim = null;
   const T = P.Ti(p[0]), e = Math.max(1e-4, P.Ei(p[1]));
@@ -847,8 +1007,8 @@ function stampText() {
   if (S.tab === 'form' && S.src === 'breath') { const M = curModel(); return `At the surface · ${fmtT(S.bT)} · RH (water) ${Math.round(S.bRH)}% · breath ${M.forms ? 'visible' : 'invisible'}`; }
   if (S.tab === 'spread') return `Moist layer ${fmtFt(S.lay.z)} ft, peak RH (ice) ${Math.round(S.lay.pk)}% · wind shear ${S.shear} m/s per km · +${fmtTime(S.ts)} min`;
   const M = jetModel(), tau = lifetime(S.RH);
-  if (S.tab === 'persist') return `${P_FP} mb · ${fmtT(S.T)} · RH (ice) ${Math.round(S.RH)}% · +${fmtTime(S.tp)} min · ${persistState(S.tp).n.toLowerCase()}`;
-  return `${P_FP} mb · ${fmtT(S.T)} · RH (ice) ${Math.round(S.RH)}% · ${!M.forms ? 'no trail' : tau === Infinity ? 'lasting trail' : 'short trail'}`;
+  if (S.tab === 'persist') return `${P_FP} mb · ${fmtT(S.T)} · RH (ice) ${Math.round(S.RH)}% · ${ENGS[S.eng].n.toLowerCase()} engine · +${fmtTime(S.tp)} min · ${persistState(S.tp).n.toLowerCase()}`;
+  return `${P_FP} mb · ${fmtT(S.T)} · RH (ice) ${Math.round(S.RH)}% · ${ENGS[S.eng].n.toLowerCase()} engine · ${!M.forms ? 'no trail' : tau === Infinity ? 'lasting trail' : 'short trail'}`;
 }
 function drawCardCanvas(c, x, y, w, h) {
   const m = cardModel();
@@ -864,7 +1024,8 @@ function drawCardCanvas(c, x, y, w, h) {
   for (const f of (m.fl || [])) { yy += 22; c.fillStyle = f.c; c.beginPath(); c.arc(px + 6, yy, 6, 0, Math.PI * 2); c.fill();
     c.textAlign = 'left'; c.font = `700 14px ${FM}`; c.fillText(f.n, px + 20, yy - 8); const nw = c.measureText(f.n).width; c.font = `500 13px ${FM}`; c.fillStyle = '#A6A499'; c.fillText(f.st, px + 28 + nw, yy - 8); c.font = `500 13px ${FM}`; c.fillStyle = '#A6A499'; c.fillText(f.s, px + 20, yy + 9);
     c.textAlign = 'right'; c.font = `700 21px ${FD}`; c.fillStyle = '#E8E4D9'; c.fillText(f.v, px + pw, yy); yy += 22; line(); }
-  for (const r of m.rows) { c.textAlign = 'left'; c.textBaseline = 'middle'; yy += 15; c.font = `500 12px ${FM}`; c.fillStyle = '#A6A499'; c.fillText(r.l.toUpperCase(), px, yy); yy += 20; c.font = `700 ${r.sm ? 19 : 22}px ${FD}`; c.fillStyle = '#E8E4D9'; c.fillText(r.v, px, yy);
+  const rows = m.eng ? [{ l: 'Engine', v: ENGS[S.eng].n, u: '', d: ENGS[S.eng].sub, sm: true }, ...m.rows] : m.rows;
+  for (const r of rows) { c.textAlign = 'left'; c.textBaseline = 'middle'; yy += 15; c.font = `500 12px ${FM}`; c.fillStyle = '#A6A499'; c.fillText(r.l.toUpperCase(), px, yy); yy += 20; c.font = `700 ${r.sm ? 19 : 22}px ${FD}`; c.fillStyle = '#E8E4D9'; c.fillText(r.v, px, yy);
     if (r.u) { const vw = c.measureText(r.v).width; c.font = `500 14px ${FB}`; c.fillStyle = '#A6A499'; c.fillText(r.u, px + vw + 5, yy + 1); }
     if (r.d) { yy += 18; c.font = `500 13px ${FB}`; c.fillStyle = '#A6A499'; c.fillText(r.d, px, yy); }
     yy += 14; line(); }
@@ -881,8 +1042,9 @@ function compose(c, scale, clk) {
   c.textAlign = 'left'; c.font = `500 12px ${FM}`; c.fillStyle = '#948F82'; c.fillText(cardModel().src, 18, EH - 16);
 }
 function slug() {
-  if (S.tab === 'form') return 'contrails-form-' + (matchFSnap() || (S.src === 'breath' ? 'breath' : 'custom'));
-  if (S.tab === 'persist') return 'contrails-persist-' + fmtTime(S.tp).replace('.', '_') + 'min';
+  const eg = S.eng === 'mod' || (S.tab === 'form' && S.src === 'breath') ? '' : '-' + S.eng;
+  if (S.tab === 'form') return 'contrails-form-' + (matchFSnap() || (S.src === 'breath' ? 'breath' : 'custom')) + eg;
+  if (S.tab === 'persist') return 'contrails-persist-' + fmtTime(S.tp).replace('.', '_') + 'min' + eg;
   return 'contrails-spread-' + fmtTime(S.ts).replace('.', '_') + 'min';
 }
 function saveBlob(b, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
@@ -893,6 +1055,7 @@ const pmenu = document.getElementById('pmenu');
 function pngOptions() {
   if (S.tab === 'spread') return [['whole', 'Whole tool'], ['gr', 'Sky view'], ['pr', 'Humidity profile']];
   const o = [['whole', 'Whole tool'], ['sc', S.src === 'breath' && S.tab === 'form' ? 'Breath view' : 'Side view'], ['pl', 'Mixing-line plot']];
+  if (S.tab === 'form' && S.src !== 'breath') o.splice(2, 0, ['zm', 'Exhaust close-up']);
   if (S.tab === 'persist') o.push(['tl', 'Opacity timeline']); return o;
 }
 function updatePngMenu() { pmenu.innerHTML = ''; for (const [k, n] of pngOptions()) { const b = mk('button', '', n); b.onclick = () => { pmenu.classList.remove('open'); exportPNG(k); }; pmenu.appendChild(b); } }
@@ -916,16 +1079,22 @@ async function exportPNG(kind) {
 
 /* animation sweep through the current step's snaps */
 function sweep(kind) {
-  const saved = { T: S.T, RH: S.RH, src: S.src, bT: S.bT, bRH: S.bRH, tp: S.tp, ts: S.ts };
+  const saved = { T: S.T, RH: S.RH, src: S.src, bT: S.bT, bRH: S.bRH, tp: S.tp, ts: S.ts, tf: S.tf, pz: S.pz };
   const fps = kind === 'gif' ? 12 : 30, dtF = 1 / fps, fr = [], holdN = kind === 'gif' ? 1 : Math.round(1.4 * fps), holdD = 140;
   if (S.tab === 'form') {
-    const seq = FSNAPS.filter(s => !s.breath); let prev = null;
-    seq.forEach(s => {
-      if (prev) { const n = Math.round(0.8 * fps), a0 = prev; for (let j = 1; j <= n; j++) { const k = smooth(j / n); fr.push({ set: () => { S.src = 'jet'; S.T = lerp(a0.T, s.T, k); S.RH = lerp(a0.RH, s.RH, k); }, dt: dtF, delay: 8 }); } }
-      for (let j = 0; j < holdN; j++) fr.push({ set: () => { S.src = 'jet'; S.T = s.T; S.RH = s.RH; }, dt: dtF, delay: j === 0 ? holdD : 8 });
+    const seq = FSNAPS.filter(s => !s.breath); let prev = null, s = null;
+    const fly = (n, setc) => { for (let j = 0; j <= n; j++) { const u = j / n; fr.push({ set: () => { setc(); S.tf = lerp(TF0, 0, u); S.pz = PZ_END * clamp(u / 0.8, 0, 1); }, dt: kind === 'gif' ? FLY_MS / 1000 / n : dtF, delay: kind === 'gif' ? Math.round(FLY_MS / 10 / n) : 8 }); } };
+    // flyby on the current conditions, then the snaps
+    const cur = { T: S.T, RH: S.RH, src: S.src, bT: S.bT, bRH: S.bRH }, nF = kind === 'gif' ? 30 : Math.round(FLY_MS / 1000 * fps);
+    fly(nF, () => Object.assign(S, cur)); for (let j = 0; j < holdN; j++) fr.push({ set: () => { Object.assign(S, cur); S.tf = 0; S.pz = PZ_END; }, dt: dtF, delay: j === 0 ? holdD : 8 });
+    prev = cur.src === 'jet' ? cur : null;
+    for (s of seq) {
+      if (prev) { const n = Math.round(0.8 * fps), a0 = prev, s1 = s; for (let j = 1; j <= n; j++) { const k = smooth(j / n); fr.push({ set: () => { S.src = 'jet'; S.tf = 0; S.pz = 0.6; S.T = lerp(a0.T, s1.T, k); S.RH = lerp(a0.RH, s1.RH, k); }, dt: dtF, delay: 8 }); } }
+      const s1 = s; for (let j = 0; j < holdN; j++) fr.push({ set: () => { S.src = 'jet'; S.tf = 0; S.pz = 0.6; S.T = s1.T; S.RH = s1.RH; }, dt: dtF, delay: j === 0 ? holdD : 8 });
       prev = s;
-    });
-    const b = FSNAPS[3]; for (let j = 0; j < holdN; j++) fr.push({ set: () => { S.src = 'breath'; S.bT = b.bT; S.bRH = b.bRH; }, dt: dtF, delay: j === 0 ? holdD + 40 : 8 });
+    }
+    const b = FSNAPS[3]; fly(kind === 'gif' ? 12 : Math.round(2.6 * fps), () => { S.src = 'breath'; S.bT = b.bT; S.bRH = b.bRH; });
+    for (let j = 0; j < holdN; j++) fr.push({ set: () => { S.src = 'breath'; S.bT = b.bT; S.bRH = b.bRH; S.tf = 0; S.pz = PZ_END; }, dt: dtF, delay: j === 0 ? holdD + 40 : 8 });
   } else {
     const arr = TS[S.tab], key = S.tab === 'persist' ? 'tp' : 'ts';
     arr.forEach((t, i) => {
@@ -1061,7 +1230,7 @@ document.getElementById('bMP4').onclick = exportMP4;
 /* ═══════════════════════════ INIT ══════════════════════════════════ */
 renderControls(); renderCard(); updatePngMenu(); resize();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { need = true; kick(); });
-window.__ct = { S, jetModel, curModel, mixJet, mixBreath, trailState, lifetime, flModel, trailSamples, spreadCount, persistState, tcritJet, tcritBreath, esw, esi, changed, refresh, goFSnap, goTime, renderScene, cardModel };
+window.__ct = { S, ENGS, curG, parcel, sAtT, zoomPhase, pzN, setEngine, playClick, jetModel, curModel, mixJet, mixBreath, trailState, lifetime, flModel, trailSamples, spreadCount, persistState, tcritJet, tcritBreath, esw, esi, changed, refresh, goFSnap, goTime, renderScene, cardModel };
 </script>
 </body>
 </html>
