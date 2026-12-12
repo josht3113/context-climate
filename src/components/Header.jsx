@@ -58,9 +58,14 @@ export default function Header() {
       <header className={styles.header}>
         <div className={styles.inner}>
 
-          <NavLink to="/" className={styles.logo} title="ContextClimate home">
-            <span className={styles.bracket}>[ ]</span>
-            <span className={styles.wordmark}>ContextClimate</span>
+          <NavLink to="/" className={styles.logo} title="ContextClimate home" aria-label="ContextClimate home">
+            <img
+              src={`${import.meta.env.BASE_URL}brand/contextclimate-wordmark-flat-dark.svg`}
+              alt="ContextClimate"
+              className={styles.logoImg}
+              width="158"
+              height="22"
+            />
           </NavLink>
 
           <nav className={styles.tabs} aria-label="Sections">
