@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import ToolCard from '../components/ToolCard'
 import styles from './Home.module.css'
 import SectionNav from './SectionNav'
 import HeroMeta from './HeroMeta'
@@ -1157,88 +1158,4 @@ export default function EarthAndSpace() {
 
     </div>
   )
-}
-
-// ── ToolCard ──────────────────────────────────────────────────────────────────
-function ToolCard({ tags, title, description, footerTags, to, thumb, status, accent }) {
-  const isSoon   = status === 'soon'
-  // Resolve the accent to a usable CSS color string (handles both CSS vars and hex)
-  const accentColor = accent
-
-  // Build color-mix expressions — works for both var(--x) and #hex in modern browsers
-  const accentBg     = `color-mix(in srgb, ${accentColor} 12%, transparent)`
-  const accentBorder = `color-mix(in srgb, ${accentColor} 30%, transparent)`
-
-  const inner = (
-    <article
-      className={`${styles.card} ${isSoon ? styles.cardSoon : ''}`}
-      style={{ '--card-accent': isSoon ? 'var(--color-border)' : accentColor }}
-    >
-
-      {/* Accent stripe */}
-      <div
-        className={styles.cardAccent}
-        style={{ background: isSoon ? 'var(--color-border)' : accentColor }}
-      />
-
-      {/* Tags */}
-      <div style={{ display: 'flex', gap: '6px', marginBottom: '12px', flexWrap: 'wrap' }}>
-        {tags.map((t) => (
-          <span
-            key={t}
-            className={styles.cardTag}
-            style={{
-              color:      isSoon ? 'var(--color-text-muted)' : accentColor,
-              background: isSoon ? 'transparent'             : accentBg,
-              border:     `0.5px solid ${isSoon ? 'var(--color-border)' : accentBorder}`,
-            }}
-          >
-            {t}
-          </span>
-        ))}
-      </div>
-
-      {/* Body */}
-      <h2 className={styles.cardTitle}>{title}</h2>
-      <p className={styles.cardDesc}>{description}</p>
-
-      {/* Thumbnail */}
-      {thumb && (
-        <div style={{
-          position:     'relative',
-          marginTop:    '16px',
-          borderRadius: 'var(--radius-sm)',
-          overflow:     'hidden',
-          height:       '90px',
-        }}>
-          <img
-            src={thumb}
-            alt={`${title} preview`}
-            style={{
-              width: '100%', height: '100%', objectFit: 'cover',
-              objectPosition: 'center 30%', display: 'block', opacity: 0.75,
-            }}
-          />
-          <div style={{
-            position:   'absolute',
-            inset:       0,
-            background: 'linear-gradient(to bottom, transparent 40%, var(--color-surface) 100%)',
-          }} />
-        </div>
-      )}
-
-      {/* Footer */}
-      <div className={styles.cardFooter}>
-        {isSoon
-          ? <span className={styles.soonLabel}>In Development</span>
-          : <span className={styles.cardStat}>{footerTags.join(' · ')}</span>
-        }
-        {!isSoon && <span className={styles.cardArrow}>→</span>}
-      </div>
-
-    </article>
-  )
-
-  if (isSoon) return inner
-  return <Link to={to} style={{ textDecoration: 'none' }}>{inner}</Link>
 }
