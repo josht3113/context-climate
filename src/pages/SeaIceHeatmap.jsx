@@ -34,7 +34,7 @@ export default function SeaIceHeatmap() {
         margin:   '1rem 0 0',
       }}>
         Source: NSIDC Sea Ice Index (G02135, v4.0) · updated daily ·{' '}
-        <Link to="/" style={{ color: 'inherit' }}>back to all tools</Link>
+        <Link to="/weatherandclimate" style={{ color: 'inherit' }}>back to all tools</Link>
       </p>
 
     </div>

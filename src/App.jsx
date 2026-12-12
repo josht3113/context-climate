@@ -1,6 +1,7 @@
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
 import Header                      from './components/Header'
-import Home                        from './pages/Home'
+import Landing                     from './pages/Landing'
+import WeatherAndClimate           from './pages/WeatherAndClimate'
 import HourlyData                  from './pages/HourlyData'
 import Climate                     from './pages/Climate'
 import ENSO                        from './pages/ENSO'
@@ -188,7 +189,8 @@ export default function App() {
           the actual viewport scrolling rather than creating a nested one. */}
       <main>
         <Routes>
-          <Route path="/"                                    element={<Home />}                    />
+          <Route path="/"                                    element={<Landing />}                 />
+          <Route path="/weatherandclimate"                   element={<WeatherAndClimate />}       />
           <Route path="/isp-live"                            element={<IspLive />}                 />
           <Route path="/current-conditions"                  element={<CurrentConditions />}       />
           <Route path="/cloud-cover-explorer"                element={<CloudCoverExplorer />}      />

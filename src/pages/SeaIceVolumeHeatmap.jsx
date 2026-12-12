@@ -33,7 +33,7 @@ export default function SeaIceVolumeHeatmap() {
         margin:   '1rem 0 0',
       }}>
         Source: PIOMAS v2.1, University of Washington Polar Science Center ·{' '}
-        <Link to="/" style={{ color: 'inherit' }}>back to all tools</Link>
+        <Link to="/weatherandclimate" style={{ color: 'inherit' }}>back to all tools</Link>
       </p>
 
     </div>
