@@ -7,3 +7,5 @@
 - `capture-boxes.json`: crop boxes for fresh captures from `.github/workflows/capture-thumbs.yml` (raw JPEGs in `thumb-captures/`).
 - `crop.py`: the crop/fit code (shrinks the box to 3:2 inside it, or pads with the edge colour).
 - `vocab.webp` is a drawn flashcard graphic, not a screenshot.
+- `sources/snow-sleet-freezing-rain-fzra.png`: Josh's PNG export of the freezing-rain profile; the thumbnail is the crop (50,150)–(1880,1370) of it.
+- Sun's Path is captured with no date, so it shows the capture day at sunrise; River Landscapes is captured at a 1200×1100 viewport so the angled view is close to 3:2.
