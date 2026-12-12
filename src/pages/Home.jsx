@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import ToolCard from '../components/ToolCard'
 import styles from './Home.module.css'
 import SectionNav from './SectionNav'
 import HeroMeta from './HeroMeta'
@@ -709,7 +710,7 @@ export default function Home() {
           </p>
           <div className={styles.grid}>
             {section.cards.map((card) => (
-              <ToolCard key={card.title} {...card} accentVar={section.accentVar} />
+              <ToolCard key={card.title} {...card} accent={`var(${section.accentVar})`} />
             ))}
           </div>
         </section>
@@ -721,94 +722,4 @@ export default function Home() {
 
     </div>
   )
-}
-
-// ── ToolCard ──────────────────────────────────────────────────────────────────
-function ToolCard({ tags, title, description, footerTags, to, accentVar, thumb, status, slow }) {
-  const isSoon = status === 'soon'
-
-  const inner = (
-    <article
-      className={`${styles.card} ${isSoon ? styles.cardSoon : ''}`}
-      style={{ '--card-accent': isSoon ? 'var(--color-border)' : `var(${accentVar})` }}
-    >
-
-      {/* Accent stripe */}
-      <div
-        className={styles.cardAccent}
-        style={{ background: isSoon ? 'var(--color-border)' : `var(${accentVar})` }}
-      />
-
-      {/* Tags (+ load-time marker, right-aligned; wraps below on narrow cards) */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
-        {tags.map((t) => (
-          <span
-            key={t}
-            className={styles.cardTag}
-            style={{
-              color:      isSoon ? 'var(--color-text-muted)' : `var(${accentVar})`,
-              background: isSoon ? 'transparent' : `color-mix(in srgb, var(${accentVar}) 12%, transparent)`,
-              border:     `0.5px solid ${isSoon ? 'var(--color-border)' : `color-mix(in srgb, var(${accentVar}) 30%, transparent)`}`,
-            }}
-          >
-            {t}
-          </span>
-        ))}
-        {slow && !isSoon && (
-          <span
-            title="Data fetch may take ~30 seconds"
-            style={{
-              marginLeft:    'auto',
-              alignSelf:     'center',
-              fontFamily:    'var(--font-mono)',
-              fontSize:      '11px',
-              letterSpacing: '0.06em',
-              color:         'var(--color-text-muted)',
-              whiteSpace:    'nowrap',
-            }}
-          >
-            ~30 s load
-          </span>
-        )}
-      </div>
-
-      {/* Body */}
-      <h2 className={styles.cardTitle}>{title}</h2>
-      <p className={styles.cardDesc}>{description}</p>
-
-      {/* Thumbnail */}
-      {thumb && (
-        <div style={{
-          position: 'relative', marginTop: '16px',
-          borderRadius: 'var(--radius-sm)', overflow: 'hidden', height: '90px',
-        }}>
-          <img
-            src={thumb}
-            alt={`${title} preview`}
-            style={{
-              width: '100%', height: '100%', objectFit: 'cover',
-              objectPosition: 'center 30%', display: 'block', opacity: 0.75,
-            }}
-          />
-          <div style={{
-            position: 'absolute', inset: 0,
-            background: 'linear-gradient(to bottom, transparent 40%, var(--color-surface) 100%)',
-          }} />
-        </div>
-      )}
-
-      {/* Footer */}
-      <div className={styles.cardFooter}>
-        {isSoon
-          ? <span className={styles.soonLabel}>In Development</span>
-          : <span className={styles.cardStat}>{footerTags.join(' · ')}</span>
-        }
-        {!isSoon && <span className={styles.cardArrow}>→</span>}
-      </div>
-
-    </article>
-  )
-
-  if (isSoon) return inner
-  return <Link to={to} style={{ textDecoration: 'none' }}>{inner}</Link>
 }
