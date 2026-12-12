@@ -781,7 +781,7 @@ function buildToyControls() {
     sub.appendChild(g);
   } else if (ui.toy === 'window') {
     const w = document.createElement('div');
-    w.innerHTML = `<div class="toy-window"><input type="range" id="toy-center" min="0" max="364" step="1" value="${ui.center}" aria-label="Window centre date">` +
+    w.innerHTML = `<div class="toy-window"><input type="range" id="toy-center" min="0" max="364" step="1" value="${ui.center}" aria-label="Window center date">` +
       `<span class="slider-window" id="toy-label"></span></div><div class="card-row"><div class="chip-grid g4" id="toy-half"></div></div>`;
     sub.appendChild(w);
     const half = w.querySelector('#toy-half');
