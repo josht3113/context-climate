@@ -150,6 +150,7 @@ import OrdersOfMagnitude           from './pages/OrdersOfMagnitude'
 import GravityOrbits               from './pages/GravityOrbits'
 import SnowSleetFreezingRain       from './pages/SnowSleetFreezingRain'
 import RadiationalCooling          from './pages/RadiationalCooling'
+import UrbanHeatIsland             from './pages/UrbanHeatIsland'
 import MineralPropertiesLab        from './pages/MineralPropertiesLab'
 import Contrails                   from './pages/Contrails'
 import Vocab                       from './pages/Vocab'
@@ -342,6 +343,7 @@ export default function App() {
           <Route path="/earthandspace/angle-of-insolation"         element={<AngleOfInsolation />}          />
           <Route path="/earthandspace/sky-color"                   element={<SkyColor />}                   />
           <Route path="/earthandspace/radiational-cooling"         element={<RadiationalCooling />}         />
+          <Route path="/earthandspace/urban-heat-island"           element={<UrbanHeatIsland />}            />
           <Route path="/earthandspace/cloud-shades"                element={<CloudShades />}                />
           <Route path="/earthandspace/building-long-island"        element={<BuildingLongIsland />}         />
           <Route path="/earthandspace/long-island-glacial-terrain" element={<LIGlacialTerrain />}           />
