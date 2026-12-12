@@ -671,6 +671,15 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Albedo', 'Human Impact', 'Interactive'],
+            title:       'Urban Heat Island',
+            description: 'Put asphalt, white roofs, grass, artificial turf, trees and a pond side by side in the July sun and watch where the sunlight goes, follow a model city through a day and night with a thermal camera, try white roofs, cool pavement and trees, then explore real satellite heat maps of New York City and Long Island.',
+            footerTags:  ['Albedo', 'Surface vs Air Temperature', 'Cooling Solutions'],
+            to:          '/earthandspace/urban-heat-island',
+            thumb:       '/thumbs/urban-heat-island.webp',
+            status:      'live',
+          },
+          {
             tags:        ['Air Density', 'Baseball', 'Interactive'],
             title:       'Homerun Derby Simulator',
             description: 'Step up to the plate and discover how altitude, air density, and temperature determine how far a baseball travels. Hit the ball and watch atmospheric physics decide if it clears the fence — with real MLB stadium dimensions from Fenway to Coors Field.',
