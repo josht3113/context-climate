@@ -318,7 +318,7 @@ export const ES_SECTIONS = [
           {
             tags:        ['Planet Formation', 'Interactive'],
             title:       'Planet Formation',
-            description: "Explore the stages of planet formation from a spiraling disc of debris that grows into a collection of spheres by acrretion, eventually forming the solar system we recognize today.",
+            description: "Explore the stages of planet formation from a spiraling disk of debris that grows into a collection of spheres by accretion, eventually forming the solar system we recognize today.",
             footerTags:  ['Condensation', 'Accretion', 'Differentiation'],
             to:          '/earthandspace/planet-formation',
             thumb:       '/thumbs/planet-formation.webp',
@@ -688,7 +688,7 @@ export const ES_SECTIONS = [
           {
             tags:        ['Atmospheric Circulation', 'Interactive'],
             title:       'The Coriolis Effect',
-            description: 'Observe how movement in a rotating frame causes changes in the trajectory of objects travelling over long distances and influences storm circulation patterns.',
+            description: 'Observe how movement in a rotating frame causes changes in the trajectory of objects traveling over long distances and influences storm circulation patterns.',
             footerTags:  ['Coriolis Effect', 'Rotating Reference Frames'],
             to:          '/earthandspace/coriolis-effect',
             thumb:       '/thumbs/coriolis-effect.webp',
