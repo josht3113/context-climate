@@ -73,13 +73,42 @@ def landsat_items():
     return keep
 
 
-_sas = {"tok": None, "t": 0}
+_sas = {"tok": None, "t": 0, "how": None}
+
+
+def _token():
+    from urllib.parse import urlparse
+    tries = [SAS, "https://planetarycomputer.microsoft.com/api/sas/v1/token/landsateuwest/landsat-c2"]
+    for u in tries:
+        for i in range(3):
+            try:
+                r = S.get(u, timeout=60)
+                print("  token try", u.rsplit("/", 2)[-2:], r.status_code, file=sys.stderr)
+                if r.status_code == 200:
+                    return r.json()["token"], u
+            except Exception as e:
+                print("  token err", e, file=sys.stderr)
+            time.sleep(3)
+    return None, None
 
 
 def sign(href):
+    if _sas["how"] == "pc":
+        import planetary_computer as pc
+        return pc.sign(href)
+    if _sas["how"] == "anon":
+        return href
     if not _sas["tok"] or time.time() - _sas["t"] > 1800:
-        _sas["tok"] = get(SAS).json()["token"]
-        _sas["t"] = time.time()
+        tok, how = _token()
+        if tok:
+            _sas["tok"], _sas["t"], _sas["how"] = tok, time.time(), how
+        else:
+            try:
+                import planetary_computer as pc
+                out = pc.sign(href); _sas["how"] = "pc"; print("  using planetary_computer.sign", file=sys.stderr); return out
+            except Exception as e:
+                print("  pc.sign failed", e, file=sys.stderr)
+            _sas["how"] = "anon"; print("  trying anonymous blob access", file=sys.stderr); return href
     return href + "?" + _sas["tok"]
 
 
@@ -156,7 +185,22 @@ def eco_clear(g):
     return cf, cover
 
 
+def eco_probe():
+    r = get(CMR, params={"short_name": "ECO_L2T_LSTE", "version": "002", "bounding_box": ",".join(map(str, AOI)),
+                         "temporal": "2024-07-15T00:00:00Z,2024-07-17T00:00:00Z", "page_size": 5})
+    if not r:
+        print("eco probe: CMR failed"); return
+    es = r.json()["feed"]["entry"]
+    print("eco probe: granules", len(es))
+    for e in es[:1]:
+        links = [l["href"] for l in e.get("links", []) if l.get("href", "").endswith("_cloud.tif") and l["href"].startswith("https")]
+        if links and TOKEN:
+            rr = S.get(links[0], headers={"Authorization": "Bearer " + TOKEN}, timeout=120)
+            print("eco probe: download", rr.status_code, len(rr.content), rr.headers.get("content-type"))
+
+
 def main():
+    eco_probe()
     print("Landsat search…")
     items = landsat_items()
     print(len(items), "summer items")
