@@ -7,7 +7,7 @@ import fs from 'fs'
 
 const BASE = process.env.BASE_URL || 'https://contextclimate.io/'
 const cfg = JSON.parse(fs.readFileSync('scripts/thumbs/shots.json', 'utf8'))
-const only = (process.env.ONLY || '').split(',').map(s => s.trim()).filter(Boolean)
+const only = (process.env.ONLY || (cfg.only || []).join(',')).split(',').map(s => s.trim()).filter(Boolean)
 fs.mkdirSync('thumb-captures', { recursive: true })
 
 const browser = await chromium.launch()
