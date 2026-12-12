@@ -50,7 +50,7 @@ def landsat_items():
         "collections": ["landsat-c2-l2"],
         "bbox": list(AOI),
         "datetime": "2019-06-01T00:00:00Z/2025-09-10T00:00:00Z",
-        "query": {"eo:cloud_cover": {"lt": 20}, "platform": {"in": ["landsat-8", "landsat-9"]}},
+        "query": {"eo:cloud_cover": {"lt": 25}, "platform": {"in": ["landsat-8", "landsat-9"]}},
         "limit": 200,
     }
     url = STAC
@@ -162,7 +162,17 @@ def main():
     print(len(items), "summer items")
     temps = knyc_daily()
     cands = []
+    t_start = time.time()
+    hot = []
     for it in sorted(items, key=lambda x: x["properties"]["datetime"]):
+        d = dt.datetime.fromisoformat(it["properties"]["datetime"].replace("Z", "+00:00"))
+        tmax = temps.get(d.strftime("%Y-%m-%d"), (None, None))[0]
+        if tmax is not None and tmax >= 88:
+            hot.append(it)
+    print(len(hot), "items on days with KNYC max >= 88 F")
+    for it in sorted(hot, key=lambda x: -(temps.get(x["properties"]["datetime"][:10], (0, 0))[0] or 0)):
+        if time.time() - t_start > 38 * 60:
+            print("time budget reached"); break
         p = it["properties"]
         d = dt.datetime.fromisoformat(p["datetime"].replace("Z", "+00:00"))
         key = d.strftime("%Y-%m-%d")
@@ -187,10 +197,15 @@ def main():
                 g2["aoi_cover"] = None if ecov is None else round(ecov, 3)
                 rec["eco_night"].append(g2)
         cands.append(rec)
+        save(cands)
+    save(cands)
+    print("wrote", len(cands), "candidates")
+
+
+def save(cands):
     os.makedirs("data/uhi", exist_ok=True)
     json.dump({"generated": dt.datetime.utcnow().isoformat() + "Z", "aoi": AOI, "token": bool(TOKEN),
                "candidates": cands}, open("data/uhi/candidates.json", "w"), indent=1)
-    print("wrote", len(cands), "candidates")
 
 
 if __name__ == "__main__":
