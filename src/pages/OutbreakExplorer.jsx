@@ -14,7 +14,7 @@ export default function OutbreakExplorer() {
         <iframe src={import.meta.env.BASE_URL + 'tornado-outbreak-explorer.html'} title="Tornado Outbreak Explorer" style={{width:'100%', height:'2400px', border:'none', display:'block'}} loading="lazy" />
       </div>
       <p style={{fontSize:'0.75rem', color:'var(--color-text-muted)', margin:'1rem 0 0'}}>
-        Source: NOAA/NWS Storm Prediction Center severe weather database, 1950–2022 · <Link to="/" style={{color:'inherit'}}>back to all tools</Link>
+        Source: NOAA/NWS Storm Prediction Center severe weather database, 1950–2022 · <Link to="/weatherandclimate" style={{color:'inherit'}}>back to all tools</Link>
       </p>
     </div>
   )

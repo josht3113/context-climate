@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import styles from './Header.module.css'
-import { EARTH_SPACE_PATHS } from '../pages/EarthAndSpace'
+import { EARTH_SPACE_PATHS } from '../data/earthSpaceTools'
 
 // Email kept out of the markup/bundle as plaintext (base64, decoded only on
 // click) so basic scrapers can't harvest it straight from the source.
@@ -15,13 +15,14 @@ function handleContactClick(e) {
 
 // The site has two hubs. Every page belongs to one of them: Earth & Space
 // owns /earthandspace and any route its hub page links to; everything else
-// belongs to Weather & Climate (the home page).
+// belongs to Weather & Climate. The landing page (/) belongs to neither.
 const HUBS = [
-  { key: 'wx',    label: 'Weather & Climate', to: '/' },
+  { key: 'wx',    label: 'Weather & Climate', to: '/weatherandclimate' },
   { key: 'earth', label: 'Earth & Space',     to: '/earthandspace' },
 ]
 
 function hubFor(pathname) {
+  if (pathname === '/') return null
   if (pathname === '/earthandspace' || pathname.startsWith('/earthandspace/')) return 'earth'
   if (EARTH_SPACE_PATHS.has(pathname)) return 'earth'
   return 'wx'

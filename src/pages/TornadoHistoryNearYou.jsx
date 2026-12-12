@@ -34,7 +34,7 @@ export default function TornadoHistoryNearYou() {
         margin:   '1rem 0 0',
       }}>
         Source: NOAA/NWS Storm Prediction Center severe weather database, 1950–2022 ·{' '}
-        <Link to="/" style={{ color: 'inherit' }}>back to all tools</Link>
+        <Link to="/weatherandclimate" style={{ color: 'inherit' }}>back to all tools</Link>
       </p>
 
     </div>
