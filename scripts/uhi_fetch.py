@@ -143,22 +143,22 @@ def ecostress():
 
 
 def asos(day_iso, night_iso):
+    """Hourly air temperature for the Landsat day and for the ECOSTRESS night (evening of night_iso → next morning)."""
     st = ["NYC", "LGA", "JFK", "FRG", "ISP", "FOK", "HWV", "MTP"]
-    ds = sorted([dt.date.fromisoformat(day_iso), dt.date.fromisoformat(night_iso)])
-    d0, d1 = ds[0], ds[1] + dt.timedelta(days=1)
-    url = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?" + "&".join("station=" + s for s in st) +
-           f"&data=tmpf&data=dwpf&year1={d0.year}&month1={d0.month}&day1={d0.day}&year2={d1.year}&month2={d1.month}&day2={d1.day}"
-           "&tz=America%2FNew_York&format=onlycomma&latlon=yes&missing=empty&trace=empty&report_type=3")
-    txt = get(url).text.strip().splitlines()
-    hdr = txt[0].split(",")
     out = {}
-    for line in txt[1:]:
-        r = dict(zip(hdr, line.split(",")))
-        if not r.get("tmpf"):
-            continue
-        s = r["station"]
-        o = out.setdefault(s, {"lat": float(r["lat"]), "lon": float(r["lon"]), "obs": []})
-        o["obs"].append([r["valid"], round(float(r["tmpf"]), 1)])
+    for d0 in sorted({dt.date.fromisoformat(day_iso), dt.date.fromisoformat(night_iso)}):
+        d1 = d0 + dt.timedelta(days=2)
+        url = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?" + "&".join("station=" + s for s in st) +
+               f"&data=tmpf&year1={d0.year}&month1={d0.month}&day1={d0.day}&year2={d1.year}&month2={d1.month}&day2={d1.day}"
+               "&tz=America%2FNew_York&format=onlycomma&latlon=yes&missing=empty&trace=empty&report_type=3")
+        txt = get(url).text.strip().splitlines()
+        hdr = txt[0].split(",")
+        for line in txt[1:]:
+            r = dict(zip(hdr, line.split(",")))
+            if not r.get("tmpf"):
+                continue
+            o = out.setdefault(r["station"], {"lat": float(r["lat"]), "lon": float(r["lon"]), "obs": []})
+            o["obs"].append([r["valid"], round(float(r["tmpf"]), 1)])
     return out
 
 
