@@ -78,7 +78,7 @@ HOMR_URL = os.environ.get(
 ROSTER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "station-roster.js")
 
 FORMAT_VERSION = 2
-QC_VERSION = 2               # bump to make auto mode rebuild every station
+QC_VERSION = 3               # bump to make auto mode rebuild every station
 FIRST_YEAR = 1970
 NORMALS = (1991, 2020)
 KT_TO_MPH = 1.15078
@@ -457,22 +457,40 @@ def qc_wind(H):
                 continue
             bad_g.add(i)
     # 6. extreme gusts need support (stricter than hourly-qc.js; this list is
-    #    shown as records). A gust >= 60 mph is kept only when another hour
-    #    within 2 h gusted to >= 0.55 of it, and it is no more than 3x the
-    #    median nonzero gust of hours 2-6 h away (floor 20 mph). Isolated
-    #    sensor spikes fail both; hurricanes ramp up and pass. Isolated
-    #    convective extremes can fail too: the list errs toward leaving out.
-    gg = [None if (i in bad_g or g[i] is None) else g[i] for i in range(n)]
-    for i in range(n):
-        G = gg[i]
-        if G is None or G < 60:
-            continue
-        near = [gg[j] for j in range(max(0, i - 2), min(n, i + 3)) if j != i and gg[j] is not None]
-        win = sorted(gg[j] for j in list(range(i - 6, i - 1)) + list(range(i + 2, i + 7))
-                     if 0 <= j < n and gg[j] is not None and gg[j] > 0)
-        med = (win[(len(win) - 1) // 2] + win[len(win) // 2]) / 2 if win else 0
-        if not any(x >= 0.55 * G for x in near) or G > 3 * max(20, med):
-            bad_g.add(i)
+    #    shown as records). A gust G >= 60 mph is kept only when another hour
+    #    within 2 h gusted to >= 0.55 G (0.75 G when G >= 100), and G is no
+    #    more than 3x the median nonzero gust of hours 2-6 h away (floor
+    #    20 mph). Repeated until stable, so rejected spikes can't vouch for
+    #    each other. Then gusts >= 80 mph within 2 h of a rejected gust of
+    #    100+ go too: they are usually the same sensor fault. Isolated sensor
+    #    spikes fail; hurricanes ramp up and pass. Isolated convective
+    #    extremes can fail too: the list errs toward leaving out.
+    g6 = [None if (i in bad_g or g[i] is None) else g[i] for i in range(n)]
+    big = [i for i in range(n) if g6[i] is not None and g6[i] >= 60]
+    rej6 = set()
+    for _ in range(4):
+        cur = [None if i in rej6 else g6[i] for i in range(n)]
+        new6 = set()
+        for i in big:
+            G = cur[i]
+            if G is None:
+                continue
+            near = [cur[j] for j in range(max(0, i - 2), min(n, i + 3)) if j != i and cur[j] is not None]
+            win = sorted(cur[j] for j in list(range(i - 6, i - 1)) + list(range(i + 2, i + 7))
+                         if 0 <= j < n and cur[j] is not None and cur[j] > 0)
+            med = (win[(len(win) - 1) // 2] + win[len(win) // 2]) / 2 if win else 0
+            f = 0.75 if G >= 100 else 0.55
+            if not any(x >= f * G for x in near) or G > 3 * max(20, med):
+                new6.add(i)
+        if not new6:
+            break
+        rej6 |= new6
+    faults = [i for i in range(n) if g[i] is not None and g[i] >= 100 and (i in bad_g or i in rej6)]
+    for i in faults:
+        for j in range(max(0, i - 2), min(n, i + 3)):
+            if g6[j] is not None and g6[j] >= 80:
+                rej6.add(j)
+    bad_g |= rej6
     for i in bad_w:
         H.spd[i] = MISS
         H.drct[i] = MISS
