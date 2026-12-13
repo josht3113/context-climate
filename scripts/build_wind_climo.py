@@ -142,6 +142,14 @@ class FatalFetchError(Exception):
     pass
 
 
+class InvalidStation(Exception):
+    """IEM rejected a station id (HTTP 422 'Invalid station identifier')."""
+
+    def __init__(self, iem):
+        super().__init__(iem)
+        self.iem = iem
+
+
 _last_request = [0.0]
 
 
@@ -157,7 +165,11 @@ def _http_get(url):
     except urllib.error.HTTPError as e:
         if e.code >= 500 or e.code in (408, 425, 429):
             raise TransientError(f"HTTP {e.code}") from e
-        raise FatalFetchError(f"HTTP {e.code}: {e.read()[:200]!r}") from e
+        body = e.read()[:400].decode("utf-8", "replace")
+        m = re.search(r"Invalid station identifier: ([A-Z0-9]+)", body)
+        if e.code == 422 and m:
+            raise InvalidStation(m.group(1)) from e
+        raise FatalFetchError(f"HTTP {e.code}: {body[:200]!r}") from e
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, OSError) as e:
         # HTTPException covers IncompleteRead: IEM closing a stream mid-transfer
         raise TransientError(str(e)) from e
@@ -837,13 +849,31 @@ def main():
     t0 = time.monotonic()
     failures, written, unfinished = [], 0, []
 
+    def reject(st, why):
+        failures.append(st)
+        warn(f"{st}: {why}; skipped")
+        skip[st] = built
+
     def run_group(group, years, mode):
         nonlocal written
+        group = list(group)
         log(f"Group {group[0]}..{group[-1]} ({len(group)}), UTC years {years[0]}-{years[-1]}, {mode}")
-        try:
-            hourly = build_hourly(group, years, fetch_year)
-        except (TransientError, FatalFetchError) as e:
-            sys.exit(f"ERROR: fetch failed for {group[0]}..{group[-1]}: {e}. Group not written.")
+        while True:
+            try:
+                hourly = build_hourly(group, years, fetch_year)
+                break
+            except InvalidStation as e:
+                bad = [s for s in group if iem_id(s) == e.iem]
+                if not bad:
+                    sys.exit(f"ERROR: IEM rejected {e.iem}, which is not in the group")
+                for st in bad:
+                    reject(st, f"IEM does not recognize {e.iem}")
+                    group.remove(st)
+                if not group:
+                    return
+                log(f"  retrying group without {', '.join(bad)}")
+            except (TransientError, FatalFetchError) as e:
+                sys.exit(f"ERROR: fetch failed for {group[0]}..{group[-1]}: {e}. Group not written.")
         for st in group:
             H = hourly[st]
             bw, bg = qc_wind(H)
@@ -865,6 +895,10 @@ def main():
                 skip.pop(st, None)
         del hourly
 
+    for lst in (full_ids, inc_ids):
+        for st in [s for s in lst if not re.fullmatch(r"[A-Z0-9]{3,4}", iem_id(s))]:
+            reject(st, f"{iem_id(st)} is not a valid IEM station id")
+            lst.remove(st)
     groups = lambda lst: [lst[i:i + STATIONS_PER_REQUEST] for i in range(0, len(lst), STATIONS_PER_REQUEST)]
     for g in groups(inc_ids):
         run_group(g, [cur - 1, cur], "incremental")
