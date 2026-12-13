@@ -436,7 +436,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Spectroscopy', 'Interactive', '2 of 5'],
+            tags:        ['Spectroscopy', 'Interactive', '1 of 5'],
             title:       'Spectral Analysis',
             description: 'Discover how every element leaves its own pattern of bright or dark lines on a spectrum — a fingerprint that provides information about the composition of stars and their motions.',
             footerTags:  ['Emission Spectra', 'Absorption Spectra'],
@@ -445,7 +445,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Spectroscopy', 'Interactive', '3 of 5'],
+            tags:        ['Spectroscopy', 'Interactive', '2 of 5'],
             title:       'Doppler Shift Explorer',
             description: 'Set a star in motion toward or away from an observer and watch its entire spectral fingerprint shift together, and connect Doppler shift to how astronomers measure a star or galaxy\'s motion.',
             footerTags:  ['Redshift', 'Blueshift', 'Doppler Effect'],
@@ -454,7 +454,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Spectroscopy', 'Interactive', '4 of 5'],
+            tags:        ['Spectroscopy', 'Interactive', '3 of 5'],
             title:       'Doppler Shift Challenge',
             description: 'Five spectra from five moving sources. Match each one to its element using the ESSRT reference patterns, then drag your reference into alignment.',
             footerTags:  ['Redshift', 'Blueshift', 'Spectral Lines'],
@@ -514,7 +514,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Cosmology', 'Interactive', '1 of 5'],
+            tags:        ['Cosmology', 'Interactive', '4 of 5'],
             title:       "Hubble's Law Explorer",
             description: 'Stretch a simple row of galaxies and pick any one of them as home to observe the velocity-distance relationship, then build the real Hubble diagram yourself from five galaxy clusters.',
             footerTags:  ['Hubble Constant', 'Expanding Universe', 'Big Bang'],
