@@ -78,7 +78,7 @@ HOMR_URL = os.environ.get(
 ROSTER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "station-roster.js")
 
 FORMAT_VERSION = 2
-QC_VERSION = 3               # bump to make auto mode rebuild every station
+QC_VERSION = 4               # bump to make auto mode rebuild every station
 FIRST_YEAR = 1970
 NORMALS = (1991, 2020)
 KT_TO_MPH = 1.15078
@@ -460,9 +460,10 @@ def qc_wind(H):
     #    shown as records). A gust G >= 60 mph is kept only when another hour
     #    within 2 h gusted to >= 0.55 G (0.75 G when G >= 100), and G is no
     #    more than 3x the median nonzero gust of hours 2-6 h away (floor
-    #    20 mph). Repeated until stable, so rejected spikes can't vouch for
-    #    each other. Then gusts >= 80 mph within 2 h of a rejected gust of
-    #    100+ go too: they are usually the same sensor fault. Isolated sensor
+    #    20 mph); an identical value next door doesn't count as support.
+    #    Repeated until stable, so rejected spikes can't vouch for each
+    #    other. Then gusts >= 80 mph within 6 h of a rejected gust of 100+
+    #    go too: they are usually the same sensor fault. Isolated sensor
     #    spikes fail; hurricanes ramp up and pass. Isolated convective
     #    extremes can fail too: the list errs toward leaving out.
     g6 = [None if (i in bad_g or g[i] is None) else g[i] for i in range(n)]
@@ -475,7 +476,9 @@ def qc_wind(H):
             G = cur[i]
             if G is None:
                 continue
-            near = [cur[j] for j in range(max(0, i - 2), min(n, i + 3)) if j != i and cur[j] is not None]
+            # an identical value next door is usually the same report (a PK WND
+            # remark or a special carried into the next window), not support
+            near = [cur[j] for j in range(max(0, i - 2), min(n, i + 3)) if j != i and cur[j] is not None and cur[j] != G]
             win = sorted(cur[j] for j in list(range(i - 6, i - 1)) + list(range(i + 2, i + 7))
                          if 0 <= j < n and cur[j] is not None and cur[j] > 0)
             med = (win[(len(win) - 1) // 2] + win[len(win) // 2]) / 2 if win else 0
@@ -487,7 +490,7 @@ def qc_wind(H):
         rej6 |= new6
     faults = [i for i in range(n) if g[i] is not None and g[i] >= 100 and (i in bad_g or i in rej6)]
     for i in faults:
-        for j in range(max(0, i - 2), min(n, i + 3)):
+        for j in range(max(0, i - 6), min(n, i + 7)):
             if g6[j] is not None and g6[j] >= 80:
                 rej6.add(j)
     bad_g |= rej6
