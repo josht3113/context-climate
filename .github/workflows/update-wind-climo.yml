@@ -6,26 +6,31 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "auto = incremental if every station file exists, else full"
+        description: "auto = full build for stations without a current file, incremental for the rest"
         type: choice
         options: [auto, full, incremental]
         default: auto
       stations:
-        description: "Comma-separated ICAO ids (blank = all 40)"
+        description: "Comma-separated ICAO ids (blank = whole station roster)"
+        type: string
+        default: ""
+      dump:
+        description: "Diagnostics only: comma-separated local dates to print hourly wind/gust around (writes nothing)"
         type: string
         default: ""
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
-  group: update-wind-climo
+  group: update-wind-climo-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
 
@@ -33,14 +38,27 @@ jobs:
         with:
           python-version: "3.11"
 
+      # A full roster build takes ~3-4 h of IEM requests. The script stops at
+      # the time budget with exit code 3 after writing every finished station;
+      # this job then commits and starts the workflow again to carry on.
       - name: Build station files
+        id: build
         run: |
+          set +e
           python scripts/build_wind_climo.py \
             --mode "${{ inputs.mode || 'auto' }}" \
             --stations "${{ inputs.stations }}" \
+            --max-minutes 300 \
+            --dump "${{ inputs.dump }}" \
             --out public/wind-climo
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != "0" ] && [ "$code" != "3" ]; then exit "$code"; fi
 
+      # Station files are validated before they are written, so commit what
+      # finished even when the build stopped on an error.
       - name: Commit if changed
+        if: always() && steps.build.conclusion != 'skipped'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
@@ -52,3 +70,9 @@ jobs:
             git pull --rebase
             git push
           fi
+
+      - name: Continue the build
+        if: steps.build.outputs.code == '3'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run update-wind-climo.yml --ref "${{ github.ref_name }}" -f mode=auto -f stations="${{ inputs.stations }}"
