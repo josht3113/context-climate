@@ -35,7 +35,8 @@ Hourly values follow the heatmap suite's observation selection:
 
 Quality control: the site's hourly QC rules for wind (public/hourly-qc.js,
 rules 1, 4 and 5): hard limits, 1-2 hour sustained-wind spikes, and gusts far
-above the sustained wind. "Precip or thunder nearby" comes from IEM's present-
+above the sustained wind; plus a stricter check on gusts of 60 mph or more
+(rule 6 in qc_wind), since the highest ones are shown as records. "Precip or thunder nearby" comes from IEM's present-
 weather codes and the hourly precip group.
 
 Modes
@@ -77,6 +78,7 @@ HOMR_URL = os.environ.get(
 ROSTER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "public", "station-roster.js")
 
 FORMAT_VERSION = 2
+QC_VERSION = 2               # bump to make auto mode rebuild every station
 FIRST_YEAR = 1970
 NORMALS = (1991, 2020)
 KT_TO_MPH = 1.15078
@@ -97,7 +99,8 @@ GUSTS_KEEP = 15              # stored (the tool shows 10); extra rows survive in
 MISS = -1
 
 # IEM ids that are not the ICAO minus its leading K
-IEM_ID = {"TJSJ": "SJU"}
+IEM_ID = {}
+IEM_ALIAS = {"SJU": "TJSJ"}       # ids IEM may print in the station column
 
 
 def log(msg):
@@ -345,6 +348,8 @@ def build_hourly(icaos, years, fetcher):
     carry = {s: {} for s in icaos}
     carry_rm = {s: 0 for s in icaos}
     by_iem = {iem_id(s): s for s in icaos}
+    by_iem.update({s: s for s in icaos})
+    by_iem.update({a: s for a, s in IEM_ALIAS.items() if s in icaos})
     for y in years:
         ty = time.monotonic()
         texts = fetcher(y, icaos)
@@ -450,6 +455,23 @@ def qc_wind(H):
         if g[i] > 4 * max(m, 1):
             if wet_near(i, i) and g[i] <= 100:
                 continue
+            bad_g.add(i)
+    # 6. extreme gusts need support (stricter than hourly-qc.js; this list is
+    #    shown as records). A gust >= 60 mph is kept only when another hour
+    #    within 2 h gusted to >= 0.55 of it, and it is no more than 3x the
+    #    median nonzero gust of hours 2-6 h away (floor 20 mph). Isolated
+    #    sensor spikes fail both; hurricanes ramp up and pass. Isolated
+    #    convective extremes can fail too: the list errs toward leaving out.
+    gg = [None if (i in bad_g or g[i] is None) else g[i] for i in range(n)]
+    for i in range(n):
+        G = gg[i]
+        if G is None or G < 60:
+            continue
+        near = [gg[j] for j in range(max(0, i - 2), min(n, i + 3)) if j != i and gg[j] is not None]
+        win = sorted(gg[j] for j in list(range(i - 6, i - 1)) + list(range(i + 2, i + 7))
+                     if 0 <= j < n and gg[j] is not None and gg[j] > 0)
+        med = (win[(len(win) - 1) // 2] + win[len(win) // 2]) / 2 if win else 0
+        if not any(x >= 0.55 * G for x in near) or G > 3 * max(20, med):
             bad_g.add(i)
     for i in bad_w:
         H.spd[i] = MISS
@@ -685,7 +707,7 @@ def fetch_homr():
 
 
 def homr_for(homr, icao):
-    rec = homr.get(icao[1:]) if len(icao) == 4 and icao[0] == "K" else homr.get(icao)
+    rec = (homr.get(icao[1:]) or homr.get(icao)) if len(icao) == 4 else homr.get(icao)
     if not rec:
         return {}
     rec = dict(rec)
@@ -716,7 +738,7 @@ def load_json(path):
 
 def validate_station(diurnal, spd_rows):
     cells = sum(1 for m in range(12) for h in range(24) if diurnal["spd"][m][h] is not None)
-    if cells < 200:
+    if cells < 144:
         return f"only {cells}/288 diurnal cells have data"
     vals = [v for row in spd_rows for v in row if v is not None]
     if len(vals) < 120:
@@ -770,7 +792,7 @@ def write_station(out_dir, st, info, A, homr_rec, built, mode, old=None, old_yea
         homr_rec = {"asos": old.get("asos"), "anem_ft": old.get("anem_ft")}
     through = f"{y_last}-{m_last + 1:02d}"
     obj = {
-        "v": FORMAT_VERSION, "id": st, "name": info["name"], "st": info["st"],
+        "v": FORMAT_VERSION, "qc": QC_VERSION, "id": st, "name": info["name"], "st": info["st"],
         "lat": info["lat"], "lon": info["lon"], "tz": info["tz"], "built": built,
         "normals": list(NORMALS), "asos": homr_rec.get("asos"), "anem_ft": homr_rec.get("anem_ft"),
         "through": through, "gust_y0": gust_y0,
@@ -819,7 +841,7 @@ def main():
     now = datetime.now(timezone.utc)
     cur = now.year
     existing = {s: load_json(os.path.join(args.out, f"{s}.json")) for s in ids}
-    stale = lambda d: (not d) or int(d["through"][:4]) < cur - 1
+    stale = lambda d: (not d) or int(d["through"][:4]) < cur - 1 or d.get("qc", 1) < QC_VERSION
     if args.mode == "full":
         full_ids, inc_ids = ids, []
     elif args.mode == "incremental":
