@@ -839,6 +839,29 @@ def rebuild_index(out_dir, built):
     return len(stations)
 
 
+def dump(ids, roster, days):
+    """Diagnostics: hourly sustained/gust (mph) around each date, with QC verdicts."""
+    years = sorted({y for d in days for y in (d.year - 1, d.year, d.year + 1) if y <= datetime.now(timezone.utc).year})
+    for k in range(0, len(ids), STATIONS_PER_REQUEST):
+        group = ids[k:k + STATIONS_PER_REQUEST]
+        hourly = build_hourly(group, years, fetch_year)
+        for st in group:
+            H = hourly[st]
+            before = (array("h", H.spd), array("h", H.gust))
+            qc_wind(H)
+            tz = ZoneInfo(roster[st]["tz"])
+            for d in days:
+                t0 = int(datetime(d.year, d.month, d.day, tzinfo=tz).timestamp()) // 3600 - 12 - H.h0
+                cells = []
+                for i in range(max(0, t0), min(len(H.spd), t0 + 48)):
+                    lt = datetime.fromtimestamp((H.h0 + i) * 3600, tz)
+                    w0, g0 = before[0][i], before[1][i]
+                    fmt = lambda v: "M" if v == MISS else str(round(v * KT_TO_MPH))
+                    mark = ("w" if H.spd[i] != w0 else "") + ("g" if H.gust[i] != g0 else "")
+                    cells.append(f"{lt:%d/%H}:{fmt(w0)}/{fmt(g0)}{'*' if H.wet[i] else ''}{'[' + mark + ']' if mark else ''}")
+                log(f"DUMP {st} {d}: " + " ".join(cells))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=("auto", "full", "incremental"), default="auto")
@@ -847,6 +870,8 @@ def main():
     ap.add_argument("--first-year", type=int, default=FIRST_YEAR)
     ap.add_argument("--max-minutes", type=float, default=0, help="time budget for a full build (0 = none)")
     ap.add_argument("--roster", default=ROSTER)
+    ap.add_argument("--dump", default="", help="comma-separated local dates: print the stations' hourly wind/gust "
+                    "around them before and after QC, write nothing")
     args = ap.parse_args()
 
     roster = read_roster(args.roster)
@@ -854,6 +879,9 @@ def main():
     unknown = [s for s in ids if s not in roster]
     if unknown:
         sys.exit(f"Unknown station(s): {', '.join(unknown)}")
+    if args.dump:
+        dump(ids, roster, [date.fromisoformat(d.strip()) for d in args.dump.split(",") if d.strip()])
+        return
     os.makedirs(os.path.join(args.out, "years"), exist_ok=True)
 
     now = datetime.now(timezone.utc)
