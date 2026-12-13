@@ -755,13 +755,13 @@ function drawRose(ctx, w, h, r, opt) {
   const share = r.dir.map(b => b.map(v => 100 * v / r.tot));
   const maxP = Math.max(...share.map(b => b.reduce((a, c) => a + c, 0)), 0.1);
   const step = maxP > 20 ? 10 : maxP > 10 ? 5 : maxP > 4 ? 2 : 1;
-  const top = Math.ceil(maxP / step) * step, k = (R - r0) / top;
+  const top = opt.top || Math.ceil(maxP / step) * step, k = (R - r0) / top;
   // rings
   ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.fillStyle = C.muted; ctx.font = `12px ${MONO}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  for (let v = step; v <= top + 1e-9; v += step) {
+  for (let v = step; v <= top + 1e-9 && !opt.bare; v += step) {
     ctx.beginPath(); ctx.arc(cx, cy, r0 + v * k, 0, Math.PI * 2); ctx.stroke();
   }
-  for (let q = 0; q < 8; q++) {
+  for (let q = 0; q < 8 && !opt.bare; q++) {
     const a = q * Math.PI / 4;
     ctx.beginPath(); ctx.moveTo(cx + r0 * Math.sin(a), cy - r0 * Math.cos(a)); ctx.lineTo(cx + R * Math.sin(a), cy - R * Math.cos(a)); ctx.stroke();
   }
@@ -783,10 +783,12 @@ function drawRose(ctx, w, h, r, opt) {
     }
   }
   if (opt.bare) return;
-  // ring labels along the NE diagonal
+  // ring labels along the emptiest diagonal-ish direction
+  const tots = share.map(b => b.reduce((a, c) => a + c, 0));
+  let la = 2; [2, 6, 10, 14, 1, 3, 5, 7, 9, 11, 13, 15].forEach(d => { if (tots[d] < tots[la] - 0.5) la = d; });
   ctx.fillStyle = C.text2; ctx.font = `12px ${MONO}`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
   for (let v = step; v <= top + 1e-9; v += step) {
-    const rad = r0 + v * k, a = 67.5 * Math.PI / 180;
+    const rad = r0 + v * k, a = (la * 22.5 + 11.25) * Math.PI / 180;
     ctx.fillText(`${v}%`, cx + rad * Math.sin(a) + 2, cy - rad * Math.cos(a) - 1);
   }
   // calm center
@@ -943,7 +945,7 @@ function drawGrid(ctx, W, H, opt) {
     ctx.fillStyle = 'rgba(232,228,217,0.05)';
     if (vertical) ctx.fillRect(x, y - hgt, w, hgt); else ctx.fillRect(x, y, w, hgt);
     if (mv.dep != null) {         // diverging bar around the center
-      const frac = Math.max(-1, Math.min(1, mv.dep / 3)), c = rgbStr(mv.c);
+      const frac = Math.max(-1, Math.min(1, mv.dep / 1.5)), c = rgbStr(mv.c);
       ctx.fillStyle = c;
       if (vertical) { const mid = y - hgt / 2, len = frac * hgt / 2; ctx.fillRect(x, Math.min(mid, mid - len), w, Math.abs(len) || 1); }
       else { const mid = x + w / 2, len = frac * w / 2; ctx.fillRect(Math.min(mid, mid + len), y, Math.abs(len) || 1, hgt); }
@@ -1100,7 +1102,8 @@ function drawDist(ctx, W, H, opt) {
       let rem = tot;
       for (let k = 0; k < r.length; k++) { const u = toU(k * KT_MPH); if (u > xmax) break; pts.push([u, 100 * rem / tot]); rem -= r[k]; }
     } else {
-      for (let k = 3; k < r.length; k++) { const u = toU(k * KT_MPH); if (u > xmax) break; pts.push([u, 100 * r[k] / tot]); }
+      // 2-kt bins: hand-observed years favor even knots, which saws a 1-kt curve
+      for (let k = 3; k + 1 < r.length; k += 2) { const u = toU((k + 0.5) * KT_MPH); if (u > xmax) break; pts.push([u, 100 * (r[k] + r[k + 1]) / 2 / tot]); }
     }
     pts.forEach(p => { if (p[1] > ymax) ymax = p[1]; });
     series.push({ pts, st: distStats([r]) });
@@ -1189,7 +1192,7 @@ function distLegend() {
   return gradHTML(SCALES.wind, `Wind speed (${U()})`, speedTicks(SCALES.wind), v => Math.round(toU(v))) +
     `<span class="lg-item"><span class="sw-line" style="border-color:#E8E4D9;width:2px;height:14px;border-top:none;border-left:2px solid #E8E4D9"></span>Median</span>` +
     `<span class="lg-item"><span style="display:inline-block;height:14px;border-left:2px dashed #E8E4D9"></span>90th percentile</span>` +
-    `<span class="lg-item">${ui.dist === 'exceed' ? 'Height = share of hours at or above each speed' : 'Height = share of hours at each speed (whole knots)'}</span>`;
+    `<span class="lg-item">${ui.dist === 'exceed' ? 'Height = share of hours at or above each speed' : 'Height = share of hours per knot of speed (2-kt bins)'}</span>`;
 }
 
 // ═══════════════════════════════════════════════
