@@ -40,16 +40,16 @@ MU = math.sqrt(0.4 * 1.5e6)  # land thermal inertia, sandy soil (J m⁻² K⁻¹
 OMEGA = 2 * math.pi / 86400
 
 # ---------------- grid ----------------
-DX, DZ = 1000.0, 50.0
-X = np.arange(-120, 121) * DX
+DX, DZ = 500.0, 50.0
+X = np.arange(-240, 241) * DX
 NX = X.size
-NZ = 80
+NZ = 120
 Z = (np.arange(NZ) + 0.5) * DZ
 HTOP = NZ * DZ
-DT = 20.0
+DT = 10.0
 LAND = X > 0
 # smooth the coast over one cell so the forcing has no grid-scale jump
-LANDF = 0.5 * (1 + np.tanh(X / 600.0))
+LANDF = 0.5 * (1 + np.tanh(X / 300.0))
 
 esat = lambda t: 6.112 * np.exp(17.67 * t / (t + 243.5))  # noqa: E731
 EA = esat(TD)
@@ -101,7 +101,8 @@ def tridiag_implicit(field, K_int, dt, src_bottom):
 ZI = np.arange(NZ + 1) * DZ
 
 
-NUH = 1500.0  # horizontal diffusion (m² s⁻¹)
+NUH = 300.0  # horizontal diffusion (m² s⁻¹)
+NIGHT_X = 3.0  # enhancement of the land's night cooling of the air (shown on the canvas)
 
 
 def lap_x(a):
@@ -111,9 +112,10 @@ def lap_x(a):
 
 
 def shapiro(a, w=0.08):
-    """1-2-1 smoothing in x, removes the 2Δx mode a colocated grid cannot see"""
+    """4th-order filter in x: removes the 2Δx mode a colocated grid cannot see, leaves fronts a few km wide alone"""
     out = a.copy()
-    out[:, 1:-1] = a[:, 1:-1] + w * 0.25 * (a[:, 2:] - 2 * a[:, 1:-1] + a[:, :-2]) * 4 / 4
+    d4 = a[:, :-4] - 4 * a[:, 1:-3] + 6 * a[:, 2:-2] - 4 * a[:, 3:-1] + a[:, 4:]
+    out[:, 2:-2] = a[:, 2:-2] - w / 16.0 * d4
     return out
 
 
@@ -125,14 +127,14 @@ def bl_K(thp, hflux):
     h = np.maximum(100.0, k * DZ)
     wst = np.cbrt(G / TH0 * np.maximum(hflux, 0) * h)
     zz = ZI[:, None]
-    conv = np.where(zz < h[None, :], 0.4 * 2.2 * wst[None, :] * zz * np.clip(1 - zz / h[None, :], 0, 1) ** 2, 0.0)
-    stab = 0.5 + 3.0 * np.exp(-zz / 60.0)
+    conv = np.where(zz < h[None, :], 0.4 * 3.2 * wst[None, :] * zz * np.clip(1 - zz / h[None, :], 0, 1) ** 2, 0.0)
+    stab = 0.5 + 5.0 * np.exp(-zz / 140.0)  # nocturnal boundary layer ~100–300 m
     K = np.where((hflux > 1e-4)[None, :], np.maximum(conv, 0.5), stab)
     K[0] = 0; K[NZ] = 0
     return K
 
 
-def run(case, hours=48.0, save_from=18.0, save_dt=600.0, xsave=(-20, 40), zmax=2000.0, verbose=True):
+def run(case, hours=48.0, save_from=18.0, save_dt=600.0, xsave=(-20, 50), zmax=2000.0, verbose=True):
     """case: 'coast' | 'land' | 'ocean'"""
     landf = LANDF if case == "coast" else (np.ones(NX) if case == "land" else np.zeros(NX))
     u = np.zeros((NZ, NX)); v = np.zeros((NZ, NX)); thp = np.zeros((NZ, NX))
@@ -144,12 +146,12 @@ def run(case, hours=48.0, save_from=18.0, save_dt=600.0, xsave=(-20, 40), zmax=2
     ii = np.arange(NX)[None, :].repeat(NZ, 0).astype(float)
     kk = np.arange(NZ)[:, None].repeat(NX, 1).astype(float)
     sponge_x = np.zeros(NX)
-    edge = 20
+    edge = 40
     for j in range(edge):
         r = (edge - j) / edge
         sponge_x[j] = sponge_x[-1 - j] = r ** 2 / 1800.0
-    sponge_z = np.where(Z > 2600, ((Z - 2600) / 1400) ** 2 / 600.0, 0.0)[:, None]
-    RAY = 1 / (9 * 3600.0)  # weak Rayleigh friction (unresolved drag) on u, v
+    sponge_z = np.where(Z > 3200, ((Z - 3200) / 2800) ** 2 / 400.0, 0.0)[:, None]
+    RAY = 1 / (7 * 3600.0)  # weak Rayleigh friction (unresolved drag) on u, v
     for n in range(nsteps + 1):
         t = n * DT
         hour = (6.0 + t / 3600.0) % 24
@@ -179,6 +181,7 @@ def run(case, hours=48.0, save_from=18.0, save_dt=600.0, xsave=(-20, 40), zmax=2
         tw = TSST + 0.3 * math.sin(2 * math.pi * (hour - 10) / 24)
         ra_w = 150.0 / (1 + 0.1 * wspd)
         Hw = RHO * CP * (tw - ta) / ra_w
+        H = np.where(H < 0, H * NIGHT_X, H)          # land's night cooling of the air, enhanced (tagged in the tool)
         Hs = landf * H + (1 - landf) * Hw           # W m⁻²
         hflux = Hs / (RHO * CP)                       # K m/s
         # ---------- dynamics ----------
@@ -205,7 +208,7 @@ def run(case, hours=48.0, save_from=18.0, save_dt=600.0, xsave=(-20, 40), zmax=2
         thp -= wfield * GAM_TH * DT                   # vertical advection of the background
         # mixing + surface fluxes
         K = bl_K(thp, hflux)
-        drag = np.where(landf > 0.5, 0.006, 0.0015) * wspd
+        drag = np.where(landf > 0.5, 0.010, 0.0015) * wspd
         thp = tridiag_implicit(thp, K, DT, hflux)
         u = tridiag_implicit(u, K, DT, np.zeros(NX))
         v = tridiag_implicit(v, K, DT, np.zeros(NX))
@@ -221,13 +224,13 @@ def run(case, hours=48.0, save_from=18.0, save_dt=600.0, xsave=(-20, 40), zmax=2
             ilnd = np.searchsorted(X, 8000)
             print(f"{case} t={absolute_h:5.1f}h hour={hour:4.1f} ts_land={ts[ilnd]:5.1f} ta_land={temp_c(thp[0, ilnd], Z[0]):5.1f}"
                   f" ta_sea={temp_c(thp[0, np.searchsorted(X, -8000)], Z[0]):5.1f} u(8km)={u[0, ilnd]:5.2f} "
-                  f"umin={u.min():5.2f}@{np.unravel_index(u.argmin(), u.shape)} umax={u.max():5.2f}@{np.unravel_index(u.argmax(), u.shape)} dps={(phis.max() - phis.min()) * RHO / 100:5.2f}mb", flush=True)
+                  f"wmax={wfield.max():5.2f} umin={u.min():5.2f}@{np.unravel_index(u.argmin(), u.shape)} umax={u.max():5.2f}@{np.unravel_index(u.argmax(), u.shape)} dps={(phis.max() - phis.min()) * RHO / 100:5.2f}mb", flush=True)
     return frames, X[xi0:xi1] / 1000.0, Z[:nzs]
 
 
 def pack():
     """public/slb-model.bin + public/slb-model.json.
-    coast: per 10-min frame, u and θ' on (z, x) as int8 (0.1 m/s, 0.1 K); surface rows ts (int16, 0.01 °C),
+    coast: per 10-min frame, u, θ' and w on (z, x) as int8 (0.1 m/s, 0.1 K, 0.01 m/s); surface rows ts (int16, 0.01 °C),
     ps (int16, 0.001 mb), v0 (int8, 0.1 m/s). land/ocean: per frame θ' column (int8) + ts (int16)."""
     out = bytearray(); head = {}
     fr, xs, zs = run("coast", verbose=False)
@@ -236,7 +239,8 @@ def pack():
     q16 = lambda a, s: np.clip(np.round(a / s), -32767, 32767).astype("<i2").tobytes()  # noqa: E731
     head["coast"] = {"off": len(out), "nf": nf}
     for f in fr:
-        out += q8(f["u"], 0.1); out += q8(f["th"], 0.1); out += q16(f["ts"], 0.01); out += q16(f["ps"], 0.001); out += q8(f["v"][0], 0.1)
+        out += q8(f["u"], 0.1); out += q8(f["th"], 0.1); out += q8(f["w"], 0.01)
+        out += q16(f["ts"], 0.01); out += q16(f["ps"], 0.001); out += q8(f["v"][0], 0.1)
     for case in ("land", "ocean"):
         fr2, _, _ = run(case, verbose=False)
         head[case] = {"off": len(out), "nf": len(fr2)}
@@ -245,8 +249,8 @@ def pack():
             out += q8(f["th"][:, mid], 0.1); out += q16(np.array([f["ts"][mid]]), 0.01)
     open("public/slb-model.bin", "wb").write(bytes(out))
     head.update({"x_km": [float(xs[0]), float(xs[1] - xs[0]), nx], "z_m": [float(zs[0]), float(zs[1] - zs[0]), nz],
-                 "dt_min": 10, "scale": {"u": 0.1, "th": 0.1, "ts": 0.01, "ps": 0.001, "v": 0.1},
-                 "th_surf_c": TH_SURF - K0, "gam_th": GAM_TH, "tsst": TSST, "dew_c": TD, "bytes": len(out),
+                 "dt_min": 10, "scale": {"u": 0.1, "th": 0.1, "w": 0.01, "ts": 0.01, "ps": 0.001, "v": 0.1},
+                 "night_x": NIGHT_X, "th_surf_c": TH_SURF - K0, "gam_th": GAM_TH, "tsst": TSST, "dew_c": TD, "bytes": len(out),
                  "source": "2D hydrostatic sea-breeze model (scripts/slb_model.py), clear calm Jul 20, 40.8° N"})
     json.dump(head, open("public/slb-model.json", "w"), indent=1)
     print("packed", len(out), "bytes")
