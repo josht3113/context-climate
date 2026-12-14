@@ -41,8 +41,8 @@
   #tabSeg button{font-size:15px; padding:7px 15px}
   .seg.sm button{font-size:13px; padding:5px 10px}
   /* the experiment / setup switch is the key control of its tab */
-  #expSeg,#setupSeg{border-color:rgba(111,203,211,0.55)}
-  #expSeg button,#setupSeg button{font-size:14px; padding:6px 14px}
+  #expSeg{border-color:rgba(111,203,211,0.55)}
+  #expSeg button{font-size:14px; padding:6px 14px}
 
   #head{gap:10px; padding:8px 12px; min-height:50px; flex-wrap:nowrap}
   #stage{background:#121614; overflow:hidden}
@@ -96,8 +96,8 @@
   .hr-wrap .pend{color:#5F6A63}
 
   @media (max-width:1366px){ .cc-app{--cc-card-width:288px} #tabSeg button{padding:7px 12px} }
-  @media (max-width:1280px){ .eyebrow{display:none} #tabSeg button{font-size:14px; padding:7px 10px} .bval{min-width:96px} #expSeg button,#setupSeg button{padding:6px 10px} }
-  @media (max-width:1180px){ .cc-app{--cc-card-width:268px} .play{min-width:96px} #bar{gap:9px} #tabSeg button{padding:7px 8px} #expSeg button,#setupSeg button{padding:6px 8px; font-size:13px} #viewSeg button{padding:5px 8px} }
+  @media (max-width:1280px){ .eyebrow{display:none} #tabSeg button{font-size:14px; padding:7px 10px} .bval{min-width:96px} #expSeg button{padding:6px 10px} }
+  @media (max-width:1180px){ .cc-app{--cc-card-width:268px} .play{min-width:96px} #bar{gap:9px} #tabSeg button{padding:7px 8px} #expSeg button{padding:6px 8px; font-size:13px} #viewSeg button{padding:5px 8px} }
   @media (max-height:720px){ #card .cc-card-src{font-size:12px; line-height:1.3} }
   @media (max-height:640px){ #card .cc-card-src{display:none} .key.tall{display:none} }
 </style>
@@ -125,14 +125,14 @@
   <div class="cc-app-main">
     <section class="cc-scene">
       <div class="cc-scene-head" id="head">
-        <span class="seg" id="setupSeg" role="group" aria-label="Setup">
-          <button data-setup="trays" class="on">Trays</button><button data-setup="real">Beach &amp; ocean</button>
-        </span>
         <span class="seg" id="expSeg" role="group" aria-label="Surface" hidden>
           <button data-exp="coast" class="on">Land + ocean</button><button data-exp="land">All land</button><button data-exp="ocean">All ocean</button>
         </span>
         <span class="seg" id="viewSeg" role="group" aria-label="View" hidden>
           <button data-view="section" class="on">Section</button><button data-view="split">Split</button><button data-view="map">Map</button>
+        </span>
+        <span class="seg sm" id="parcelSeg" role="group" aria-label="Air parcels" hidden>
+          <button data-parcels="on" class="on" aria-pressed="true">Air parcels</button>
         </span>
         <span class="spacer"></span>
         <span class="seg sm" id="tSeg" role="group" aria-label="Temperature unit">
@@ -164,8 +164,6 @@
 'use strict';
 /* ═══════════════════════ HEATING MODEL ═══════════════════════
    Same sunshine for both surfaces: clear July day at 40.8° N, calm.
-   Trays:  1 kg of dry sand and 1 kg of water (50 kg per m²), each under its own
-           box of still air; same share of the sunlight absorbed; no evaporation.
    Beach & ocean: real surfaces. Dry sand conducts heat down slowly (k 0.30 W/m·K);
            sunlight goes meters into the ocean and waves stir the top ~6 m; the
            ocean also evaporates. Air above each is warmed or cooled by its surface. */
@@ -182,30 +180,6 @@ function sun(h){ const s=Math.sin(sunElev(h)); if(s<=0.005) return 0;
   const dni=1361*Math.pow(0.70,Math.pow(am,0.678)); return dni*s+(0.115*dni+25)*Math.pow(s,0.85); }
 function skyIR(Ta){ const TaK=Ta+K0; return 1.24*Math.pow(EA/TaK,1/7)*SB*TaK**4; }
 const hod=u=>(6+u)%24;                      // clock: u = hours after 6 AM
-function ambient(h){ // shade air for the trays, 70 → 81 °F
-  const lo=21, hi=27.2; h=((h%24)+24)%24;
-  if(h>=6&&h<=15) return lo+(hi-lo)*(0.5-0.5*Math.cos(Math.PI*(h-6)/9));
-  const f=((h-15+24)%24)/15; return hi-(hi-lo)*(0.5-0.5*Math.cos(Math.PI*f)); }
-
-/* ── trays ── */
-const TRAY={M:100, cS:830, cW:4180, absorb:0.85, area:0.01, hc:16, gb:5, mix:0.30};
-function runTrays(){
-  const dt=30, NS=145; let Ts=21, Tw=21, out=[];
-  const C={s:TRAY.M*TRAY.cS, w:TRAY.M*TRAY.cW};
-  let absS=0;
-  for(let n=0, t=0; ; n++, t=n*dt){
-    const u=t/3600-120, h=hod(t/3600), Te=ambient(h), S=sun(h), a=TRAY.absorb*S;
-    if(u>=-1e-9 && Math.abs((u*6)-Math.round(u*6))<dt/3600*3 && out.length<NS && Math.round(u*6)===out.length){
-      out.push({u:Math.round(u*6)/6, ts:Ts, tw:Tw, as:Te+TRAY.mix*(Ts-Te), aw:Te+TRAY.mix*(Tw-Te), absS:absS/1000*TRAY.area, absW:absS/1000*TRAY.area}); }
-    if(u>24+1e-6) break;
-    if(u>=0) absS+=a*dt;
-    for(const k of ['s','w']){ const T=k==='s'?Ts:Tw, Ta=Te+TRAY.mix*(T-Te);
-      const q=a+0.95*skyIR(Te)-0.95*SB*(T+K0)**4-TRAY.hc*(T-Ta)-TRAY.gb*(T-Te);
-      if(k==='s') Ts+=q*dt/C.s; else Tw+=q*dt/C.w; }
-  }
-  return out;
-}
-
 /* ── beach & ocean ── */
 const SAND={k:0.30, C:1.3e6, alb:0.30};
 const SDZ=[0.004,0.006,0.008,0.01,0.012,0.015,0.02,0.025,0.03,0.04,0.05,0.06,0.08,0.1,0.13,0.16,0.2,0.25];
@@ -259,7 +233,7 @@ function runReal(){
   return out;
 }
 function depthWarmed(prof,base,zs,thr){ let d=0; for(let i=0;i<prof.length;i++){ if(prof[i]-base[i]>=thr) d=zs[i]; else break; } return d; }
-return {sun, sunElev, sunAz, hod, ambient, runTrays, runReal, depthWarmed, SZ, OZ, SDZ, ODZ, TRAY, SAND, OCEAN};
+return {sun, sunElev, sunAz, hod, runReal, depthWarmed, SZ, OZ, SDZ, ODZ, SAND, OCEAN};
 })();
 
 (function(){
@@ -276,7 +250,7 @@ function rgba(h,a){ const c=hx(h); return 'rgba('+c[0]+','+c[1]+','+c[2]+','+a+'
 function mixHex(a,b,f){ const p=hx(a), q=hx(b); return '#'+[0,1,2].map(i=>Math.round(p[i]+(q[i]-p[i])*f).toString(16).padStart(2,'0')).join(''); }
 
 /* ═══════════════════════ STATE ═══════════════════════ */
-const st={tab:'heat', unit:'F', setup:'trays', exp:'coast', view:'section', u:0, liT:7, playing:false, copied:0};
+const st={tab:'heat', unit:'F', setup:'real', parcels:true, exp:'coast', view:'section', u:0, liT:7, playing:false, copied:0};
 let DPR=1, SW=800, SH=500;
 const cv=$('cv'), ctx=cv.getContext('2d'), stageEl=$('stage');
 
@@ -295,7 +269,7 @@ const compass=d=>COMPASS[Math.round(((d%360)+360)%360/22.5)%16];
 
 /* ═══════════════════════ HEATING DATA ═══════════════════════ */
 let HT=null;
-function heatData(){ if(!HT) HT={trays:HEAT.runTrays(), real:HEAT.runReal()}; return HT[st.setup]; }
+function heatData(){ if(!HT) HT={real:HEAT.runReal()}; return HT.real; }
 function heatAt(u){ const D=heatData(), f=clamp(u,0,24)*6, i=Math.min(143,Math.floor(f)), g=f-i, a=D[i], b=D[i+1];
   const o={}; for(const k of ['ts','tw','as','aw','absS','absW']) o[k]=lerp(a[k],b[k],g);
   if(a.sand){ o.sand=a.sand.map((v,j)=>lerp(v,b.sand[j],g)); o.sea=a.sea.map((v,j)=>lerp(v,b.sea[j],g)); }
@@ -446,13 +420,13 @@ function flag(c,x,y,hgt,dir,s,t,col){
   c.closePath(); c.fill(); }
 
 /* ═══════════════════════ HEATING VIEW ═══════════════════════ */
-const SEEN={trays:new Uint8Array(25), real:new Uint8Array(25)};
+const SEEN={real:new Uint8Array(25)};
 function markSeen(u){ const s=SEEN[st.setup]; for(let j=0;j<=Math.floor(u+1e-6)&&j<25;j++) s[j]=1; }
 function heatLayout(W,H){ const gh=Math.max(128,Math.min(190,H*0.30)), sh=H-gh-10;
   const pw=(W-30)/2; return {sh, gy:sh+10, gh, P:[{x:10,y:0,w:pw,h:sh},{x:20+pw,y:0,w:pw,h:sh}]}; }
 function drawHeat(c,W,H){
-  const L=heatLayout(W,H), h=HEAT.hod(st.u), el=HEAT.sunElev(h), D=heatAt(st.u), real=st.setup==='real';
-  const surfY=real?L.sh*0.52:L.sh*0.74;
+  const L=heatLayout(W,H), h=HEAT.hod(st.u), el=HEAT.sunElev(h), D=heatAt(st.u);
+  const surfY=L.sh*0.52;
   // shared sky
   c.save(); rr(c,0,0,W,L.sh,6); c.clip();
   skyGrad(c,0,0,W,surfY,el); stars(c,0,0,W,surfY,el,3);
@@ -462,7 +436,7 @@ function drawHeat(c,W,H){
   c.restore();
   const t=performance.now()/1000;
   for(let s=0;s<2;s++){ const P=L.P[s]; c.save(); rr(c,P.x,P.y,P.w,P.h,6); c.clip();
-    if(real) drawRealPanel(c,P,s,D,surfY,sp,t); else drawTrayPanel(c,P,s,D,surfY,sp,t);
+    drawRealPanel(c,P,s,D,surfY,sp,t);
     c.restore(); c.strokeStyle='rgba(232,228,217,0.16)'; c.lineWidth=1; rr(c,P.x+0.5,P.y+0.5,P.w-1,P.h-1,6); c.stroke(); }
   drawHeatGraph(c,{x:10,y:L.gy,w:W-20,h:L.gh});
 }
@@ -480,35 +454,6 @@ function wisps(c,x0,x1,yBase,strength,t,up,seed){ if(strength<=0.02) return; con
   for(let i=0;i<n;i++){ const ph=((t*0.35*(up?1:-0.4)+hash(seed+i))%1+1)%1, x=lerp(x0,x1,(i+0.5)/n)+Math.sin(t+i)*4, y=yBase-(up?ph:1-ph)*60*clamp(strength,0.3,1);
     c.strokeStyle='rgba(255,226,190,'+(0.5*strength*Math.sin(Math.PI*ph))+')';
     c.beginPath(); for(let k=0;k<=8;k++){ const yy=y-k*3, xx=x+Math.sin(k*0.9+t*3+i)*3; if(k) c.lineTo(xx,yy); else c.moveTo(xx,yy); } c.stroke(); } }
-function drawTrayPanel(c,P,s,D,surfY,sp,t){
-  const isS=s===0, ts=isS?D.ts:D.tw, ta=isS?D.as:D.aw;
-  // ground
-  c.fillStyle='#3B4A36'; c.fillRect(P.x,surfY,P.w,P.h-surfY); c.fillStyle='rgba(0,0,0,0.18)'; c.fillRect(P.x,surfY,P.w,3);
-  const tw_=Math.min(P.w*0.56,250), tx=P.x+(P.w-tw_)/2, depthS=Math.min(30,P.h*0.07), depth=isS?depthS:depthS*1.6;
-  const top=surfY-depth-4, boxTop=Math.max(P.y+P.h*0.22,top-P.h*0.36);
-  beams(c,sp,tx+10,tx+tw_-10,0,top,1);
-  // box of still air
-  c.fillStyle=rgba(tColor(ta),0.22); c.fillRect(tx-6,boxTop,tw_+12,top-boxTop);
-  c.strokeStyle='rgba(225,240,245,0.45)'; c.lineWidth=1.5; c.strokeRect(tx-6,boxTop,tw_+12,top-boxTop+2);
-  c.fillStyle='rgba(225,240,245,0.10)'; c.fillRect(tx-4,boxTop+2,8,top-boxTop-2);
-  wisps(c,tx+8,tx+tw_-8,top-2,clamp((ts-ta)/12,0,1),t,true,s*17);
-  // tray + material
-  c.fillStyle='#55585A'; c.fillRect(tx-4,top-2,tw_+8,depth+8);
-  const g=c.createLinearGradient(0,top,0,top+depth);
-  if(isS){ g.addColorStop(0,tColor(ts)); g.addColorStop(1,tColor(lerp(ts,ta,0.45))); } else { g.addColorStop(0,tColor(ts)); g.addColorStop(1,tColor(ts-0.4)); }
-  c.fillStyle=g; c.fillRect(tx,top,tw_,depth+2);
-  if(isS){ c.fillStyle='rgba(255,255,255,0.10)'; for(let i=0;i<90;i++){ c.fillRect(tx+hash(i)*tw_,top+hash(i+40)*depth,1.5,1.5); } }
-  else { c.strokeStyle='rgba(255,255,255,0.35)'; c.lineWidth=1.2; c.beginPath(); for(let x=0;x<=tw_;x+=4){ const y=top+1.5*Math.sin(x*0.08+t*1.4); if(x) c.lineTo(tx+x,y); else c.moveTo(tx,y);} c.stroke(); }
-  // thermometer in the air
-  const thX=tx+tw_*0.78, thTop=boxTop+12, thLen=Math.max(30,(top-boxTop)*0.55);
-  c.strokeStyle='rgba(232,228,217,0.55)'; c.lineWidth=1; c.beginPath(); c.moveTo(thX,boxTop); c.lineTo(thX,thTop); c.stroke();
-  thermometer(c,thX,thTop,thLen,ta,15,45);
-  chip(c,'Air '+tStr(ta)+tUnit(),thX-16,thTop+thLen*0.5+8,{align:'right',size:16,fam:FM,col:NUM});
-  chip(c,'Surface '+tStr(ts)+tUnit(),tx+tw_/2,surfY+30,{align:'center',size:16,fam:FM,col:NUM});
-  // labels
-  chip(c,isS?'Dry sand':'Water',P.x+12,P.y+26,{size:16,col:isS?SANDC:WATERC,wt:700});
-  chip(c,'1 kg',tx+tw_+14,top+depth*0.5+6,{size:14,fam:FM,col:NUM});
-}
 function drawRealPanel(c,P,s,D,surfY,sp,t){
   const isS=s===0, ts=isS?D.ts:D.tw, ta=isS?D.as:D.aw, base=heatData()[0];
   const prof=isS?D.sand:D.sea, base0=isS?base.sand:base.sea, zs=isS?HEAT.SZ:HEAT.OZ, zmax=isS?0.6:24, bot=P.y+P.h;
@@ -559,7 +504,7 @@ function drawHeatGraph(c,R){
   // night shading
   for(let i=0;i<48;i++){ const u=i/2, e=HEAT.sunElev(HEAT.hod(u+0.25)); if(e<0){ c.fillStyle='rgba(40,50,90,0.25)'; c.fillRect(X(u),Y0,X(u+0.5)-X(u),Y1-Y0); } }
   const n=Math.round(clamp(st.u,0,24)*6);
-  for(const [k,col,nm] of [['as',SANDC,st.setup==='real'?'Beach':'Sand'],['aw',WATERC,st.setup==='real'?'Ocean':'Water']]){
+  for(const [k,col,nm] of [['as',SANDC,'Beach'],['aw',WATERC,'Ocean']]){
     c.strokeStyle=col; c.lineWidth=2.8; c.lineJoin='round'; c.beginPath();
     for(let i=0;i<=n;i++){ const x=X(D[i].u), y=Y(tU(D[i][k])); if(i) c.lineTo(x,y); else c.moveTo(x,y); } c.stroke();
     const o=heatAt(st.u), y=Y(tU(o[k])); c.fillStyle=col; c.beginPath(); c.arc(X(st.u),y,4.5,0,7); c.fill();
@@ -568,7 +513,7 @@ function drawHeatGraph(c,R){
 }
 
 /* ═══════════════════════ SEA & LAND BREEZE VIEW ═══════════════════════ */
-const XL=-20, XR=50, ZT=2000, ISO=[980,940,900,860], EXI=40, KV=830, TDEW=18;
+const XL=-20, XR=50, ZT=2000, ISO=[980,940,900,860], EXI=40, TDEW=18;
 const PROBE={water:-10, land:10};
 function probeX(){ return st.exp==='coast'?[PROBE.water,PROBE.land]:[-10,10]; }
 function probeName(i){ if(st.exp==='coast') return i?'Land':'Water'; const s=st.exp==='land'?'Land':'Water'; return s+(i?' (north)':' (south)'); }
@@ -578,23 +523,55 @@ function secGeom(R){ const ax={l:46,r:14,t:8,b:28}, ground=Math.max(18,Math.min(
   const exv=((yg-top)/ZT)/((x1-x0)/((XR-XL)*1000));
   return {x0,x1,yg,top,bot:yg+ground,X,Z,K,exv,R}; }
 const isLand=km=>st.exp==='land'||(st.exp==='coast'&&km>0);
-/* tracers */
-const TR={sec:[], map:[], t:0};
-function seedTracers(){ TR.sec=[]; TR.map=[];
-  for(let i=0;i<260;i++) TR.sec.push(newTr(true)); for(let i=0;i<110;i++) TR.map.push(newTr(false)); }
-let FRONTX=[];
-function newTr(sec){ if(sec&&FRONTX.length&&Math.random()<0.3){ const fx=FRONTX[Math.floor(Math.random()*FRONTX.length)];
-    return {x:fx+(Math.random()-0.5)*3, z:60+Math.random()*900, age:Math.random()*2, life:4+Math.random()*4}; }
-  return sec?{x:XL+Math.random()*(XR-XL), z:Math.pow(Math.random(),1.35)*ZT, age:Math.random()*5, life:4+Math.random()*4}
-                              :{x:XL+Math.random()*(XR-XL), y:Math.random(), age:Math.random()*5, life:4+Math.random()*4}; }
-function stepTracers(dt){ if(!MD) return; const F=fieldsAt(st.u,st.exp);
-  FRONTX=[]; { const k=Math.round((700-MD.z0)/MD.dz); for(let i=0;i<MD.nx;i++) if(F.w[k*MD.nx+i]>0.12) FRONTX.push(MD.x0+i*MD.dx); }
-  for(const p of TR.sec){ const u=interp(F.u,p.x,Math.max(MD.z0,p.z)), w=interp(F.w,p.x,Math.max(MD.z0,p.z));
-    p.px=p.x; p.pz=p.z; p.x+=u*dt*KV/1000; p.z+=w*dt*KV; p.age+=dt;
-    if(p.z<4) p.z=4; if(p.x<XL||p.x>XR||p.z>ZT||p.age>p.life){ Object.assign(p,newTr(true)); p.age=0; p.px=p.x; p.pz=p.z; } }
-  for(const p of TR.map){ const u=interp(F.u,p.x,MD.z0), v=interp1(F.v0,p.x);
-    p.px=p.x; p.py=p.y; p.x+=u*dt*KV/1000; p.y+=(-v)*dt*KV/1000/40; p.age+=dt; // map y spans ~40 km
-    if(p.x<XL||p.x>XR||p.y<0||p.y>1||p.age>p.life){ Object.assign(p,newTr(false)); p.age=0; p.px=p.x; p.py=p.y; } } }
+/* animation clock (dashes, parcels) — advanced by the loop and by exports */
+let ANIM=0;
+function stepTracers(dt){ ANIM+=dt; }
+function seedTracers(){ ANIM=0; }
+/* the circulation cell, drawn as a textbook loop placed and sized by the model:
+   strength and direction from ψ = ∫u dz at the shore, depth of the onshore (or offshore) layer from ψ's peak,
+   rising side where the model's air rises, sinking side across the shore */
+function cellGeom(F){ const {nx,nz,dz}=MD;
+  const cols=[]; for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x)<=3) cols.push(i); }
+  let B=0, zB=0;
+  for(let k=0,acc=0;k<nz&&MD.z0+k*dz<=1200;k++){ let u=0; for(const i of cols) u+=F.u[k*nx+i]; u/=cols.length; acc+=u*dz; if(Math.abs(acc)>Math.abs(B)){ B=acc; zB=MD.z0+k*dz; } }
+  const alpha=clamp((Math.abs(B)-80)/350,0,1); if(alpha<=0||st.exp!=='coast') return null;
+  const sea=B>0, k0=Math.round((300-MD.z0)/dz), k1=Math.min(nz-1,Math.round((1500-MD.z0)/dz));
+  // column-mean rising air on the land side (sea breeze) or the water side (land breeze)
+  let best=0, sw=0, sx=0; const mean=new Float32Array(nx);
+  for(let i=0;i<nx;i++){ let m=0; for(let k=k0;k<=k1;k++) m+=F.w[k*nx+i]; mean[i]=m/(k1-k0+1); const x=MD.x0+i*MD.dx; if((sea?x>0:x<0)&&mean[i]>best) best=mean[i]; }
+  for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if((sea?x>0:x<0)&&best>0.005&&mean[i]>0.5*best){ sw+=mean[i]; sx+=mean[i]*x; } }
+  let xr=sw>0?sx/sw:(sea?10:-8); xr=sea?clamp(xr,5,XR-5):clamp(xr,XL+4,-4);
+  const xs=sea?-clamp(0.5*xr,7,15):clamp(0.8*Math.abs(xr),6,14);
+  const ztop=clamp(2.3*zB,450,1450), zbot=110;
+  // model values for the chips
+  let up=0; for(let k=k0;k<=k1;k++) for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x-xr)<=5&&F.w[k*nx+i]>up) up=F.w[k*nx+i]; }
+  const is=clamp(Math.round((xs-MD.x0)/MD.dx),0,nx-1);
+  return {sea,B,alpha,xl:Math.min(xr,xs),xh:Math.max(xr,xs),xr,xs,zbot,ztop,up,down:mean[is]}; }
+function cellPoint(C,th){ const n=4, cx=(C.xl+C.xh)/2, cz=(C.zbot+C.ztop)/2, a=(C.xh-C.xl)/2, b=(C.ztop-C.zbot)/2, cs=Math.cos(th), sn=Math.sin(th);
+  return [cx+a*Math.sign(cs)*Math.pow(Math.abs(cs),2/n), cz+b*Math.sign(sn)*Math.pow(Math.abs(sn),2/n)]; }
+function drawCell(c,G,F){ const C=cellGeom(F); if(!C) return null;
+  // θ increasing runs along the bottom toward +x: the sea breeze turns that way (rising over land), the land breeze the other way
+  const dir=C.sea?1:-1, a=C.alpha, wid=2.5+3.5*clamp(Math.abs(C.B)/2500,0,1), N=160, pts=[];
+  for(let i=0;i<=N;i++){ const p=cellPoint(C,-Math.PI/2+2*Math.PI*i/N); pts.push([G.X(p[0]),G.Z(p[1])]); }
+  c.save(); c.lineCap='round'; c.lineJoin='round';
+  c.beginPath(); pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));
+  c.strokeStyle='rgba(16,20,18,'+0.4*a+')'; c.lineWidth=wid+3; c.stroke();
+  c.strokeStyle='rgba(255,236,160,'+0.95*a+')'; c.lineWidth=wid; c.setLineDash([16,10]); c.lineDashOffset=-dir*ANIM*(18+Math.abs(C.B)/70); c.stroke(); c.setLineDash([]);
+  for(const th of [-Math.PI/2,0,Math.PI/2,Math.PI]){ const p=cellPoint(C,th), q=cellPoint(C,th+dir*0.06), x1=G.X(p[0]), y1=G.Z(p[1]), x2=G.X(q[0]), y2=G.Z(q[1]), ang=Math.atan2(y2-y1,x2-x1);
+    arrow(c,x1-Math.cos(ang)*8,y1-Math.sin(ang)*8,x1+Math.cos(ang)*8,y1+Math.sin(ang)*8,'rgba(255,236,160,'+a+')',wid,12+wid*1.5); }
+  // air parcels riding the loop, colored by the model's air temperature where they are
+  if(st.parcels){ const ref=refCol(F), n=10, ph=ANIM*dir*(0.10+Math.abs(C.B)/16000);
+    for(let i=0;i<n;i++){ const th=-Math.PI/2+2*Math.PI*(i/n)+ph*2*Math.PI, p=cellPoint(C,th), x=G.X(p[0]), y=G.Z(p[1]);
+      const kk=clamp(Math.round((p[1]-MD.z0)/MD.dz),0,MD.nz-1), d=interp(F.T,p[0],Math.max(MD.z0,p[1]))-ref[kk];
+      const col=d>=0?mixHex('#F4F1E8','#E8893A',clamp(d/4,0,1)):mixHex('#F4F1E8','#4C8FD6',clamp(-d/3,0,1));
+      c.globalAlpha=a; c.fillStyle=col; c.strokeStyle='#151A17'; c.lineWidth=2; c.beginPath(); c.arc(x,y,6.5,0,7); c.fill(); c.stroke(); c.globalAlpha=1; } }
+  c.restore(); return C; }
+function cellChips(c,G,C){ if(!C) return; const cm=v=>Math.round(Math.abs(v)*100), zAt=f=>G.Z(C.zbot+(C.ztop-C.zbot)*f);
+  // each chip sits just inside the loop, beside its own side: rising higher, sinking lower
+  const inside=(x,toward)=>x+toward*14, opt={size:13,fam:FM,col:'#FFE9A8',bg:'rgba(16,20,18,0.82)'};
+  const rTo=C.xr>C.xs?-1:1, sTo=-rTo;
+  if(C.up>=0.01) chip(c,'Rising '+cm(C.up)+' cm/s',clamp(inside(G.X(C.xr),rTo),G.x0+150,G.x1-150),clamp(zAt(0.68),G.top+44,G.yg-40),Object.assign({align:rTo<0?'right':'left'},opt));
+  if(C.down<=-0.005) chip(c,'Sinking '+cm(C.down)+' cm/s',clamp(inside(G.X(C.xs),sTo),G.x0+150,G.x1-150),clamp(zAt(0.38),G.top+44,G.yg-40),Object.assign({align:sTo<0?'right':'left'},opt)); }
 /* air tint image (nx × nz) */
 let tintCv=null, tintKey='';
 function tintImage(F){ const key=F.key; if(tintKey===key&&tintCv) return tintCv; const {nx,nz}=MD;
@@ -620,66 +597,6 @@ function groundCol(km,ts){ // surface tinted by its temperature (warm → amber,
   const warm=clamp((ts-24)/14,0,1), cool=clamp((22-ts)/8,0,1);
   if(!isLand(km)) return mixHex('#1E4F72','#2A6690',warm*0.4);
   const base=st.exp==='coast'&&km<0.6?'#D9C08E':'#4E6E3A'; return mixHex(mixHex(base,'#C98A42',warm*0.55),'#3E4E58',cool*0.5); }
-/* circulation: contours of the streamfunction ψ(x,z) = ∫₀ᶻ u dz (u = ∂ψ/∂z, w = −∂ψ/∂x) */
-const SL={key:'',lines:[],psiMax:0,psiMin:0};
-function streamlines(F){ if(SL.key===F.key) return SL; const {nx,nz,dz}=MD, psi=new Float32Array(nx*nz);
-  for(let i=0;i<nx;i++){ let acc=0; for(let k=0;k<nz;k++){ const u=F.u[k*nx+i]; acc+=u*dz; psi[k*nx+i]=acc-0.5*u*dz; } }
-  // smooth in x (3 passes of 1-2-1, ~1.5 km) so weak flows don't draw grid-scale wiggles
-  let raw=0; for(let k=0;k<nz;k++) for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x)<=4) raw=Math.max(raw,Math.abs(psi[k*nx+i])); }
-  const passes=raw<900?14:4;
-  for(let pass=0;pass<passes;pass++) for(let k=0;k<nz;k++){ const row=psi.slice(k*nx,(k+1)*nx); for(let i=1;i<nx-1;i++) psi[k*nx+i]=0.25*row[i-1]+0.5*row[i]+0.25*row[i+1]; }
-  let mx=0, mn=0; for(let j=0;j<nx*nz;j++){ if(psi[j]>mx) mx=psi[j]; if(psi[j]<mn) mn=psi[j]; }
-  // extra smoothing aloft, where the front sets off small waves
-  for(let pass=0;pass<40;pass++) for(let k=Math.round((1200-MD.z0)/dz);k<nz;k++){ const row=psi.slice(k*nx,(k+1)*nx); for(let i=1;i<nx-1;i++) psi[k*nx+i]=0.25*row[i-1]+0.5*row[i]+0.25*row[i+1]; }
-  // the coastal cell: strongest ψ within 4 km of the shore, below 1.2 km (sign = direction of the near-ground flow)
-  let B=0, zB=0; for(let k=0;k<=Math.round((1200-MD.z0)/dz);k++) for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x)<=4&&Math.abs(psi[k*nx+i])>Math.abs(B)){ B=psi[k*nx+i]; zB=MD.z0+k*dz; } }
-  const zcap=clamp(2.6*zB+300,600,2000), kcap=Math.min(nz-1,Math.round((zcap-MD.z0)/dz));
-  const lines=[], levels=Math.abs(B)>90?[0.4,0.65,0.9].map(f=>B*f):[];
-  const P=(i,k)=>psi[k*nx+i], X=i=>MD.x0+i*MD.dx, Z=k=>MD.z0+k*dz;
-  for(const L of levels){ const segs=[];
-    for(let k=0;k<kcap;k++) for(let i=0;i<nx-1;i++){
-      const a=P(i,k)-L, b=P(i+1,k)-L, c=P(i+1,k+1)-L, d=P(i,k+1)-L, pts=[];
-      const e=(p,q,x1,z1,x2,z2)=>{ const t=p/(p-q); return [x1+(x2-x1)*t, z1+(z2-z1)*t]; };
-      if((a>0)!==(b>0)) pts.push(e(a,b,X(i),Z(k),X(i+1),Z(k)));
-      if((b>0)!==(c>0)) pts.push(e(b,c,X(i+1),Z(k),X(i+1),Z(k+1)));
-      if((c>0)!==(d>0)) pts.push(e(c,d,X(i+1),Z(k+1),X(i),Z(k+1)));
-      if((d>0)!==(a>0)) pts.push(e(d,a,X(i),Z(k+1),X(i),Z(k)));
-      if(pts.length===2) segs.push(pts); else if(pts.length===4){ segs.push([pts[0],pts[1]]); segs.push([pts[2],pts[3]]); } }
-    // chain segments into polylines
-    const key=p=>Math.round(p[0]*400)+','+Math.round(p[1]*4), ends=new Map(), used=new Uint8Array(segs.length);
-    segs.forEach((sg,i)=>{ for(const p of sg){ const kk=key(p); if(!ends.has(kk)) ends.set(kk,[]); ends.get(kk).push(i); } });
-    for(let i=0;i<segs.length;i++){ if(used[i]) continue; used[i]=1; const line=[segs[i][0],segs[i][1]];
-      for(const dir of [1,0]){ let guard=0; while(guard++<4000){ const end=dir?line[line.length-1]:line[0], cand=(ends.get(key(end))||[]).find(j=>!used[j]); if(cand===undefined) break; used[cand]=1;
-          const sg=segs[cand], nxt=key(sg[0])===key(end)?sg[1]:sg[0]; if(dir) line.push(nxt); else line.unshift(nxt); } }
-      if(line.length<16||Math.min(...line.map(p=>Math.abs(p[0])))>6) continue;
-      // orient along the flow
-      const m=Math.floor(line.length/2), p0=line[m-1], p1=line[m], uu=interp(F.u,p1[0],Math.max(MD.z0,p1[1])), ww=interp(F.w,p1[0],Math.max(MD.z0,p1[1]));
-      if((p1[0]-p0[0])*1000*uu+(p1[1]-p0[1])*ww<0) line.reverse();
-      lines.push({pts:line, strength:Math.abs(L)}); } }
-  SL.key=F.key; SL.lines=lines; SL.psiMax=Math.abs(B); SL.psiMin=0; return SL; }
-function drawStreamlines(c,G,F,t){ const S=streamlines(F), big=Math.max(S.psiMax,-S.psiMin); if(!S.lines.length) return;
-  const a=clamp(0.45+big/2000,0.45,0.9);
-  c.save(); c.lineCap='round'; c.lineJoin='round';
-  for(const L of S.lines){ c.beginPath(); L.pts.forEach((p,i)=>{ const x=G.X(p[0]), y=G.Z(p[1]); if(i) c.lineTo(x,y); else c.moveTo(x,y); });
-    c.strokeStyle='rgba(16,20,18,'+0.35*a+')'; c.lineWidth=4.2; c.setLineDash([]); c.stroke();
-    c.strokeStyle='rgba(255,236,160,'+a+')'; c.lineWidth=2.2; c.setLineDash([12,9]); c.lineDashOffset=-t*26; c.stroke();
-    // arrowheads along the line
-    let len=0; const seg=[]; for(let i=1;i<L.pts.length;i++){ const x0=G.X(L.pts[i-1][0]), y0=G.Z(L.pts[i-1][1]), x1=G.X(L.pts[i][0]), y1=G.Z(L.pts[i][1]); const d=Math.hypot(x1-x0,y1-y0); seg.push([x0,y0,x1,y1,len,d]); len+=d; }
-    const nA=Math.max(1,Math.round(len/260));
-    for(let q=0;q<nA;q++){ const target=len*(q+0.5)/nA, sgm=seg.find(s=>s[4]+s[5]>=target); if(!sgm) continue; const f=(target-sgm[4])/Math.max(1e-6,sgm[5]);
-      const ax=sgm[0]+(sgm[2]-sgm[0])*f, ay=sgm[1]+(sgm[3]-sgm[1])*f, ang=Math.atan2(sgm[3]-sgm[1],sgm[2]-sgm[0]);
-      c.setLineDash([]); arrow(c,ax-Math.cos(ang)*6,ay-Math.sin(ang)*6,ax+Math.cos(ang)*6,ay+Math.sin(ang)*6,'rgba(255,236,160,'+a+')',2.2,11); } }
-  c.restore(); }
-/* where the air rises fastest and sinks fastest (model values, cm/s) */
-function verticalChips(c,G,F){ const {nx,nz}=MD, k0=Math.round((300-MD.z0)/MD.dz), k1=Math.round((1500-MD.z0)/MD.dz);
-  let up={v:0}, dn={v:0};
-  for(let k=k0;k<=k1;k++) for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(x<XL+2||x>XR-2) continue; const w=F.w[k*nx+i]; if(w>up.v) up={v:w,x,z:MD.z0+k*MD.dz}; }
-  // broad sinking: column mean 300–1500 m, away from the rising air
-  const seaSide=up.x>0; // sinking is looked for across the shoreline from the rising air
-  for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(x<XL+3||x>XR-3||(seaSide?x>-1:x<1)) continue; let m=0; for(let k=k0;k<=k1;k++) m+=F.w[k*nx+i]; m/=(k1-k0+1); if(m<dn.v) dn={v:m,x,z:900}; }
-  const cm=v=>Math.round(Math.abs(v)*100);
-  if(up.v>=0.03){ const x=clamp(G.X(up.x),G.x0+80,G.x1-170), y=clamp(G.Z(Math.min(1750,up.z+350)),G.top+40,G.yg-60); chip(c,'Rising '+cm(up.v)+' cm/s',x,y,{align:'center',size:13,fam:FM,col:'#FFE9A8',bg:'rgba(16,20,18,0.8)'}); }
-  if(dn.v<=-0.01){ const x=clamp(G.X(dn.x),G.x0+80,G.x1-80), y=G.Z(dn.z); chip(c,'Sinking '+cm(dn.v)+' cm/s',x,y,{align:'center',size:13,fam:FM,col:'#FFE9A8',bg:'rgba(16,20,18,0.8)'}); } }
 function drawSection(c,R){
   const G=secGeom(R), F=fieldsAt(st.u,st.exp), h=HEAT.hod(st.u), el=HEAT.sunElev(h), t=performance.now()/1000;
   c.save(); c.beginPath(); c.rect(R.x,R.y,R.w,R.h); c.clip();
@@ -689,28 +606,15 @@ function drawSection(c,R){
   skyGrad(c,G.x0,G.top,G.x1-G.x0,G.yg-G.top,el); stars(c,G.x0,G.top,G.x1-G.x0,G.yg-G.top,el,11);
   const sp=sunXY(h,G.x0,G.top,G.x1-G.x0,(G.yg-G.top)*0.85); drawSun(c,sp,10);
   if(el<-0.06) drawMoon(c,G.X(28),G.top+(G.yg-G.top)*0.16,8,clamp((-el-0.06)/0.15,0,1));
-  if(sp.el>0.02){ for(let i=0;i<9;i++){ const xb=G.X(XL+(i+0.5)*(XR-XL)/9), g=c.createLinearGradient(sp.x,sp.y,xb,G.yg);
-    g.addColorStop(0,'rgba(255,240,190,0)'); g.addColorStop(1,'rgba(255,240,190,'+0.10*clamp(Math.sin(sp.el)*2,0,1)+')'); c.strokeStyle=g; c.lineWidth=8; c.beginPath(); c.moveTo(sp.x,sp.y); c.lineTo(xb,G.yg); c.stroke(); } }
   c.imageSmoothingEnabled=true; const zTop=MD.z0+(MD.nz-1)*MD.dz, dxh=MD.dx/2;
   c.drawImage(tintImage(F),G.X(MD.x0-dxh),G.Z(zTop+MD.dz/2),G.X(MD.x0+(MD.nx-1)*MD.dx+dxh)-G.X(MD.x0-dxh),G.Z(0)-G.Z(zTop+MD.dz/2));
-  // thermals over warm ground
-  for(let i=0;i<MD.nx;i+=2){ const x=MD.x0+i*MD.dx; if(x<XL||x>XR) continue; const s=clamp((F.ts[i]-F.T[i])/8,0,1); if(s<0.05||!isLand(x)) continue;
-    const ph=((t*0.45+hash(i))%1), y=G.yg-ph*Math.min(90,(G.yg-G.top)*0.35)*s, xx=G.X(x)+Math.sin(t*2+i)*3;
-    c.strokeStyle='rgba(255,226,190,'+(0.45*s*Math.sin(Math.PI*ph))+')'; c.lineWidth=1.5; c.beginPath(); for(let k=0;k<=7;k++){ const yy=y-k*3, x2=xx+Math.sin(k*0.9+t*3+i)*2.5; if(k) c.lineTo(x2,yy); else c.moveTo(x2,yy);} c.stroke(); }
   // isobars
   const zs=ISO.map(p=>{ const a=new Float32Array(MD.nx); let m=0; for(let i=0;i<MD.nx;i++){ a[i]=isobarZ(F,i,p); m+=a[i]; } return {p,a,m:m/MD.nx}; });
   for(const L of zs){ if(L.m>ZT*0.98) continue; c.beginPath();
     for(let i=0;i<MD.nx;i++){ const x=G.X(MD.x0+i*MD.dx), z=Math.max(15,L.m+EXI*(L.a[i]-L.m)), y=G.Z(z); if(i) c.lineTo(x,y); else c.moveTo(x,y); }
     c.strokeStyle='rgba(244,241,232,0.78)'; c.lineWidth=1.6; c.stroke();
     const yl=G.Z(Math.max(15,L.m+EXI*(L.a[MD.nx-1]-L.m))); chip(c,L.p+' mb',G.x1-6,yl-6,{align:'right',size:13,fam:FM,col:INK.hi,bg:'rgba(16,20,18,0.62)',pad:4}); }
-  // tracers
-  c.lineCap='round';
-  for(const p of TR.sec){ const a=clamp(Math.min(p.age,p.life-p.age)/0.8,0,1)*0.6; if(a<=0.02) continue;
-    const x=G.X(p.x), y=G.Z(p.z), px=G.X(p.px===undefined?p.x:p.px), py=G.Z(p.pz===undefined?p.z:p.pz), dx=x-px, dy=y-py, L=Math.hypot(dx,dy);
-    c.fillStyle=c.strokeStyle='rgba(248,248,242,'+a+')'; c.lineWidth=1.6;
-    c.beginPath(); c.arc(x,y,1.25,0,7); c.fill();
-    if(L>0.3){ const k=Math.min(7,L*4)/L; c.beginPath(); c.moveTo(x-dx*k,y-dy*k); c.lineTo(x,y); c.stroke(); } }
-  if(st.exp==='coast') drawStreamlines(c,G,F,t);
+  const CELL=drawCell(c,G,F);
   // clouds
   for(const cl of cloudList(F)){ const n=clamp(Math.round(cl.wkm/3.5),1,5), pxkm=G.X(1)-G.X(0), base=G.Z(cl.lcl), htMax=Math.min(64,Math.max(14,G.Z(cl.lcl)-G.Z(cl.lcl+cl.depth)));
     for(let j=0;j<n;j++){ const sp=n===1?0:Math.min(cl.wkm,14)/(n-1), sd=(Math.round(cl.x)*7+j*13)%53, off=n===1?0:(j/(n-1)-0.5)*Math.min(cl.wkm,14)+(hash(sd+9)-0.5)*sp*0.7, x=G.X(cl.x+off), fall=1-Math.abs(off)/Math.max(8,cl.wkm);
@@ -744,7 +648,7 @@ function drawSection(c,R){
   for(let km=XL;km<=XR;km+=10){ const x=G.X(km); c.fillStyle='rgba(232,228,217,0.5)'; c.fillRect(x-0.5,G.bot,1,5);
     txt(c,km===0?'Shore':(km>0?km:'−'+(-km))+(km===XR?' km':''),x,G.bot+18,13,km===0?INK.hi:INK.mid,km===XR?'right':'center',700,FM); }
   for(const m of [0,1000,2000]){ const y=G.Z(m); txt(c,m?(m/1000)+' km':'0',G.x0-8,y+5,13,INK.mid,'right',700,FM); c.fillStyle='rgba(232,228,217,0.4)'; c.fillRect(G.x0-4,y-0.5,4,1); }
-  if(st.exp==='coast') verticalChips(c,G,F);
+  cellChips(c,G,CELL);
   tag(c,'Height ×'+Math.round(G.exv)+' · Isobar bending ×'+EXI+(nightX()?' · Night cooling over land ×'+MD.hj.night_x:''),G.x0+12,G.top+22);
   c.restore();
 }
@@ -764,12 +668,6 @@ function drawMap(c,R){
     if(isLand(km)&&!(st.exp==='coast'&&km<0.6)){ c.fillStyle='rgba(20,36,20,0.35)'; c.beginPath(); c.arc(px,py,1.5+hash(i)*2.2,0,7); c.fill(); }
     else if(!isLand(km)){ c.fillStyle='rgba(220,236,250,'+(0.10+0.1*Math.sin(t*1.5+i))+')'; c.fillRect(px,py,3,1); } }
   if(night>0){ c.fillStyle='rgba(8,12,28,'+night+')'; c.fillRect(x0,y0,x1-x0,y1-y0); }
-  // tracers
-  c.lineCap='round';
-  for(const p of TR.map){ const a=clamp(Math.min(p.age,p.life-p.age)/0.8,0,1)*0.45; if(a<=0.02) continue;
-    const x=X(p.x), y=y0+p.y*(y1-y0), px=X(p.px===undefined?p.x:p.px), py=y0+(p.py===undefined?p.y:p.py)*(y1-y0), dx=x-px, dy=y-py, L=Math.hypot(dx,dy);
-    c.strokeStyle='rgba(244,244,236,'+a+')'; c.lineWidth=1.8; c.beginPath();
-    if(L<0.3){ c.arc(x,y,1.1,0,7); c.fillStyle=c.strokeStyle; c.fill(); } else { const k=Math.min(10,L*6)/L; c.moveTo(x-dx*k,y-dy*k); c.lineTo(x,y); c.stroke(); } }
   // wind arrows
   const step=Math.max(54,(x1-x0)/14);
   for(let px=x0+step*0.5;px<x1;px+=step){ const km=K(px), u=interp(F.u,km,MD.z0), v=interp1(F.v0,km), sp=Math.hypot(u,v); if(sp<0.4) continue;
@@ -805,7 +703,7 @@ function drawBreeze(c,W,H){
   if(st.view==='section'){ drawSection(c,{x:0,y:0,w:W,h:H}); }
   else if(st.view==='map'){ drawMap(c,{x:0,y:0,w:W,h:H}); }
   else { const hs=Math.round(H*0.6); drawSection(c,{x:0,y:0,w:W,h:hs}); drawMap(c,{x:0,y:hs,w:W,h:H-hs}); }
-  if(st.exp!=='ocean'){ if(st.view==='map') anomLegend(c,64,H-50,190); else anomLegend(c,66,72,190); }
+  if(st.exp!=='ocean'){ if(st.view==='section') anomLegend(c,66,72,190); else anomLegend(c,64,H-50,190); }
 }
 
 /* ═══════════════════════ LONG ISLAND (real day) ═══════════════════════ */
@@ -890,7 +788,6 @@ function drawLIChart(c,R){
 
 /* ═══════════════════════ CARD ═══════════════════════ */
 const SRC={
-  trays:'Model: 1 kg each of dry sand and water in identical trays under the same sun (Jul 20, 40.8° N, clear and calm), same share of the sunlight absorbed, no evaporation. Air temperature inside each tray’s box.',
   real:'Model: dry beach sand and the ocean under the same sun (Jul 20, 40.8° N, clear and calm). Sunlight reaches meters into the water; waves stir the top 6 m; the ocean evaporates. Air temperature at 2 m over each surface, no wind.',
   breeze:'Model: 2D sea-breeze model, clear and calm Jul 20 at 40.8° N, ocean 72 °F, no large-scale wind. Night cooling of the air over land ×3. Readouts 10 km offshore and 10 km inland.',
   li:'GOES-16 natural color (NOAA; bands 1–3, every 10 min) · hourly ASOS reports (Iowa Environmental Mesonet) · NDBC buoy 44025.'};
@@ -901,16 +798,16 @@ function hourlyRows(){ const D=heatData(), s=SEEN[st.setup], rows=[];
   return rows; }
 function readoutModel(){
   const R=[];
-  if(st.tab==='heat'){ const D=heatAt(st.u), real=st.setup==='real', U='('+tUnit()+')', n=real?['Beach','Ocean']:['Sand','Water'];
-    const rows=[['Specific heat (J/g·°C)','0.8',real?'4.0':'4.18']];
-    if(!real) rows.push(['Mass (g)','1,000','1,000']);
-    rows.push(real?['Sunlight absorbed (MJ/m²)',fmtN(D.absS,1),fmtN(D.absW,1)]:['Sunlight absorbed (kJ)',fmtN(D.absS,0),fmtN(D.absW,0)]);
-    rows.push(['Surface temperature '+U,tStr(D.ts),tStr(D.tw)],['Air temperature '+U,tStr(D.as),tStr(D.aw)]);
-    if(real){ const b=heatData()[0], ds=HEAT.depthWarmed(D.sand,b.sand,HEAT.SZ,0.28), dw=HEAT.depthWarmed(D.sea,b.sea,HEAT.OZ,0.28);
-      rows.push(['Depth warmed since 6 AM',ds>0?Math.round(ds*100)+' cm':'—',dw>0?fmtN(dw,1)+' m':'—']); }
-    R.push({tt:{h:'',cols:['',...n],rows,cw:'minmax(0,1fr) 60px 60px'}});
-    R.push({key:'<b>J/g·°C</b> joules per gram per degree Celsius · '+(real?'<b>MJ/m²</b> megajoules per square meter':'<b>kJ</b> kilojoules')});
-    R.push({hourly:true, cols:['Time',n[0]+' '+U,n[1]+' '+U]});
+  if(st.tab==='heat'){ const D=heatAt(st.u), U='('+tUnit()+')', b=heatData()[0];
+    const ds=HEAT.depthWarmed(D.sand,b.sand,HEAT.SZ,0.28), dw=HEAT.depthWarmed(D.sea,b.sea,HEAT.OZ,0.28);
+    R.push({tt:{h:'',cols:['','Beach','Ocean'],cw:'minmax(0,1fr) 60px 60px',rows:[
+      ['Specific heat (J/g·°C)','0.8','4.0'],
+      ['Sunlight absorbed (MJ/m²)',fmtN(D.absS,1),fmtN(D.absW,1)],
+      ['Surface temperature '+U,tStr(D.ts),tStr(D.tw)],
+      ['Air temperature '+U,tStr(D.as),tStr(D.aw)],
+      ['Depth warmed since 6 AM',ds>0?Math.round(ds*100)+' cm':'—',dw>0?fmtN(dw,1)+' m':'—']]}});
+    R.push({key:'<b>J/g·°C</b> joules per gram per degree Celsius · <b>MJ/m²</b> megajoules per square meter'});
+    R.push({hourly:true, cols:['Time','Beach '+U,'Ocean '+U]});
   } else if(st.tab==='breeze'){ if(!MD) return R; const F=fieldsAt(st.u,st.exp), P=probeX().map(x=>surfAt(F,x)), U='('+tUnit()+')';
     R.push({tt:{h:'',cols:['',probeName(0),probeName(1)],cw:'minmax(0,1fr) 68px 68px',rows:[
       ['Surface temperature '+U,tStr(P[0].ts),tStr(P[1].ts)],
@@ -949,12 +846,12 @@ function updateCard(){
   const hw=$('hrWrap'); if(hw){ const now=hw.querySelector('.now'); hw.scrollTop=keepScroll;
     if(now&&(st.playing||!hw.dataset.init)){ const top=now.offsetTop-hw.clientHeight*0.5; hw.scrollTop=Math.max(0,top); } hw.dataset.init=1; }
   const cb=$('copyBtn'); if(cb) cb.addEventListener('click',copyTable);
-  $('src').textContent=st.tab==='heat'?SRC[st.setup]:SRC[st.tab];
+  $('src').textContent=st.tab==='heat'?SRC.real:SRC[st.tab];
   sizeHourly();
 }
 function sizeHourly(){ const hw=$('hrWrap'); if(!hw) return; const card=$('card'), src=$('src');
   const avail=card.getBoundingClientRect().bottom-hw.getBoundingClientRect().top-src.getBoundingClientRect().height-22; hw.style.maxHeight=Math.max(80,avail)+'px'; }
-async function copyTable(){ const rows=hourlyRows().filter(r=>r.seen), n=st.setup==='real'?['beach','ocean']:['sand','water'];
+async function copyTable(){ const rows=hourlyRows().filter(r=>r.seen), n=['beach','ocean'];
   const tsv=['Time\tAir over '+n[0]+' ('+tUnit()+')\tAir over '+n[1]+' ('+tUnit()+')',...rows.map(r=>r.t+'\t'+r.a+'\t'+r.b)].join('\n');
   let ok=false; try{ await navigator.clipboard.writeText(tsv); ok=true; }catch(e){}
   if(!ok){ const ta=document.createElement('textarea'); ta.value=tsv; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); try{ ok=document.execCommand('copy'); }catch(e){} ta.remove(); }
@@ -986,12 +883,12 @@ function stepPlay(dt){ if(!st.playing) return; const [a,b]=range(), v=Math.min(b
   if(st.tab==='li') st.liT=v; else { st.u=v; if(st.tab==='heat') markSeen(v); } if(v>=b) st.playing=false; }
 function segBind(id,attr,fn){ const el=$(id); el.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{ el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); fn(b.dataset[attr]); })); }
 function setSeg(id,attr,val){ $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset[attr]===val)); }
-segBind('setupSeg','setup',v=>{ st.setup=v; markSeen(st.u); updateCard(); render(); });
+$('parcelSeg').querySelector('button').addEventListener('click',e=>{ st.parcels=!st.parcels; e.currentTarget.classList.toggle('on',st.parcels); e.currentTarget.setAttribute('aria-pressed',st.parcels); render(); });
 segBind('expSeg','exp',v=>{ st.exp=v; tintKey=''; FLD.key=''; updateCard(); render(); });
 segBind('viewSeg','view',v=>{ st.view=v; render(); });
 segBind('tSeg','tu',v=>{ st.unit=v; tintKey=''; updateCard(); render(); });
 function setTab(t){ st.tab=t; setSeg('tabSeg','tab',t); stopPlay();
-  $('setupSeg').hidden=t!=='heat'; $('expSeg').hidden=t!=='breeze'; $('viewSeg').hidden=t!=='breeze';
+  $('expSeg').hidden=t!=='breeze'; $('viewSeg').hidden=t!=='breeze'; $('parcelSeg').hidden=t!=='breeze';
   $('barLab').textContent=t==='li'?'Fri Jul 20 2018':'Time';
   if(t==='li') loadLI().then(()=>{ updateCard(); render(); });
   buildTicks(); buildExportMenu(); syncBar(); updateCard(); render(); }
@@ -1108,7 +1005,7 @@ function mp4Mux({kind,codec,width,height,timescale,delta,samples,desc}){
 const EXW=1280, EXH=720, EXS={x:16,y:80,w:944,h:620}, EXC={x:972,y:80,w:292,h:620}, EXSOLO={x:16,y:80,w:1248,h:620};
 const TABNAME={heat:'Heating', breeze:'Sea & land breeze', li:'Long Island'};
 function stampLine(){
-  if(st.tab==='heat') return 'Heating · '+(st.setup==='real'?'Beach & ocean':'Trays')+' · '+clock(HEAT.hod(st.u));
+  if(st.tab==='heat') return 'Heating · Beach & ocean · '+clock(HEAT.hod(st.u));
   if(st.tab==='breeze') return 'Sea & land breeze · '+{coast:'Land + ocean',land:'All land',ocean:'All ocean'}[st.exp]+' · '+clock(HEAT.hod(st.u));
   return 'Long Island · Fri Jul 20 2018 · '+clock(st.liT)+' EDT'; }
 function drawCardCanvas(c,L){
@@ -1136,7 +1033,7 @@ function drawCardCanvas(c,L){
         c.textAlign='right'; c.font='700 '+Math.min(14,rh-1.5)+'px '+FM; c.fillStyle=NUM; c.fillText(x.a,X1-cw,y+1); c.fillText(x.b,X1,y+1); y+=rh; }
       c.globalAlpha=1; y+=6; continue; }
   }
-  const src=st.tab==='heat'?SRC[st.setup]:SRC[st.tab]; c.textAlign='left'; c.font='400 13px '+FB; c.fillStyle='#948F82';
+  const src=st.tab==='heat'?SRC.real:SRC[st.tab]; c.textAlign='left'; c.font='400 13px '+FB; c.fillStyle='#948F82';
   const nL=Math.ceil(tw(c,src,13,400,FB)/(L.w-28)+0.6); let ln='', yy=L.y+L.h-10-16*nL;
   if(yy>y+2){ for(const w of src.split(' ')){ const tt=ln?ln+' '+w:w; if(c.measureText(tt).width>L.w-28){ c.fillText(ln,X0,yy); yy+=16; ln=w; } else ln=tt; } if(ln) c.fillText(ln,X0,yy); }
   c.textBaseline='alphabetic';
@@ -1154,7 +1051,7 @@ function compose(oc,s,what){
   oc.setTransform(s,0,0,s,0,0); oc.save(); rr(oc,Lr.x,Lr.y,Lr.w,Lr.h,6); oc.clip(); oc.drawImage(sc,Lr.x,Lr.y,Lr.w,Lr.h); oc.restore();
   if(!solo) drawCardCanvas(oc,EXC);
   oc.setTransform(s,0,0,s,0,0); oc.fillStyle='#3CA3AE'; oc.fillRect(0,EXH-2,EXW,2); }
-function slug(){ return 'sea-land-breezes_'+(st.tab==='heat'?'heating-'+(st.setup==='real'?'beach-ocean':'trays'):st.tab==='breeze'?'breeze-'+st.exp:'long-island'); }
+function slug(){ return 'sea-land-breezes_'+(st.tab==='heat'?'heating':st.tab==='breeze'?'breeze-'+st.exp:'long-island'); }
 function saveBlob(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const expStatus=$('expStatus'), fmtMB=b=>(b/1048576).toFixed(b<1048576?2:1)+' MB';
@@ -1254,10 +1151,10 @@ sizeStage();
 (async()=>{
   const p=urlParams();
   if(p.get('unit')==='C'){ st.unit='C'; setSeg('tSeg','tu','C'); }
-  if(p.get('setup')==='real'){ st.setup='real'; setSeg('setupSeg','setup','real'); }
+  if(p.get('parcels')==='off'){ st.parcels=false; const b=$('parcelSeg').querySelector('button'); b.classList.remove('on'); b.setAttribute('aria-pressed','false'); }
   if(['coast','land','ocean'].includes(p.get('exp'))){ st.exp=p.get('exp'); setSeg('expSeg','exp',st.exp); }
   if(['section','split','map'].includes(p.get('view'))){ st.view=p.get('view'); setSeg('viewSeg','view',st.view); }
-  heatData(); SEEN.trays[0]=1; SEEN.real[0]=1;
+  heatData(); SEEN.real[0]=1;
   try{ await loadModel(); }catch(e){ console.error(e); $('loading').textContent='Could not load the model data'; return; }
   seedTracers(); $('loading').remove();
   const tab=p.get('tab'); setTab(['heat','breeze','li'].includes(tab)?tab:'heat');
