@@ -134,6 +134,7 @@ import GreenhouseGasTracker        from './pages/GreenhouseGasTracker'
 import Climographs                 from './pages/Climographs'
 import CoreFurnace                 from './pages/CoreFurnace'
 import SolarWavelengthsViewer      from './pages/SolarWavelengthsViewer'
+import AtmosphereLayers            from './pages/AtmosphereLayers'
 import AtmosphericDensity          from './pages/AtmosphericDensity'
 import ContactMetamorphism         from './pages/ContactMetamorphism'
 import DopplerShiftChallenge       from './pages/DopplerShiftChallenge'
@@ -326,6 +327,7 @@ export default function App() {
           <Route path="/earthandspace/greenhouse-gas-tracker"      element={<GreenhouseGasTracker />}       />
           <Route path="/earthandspace/core-furnace"                element={<CoreFurnace />}                />
           <Route path="/earthandspace/solar-wavelengths-viewer"    element={<SolarWavelengthsViewer />}     />
+          <Route path="/earthandspace/atmosphere-layers"           element={<AtmosphereLayers />}           />
           <Route path="/earthandspace/atmospheric-density"         element={<AtmosphericDensity />}         />
           <Route path="/earthandspace/station-model-builder"       element={<Navigate to="/ESSRT_18?step=build" replace />} />
           <Route path="/earthandspace/contact-metamorphism"        element={<ContactMetamorphism />}        />

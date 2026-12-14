@@ -616,6 +616,15 @@ export const ES_SECTIONS = [
         label: 'Air, Clouds & Precipitation',
         cards: [
           {
+            tags:        ['Atmosphere', 'Interactive'],
+            title:       'Layers of the Atmosphere',
+            description: 'Climb from the ground to space through the troposphere, stratosphere, mesosphere and thermosphere. Follow the temperature, see where each band of sunlight is absorbed, sample the gas mix at any height, and restack the column by mass instead of height.',
+            footerTags:  ['Atmosphere Layers', 'Temperature', 'Composition', 'Ozone'],
+            to:          '/earthandspace/atmosphere-layers',
+            thumb:       '/thumbs/atmosphere-layers.webp',
+            status:      'live',
+          },
+          {
             tags:        ['Air Density', 'Interactive'],
             title:       'Atmospheric Density',
             description: 'Release a parcel of warm or humid air and weigh a cubic meter of it against the air around it, lift the divider between two air masses, and watch highs and lows form over warm and cool ground.',
