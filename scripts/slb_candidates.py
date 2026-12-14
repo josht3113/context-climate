@@ -87,7 +87,12 @@ for y in YEARS:
 
 
 def southerly(o):
-    return o and o["dir"] is not None and o["kt"] is not None and 140 <= o["dir"] <= 230 and o["kt"] >= 6
+    return bool(o) and o["dir"] is not None and o["kt"] is not None and 140 <= o["dir"] <= 230 and o["kt"] >= 6
+
+
+import gzip  # noqa: E402
+with gzip.open(f"{OUT}/asos_hourly.json.gz", "wt") as fh:
+    json.dump(hourly, fh, separators=(",", ":"))
 
 
 def northerly_light(o):
