@@ -308,10 +308,10 @@ async function loadModel(){
   const nx=hj.x_km[2], nz=hj.z_m[2], N=nx*nz, S=hj.scale, frames=[];
   let o=hj.coast.off;
   for(let f=0;f<hj.coast.nf;f++){
-    const u=new Int8Array(buf,o,N); o+=N; const th=new Int8Array(buf,o,N); o+=N;
+    const u=new Int8Array(buf,o,N); o+=N; const th=new Int8Array(buf,o,N); o+=N; const w=new Int8Array(buf,o,N); o+=N;
     const ts=new Int16Array(buf.slice(o,o+nx*2)); o+=nx*2; const ps=new Int16Array(buf.slice(o,o+nx*2)); o+=nx*2;
     const v0=new Int8Array(buf,o,nx); o+=nx;
-    frames.push({u,th,ts,ps,v0}); }
+    frames.push({u,th,w,ts,ps,v0}); }
   const cols={};
   for(const c of ['land','ocean']){ let q=hj[c].off; cols[c]=[];
     for(let f=0;f<hj[c].nf;f++){ const th=new Int8Array(buf,q,nz); q+=nz; const ts=new Int16Array(buf.slice(q,q+2))[0]; q+=2; cols[c].push({th,ts}); } }
@@ -327,12 +327,8 @@ function fieldsAt(u,exp){
   for(let ix=0;ix<nx;ix++){ const x=MD.x0+ix*MD.dx; FLD.land[ix]=exp==='land'?1:exp==='ocean'?0:(x>0.0001?1:0); }
   if(exp==='coast'){
     const A=MD.frames[i], B=MD.frames[i+1];
-    for(let j=0;j<N;j++){ FLD.u[j]=lerp(A.u[j],B.u[j],g)*S.u; const z=MD.z0+Math.floor(j/nx)*MD.dz; FLD.T[j]=T0+(G-GC)*z+lerp(A.th[j],B.th[j],g)*S.th; }
+    for(let j=0;j<N;j++){ FLD.u[j]=lerp(A.u[j],B.u[j],g)*S.u; FLD.w[j]=lerp(A.w[j],B.w[j],g)*S.w; const z=MD.z0+Math.floor(j/nx)*MD.dz; FLD.T[j]=T0+(G-GC)*z+lerp(A.th[j],B.th[j],g)*S.th; }
     for(let ix=0;ix<nx;ix++){ FLD.ts[ix]=lerp(A.ts[ix],B.ts[ix],g)*S.ts; FLD.ps[ix]=lerp(A.ps[ix],B.ps[ix],g)*S.ps; FLD.v0[ix]=lerp(A.v0[ix],B.v0[ix],g)*S.v; }
-    // w from continuity (rigid ground): w(z) = −∫ ∂u/∂x dz
-    const dxm=MD.dx*1000;
-    for(let ix=0;ix<nx;ix++){ let acc=0; const a=Math.max(0,ix-1), b=Math.min(nx-1,ix+1);
-      for(let k=0;k<nz;k++){ const ux=(FLD.u[k*nx+b]-FLD.u[k*nx+a])/((b-a)*dxm); acc+=ux*MD.dz; FLD.w[k*nx+ix]=-(acc-0.5*ux*MD.dz); } }
   } else {
     const C=MD.cols[exp], A=C[i], B=C[i+1];
     for(let k=0;k<nz;k++){ const z=MD.z0+k*MD.dz, T=T0+(G-GC)*z+lerp(A.th[k],B.th[k],g)*S.th; for(let ix=0;ix<nx;ix++){ const j=k*nx+ix; FLD.u[j]=0; FLD.w[j]=0; FLD.T[j]=T; } }
@@ -572,7 +568,7 @@ function drawHeatGraph(c,R){
 }
 
 /* ═══════════════════════ SEA & LAND BREEZE VIEW ═══════════════════════ */
-const XL=-20, XR=40, ZT=2000, ISO=[980,940,900,860], EXI=40, KV=830, TDEW=18;
+const XL=-20, XR=50, ZT=2000, ISO=[980,940,900,860], EXI=40, KV=830, TDEW=18;
 const PROBE={water:-10, land:10};
 function probeX(){ return st.exp==='coast'?[PROBE.water,PROBE.land]:[-10,10]; }
 function probeName(i){ if(st.exp==='coast') return i?'Land':'Water'; const s=st.exp==='land'?'Land':'Water'; return s+(i?' (north)':' (south)'); }
@@ -586,9 +582,13 @@ const isLand=km=>st.exp==='land'||(st.exp==='coast'&&km>0);
 const TR={sec:[], map:[], t:0};
 function seedTracers(){ TR.sec=[]; TR.map=[];
   for(let i=0;i<260;i++) TR.sec.push(newTr(true)); for(let i=0;i<110;i++) TR.map.push(newTr(false)); }
-function newTr(sec){ return sec?{x:XL+Math.random()*(XR-XL), z:Math.pow(Math.random(),1.35)*ZT, age:Math.random()*5, life:4+Math.random()*4}
+let FRONTX=[];
+function newTr(sec){ if(sec&&FRONTX.length&&Math.random()<0.3){ const fx=FRONTX[Math.floor(Math.random()*FRONTX.length)];
+    return {x:fx+(Math.random()-0.5)*3, z:60+Math.random()*900, age:Math.random()*2, life:4+Math.random()*4}; }
+  return sec?{x:XL+Math.random()*(XR-XL), z:Math.pow(Math.random(),1.35)*ZT, age:Math.random()*5, life:4+Math.random()*4}
                               :{x:XL+Math.random()*(XR-XL), y:Math.random(), age:Math.random()*5, life:4+Math.random()*4}; }
 function stepTracers(dt){ if(!MD) return; const F=fieldsAt(st.u,st.exp);
+  FRONTX=[]; { const k=Math.round((700-MD.z0)/MD.dz); for(let i=0;i<MD.nx;i++) if(F.w[k*MD.nx+i]>0.12) FRONTX.push(MD.x0+i*MD.dx); }
   for(const p of TR.sec){ const u=interp(F.u,p.x,Math.max(MD.z0,p.z)), w=interp(F.w,p.x,Math.max(MD.z0,p.z));
     p.px=p.x; p.pz=p.z; p.x+=u*dt*KV/1000; p.z+=w*dt*KV; p.age+=dt;
     if(p.z<4) p.z=4; if(p.x<XL||p.x>XR||p.z>ZT||p.age>p.life){ Object.assign(p,newTr(true)); p.age=0; p.px=p.x; p.pz=p.z; } }
@@ -615,10 +615,71 @@ function cloudList(F){ const out=[]; const h=HEAT.hod(st.u); if(HEAT.sunElev(h)<
     else if(run){ out.push(run); run=null; } }
   if(run) out.push(run);
   return out.map(r=>({x:r.xm, lcl:r.lcl, wkm:Math.max(2,(r.i1-r.i0+1)*MD.dx), a:clamp((r.wmax-0.07)/0.18,0,1), depth:clamp(250+r.wmax*1500,250,700)})); }
+function nightX(){ return st.exp!=='ocean'&&MD.hj.night_x>1&&HEAT.sunElev(HEAT.hod(st.u))<0; }
 function groundCol(km,ts){ // surface tinted by its temperature (warm → amber, cool → slate)
   const warm=clamp((ts-24)/14,0,1), cool=clamp((22-ts)/8,0,1);
   if(!isLand(km)) return mixHex('#1E4F72','#2A6690',warm*0.4);
   const base=st.exp==='coast'&&km<0.6?'#D9C08E':'#4E6E3A'; return mixHex(mixHex(base,'#C98A42',warm*0.55),'#3E4E58',cool*0.5); }
+/* circulation: contours of the streamfunction ψ(x,z) = ∫₀ᶻ u dz (u = ∂ψ/∂z, w = −∂ψ/∂x) */
+const SL={key:'',lines:[],psiMax:0,psiMin:0};
+function streamlines(F){ if(SL.key===F.key) return SL; const {nx,nz,dz}=MD, psi=new Float32Array(nx*nz);
+  for(let i=0;i<nx;i++){ let acc=0; for(let k=0;k<nz;k++){ const u=F.u[k*nx+i]; acc+=u*dz; psi[k*nx+i]=acc-0.5*u*dz; } }
+  // smooth in x (3 passes of 1-2-1, ~1.5 km) so weak flows don't draw grid-scale wiggles
+  let raw=0; for(let k=0;k<nz;k++) for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x)<=4) raw=Math.max(raw,Math.abs(psi[k*nx+i])); }
+  const passes=raw<900?14:4;
+  for(let pass=0;pass<passes;pass++) for(let k=0;k<nz;k++){ const row=psi.slice(k*nx,(k+1)*nx); for(let i=1;i<nx-1;i++) psi[k*nx+i]=0.25*row[i-1]+0.5*row[i]+0.25*row[i+1]; }
+  let mx=0, mn=0; for(let j=0;j<nx*nz;j++){ if(psi[j]>mx) mx=psi[j]; if(psi[j]<mn) mn=psi[j]; }
+  // extra smoothing aloft, where the front sets off small waves
+  for(let pass=0;pass<40;pass++) for(let k=Math.round((1200-MD.z0)/dz);k<nz;k++){ const row=psi.slice(k*nx,(k+1)*nx); for(let i=1;i<nx-1;i++) psi[k*nx+i]=0.25*row[i-1]+0.5*row[i]+0.25*row[i+1]; }
+  // the coastal cell: strongest ψ within 4 km of the shore, below 1.2 km (sign = direction of the near-ground flow)
+  let B=0, zB=0; for(let k=0;k<=Math.round((1200-MD.z0)/dz);k++) for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x)<=4&&Math.abs(psi[k*nx+i])>Math.abs(B)){ B=psi[k*nx+i]; zB=MD.z0+k*dz; } }
+  const zcap=clamp(2.6*zB+300,600,2000), kcap=Math.min(nz-1,Math.round((zcap-MD.z0)/dz));
+  const lines=[], levels=Math.abs(B)>90?[0.4,0.65,0.9].map(f=>B*f):[];
+  const P=(i,k)=>psi[k*nx+i], X=i=>MD.x0+i*MD.dx, Z=k=>MD.z0+k*dz;
+  for(const L of levels){ const segs=[];
+    for(let k=0;k<kcap;k++) for(let i=0;i<nx-1;i++){
+      const a=P(i,k)-L, b=P(i+1,k)-L, c=P(i+1,k+1)-L, d=P(i,k+1)-L, pts=[];
+      const e=(p,q,x1,z1,x2,z2)=>{ const t=p/(p-q); return [x1+(x2-x1)*t, z1+(z2-z1)*t]; };
+      if((a>0)!==(b>0)) pts.push(e(a,b,X(i),Z(k),X(i+1),Z(k)));
+      if((b>0)!==(c>0)) pts.push(e(b,c,X(i+1),Z(k),X(i+1),Z(k+1)));
+      if((c>0)!==(d>0)) pts.push(e(c,d,X(i+1),Z(k+1),X(i),Z(k+1)));
+      if((d>0)!==(a>0)) pts.push(e(d,a,X(i),Z(k+1),X(i),Z(k)));
+      if(pts.length===2) segs.push(pts); else if(pts.length===4){ segs.push([pts[0],pts[1]]); segs.push([pts[2],pts[3]]); } }
+    // chain segments into polylines
+    const key=p=>Math.round(p[0]*400)+','+Math.round(p[1]*4), ends=new Map(), used=new Uint8Array(segs.length);
+    segs.forEach((sg,i)=>{ for(const p of sg){ const kk=key(p); if(!ends.has(kk)) ends.set(kk,[]); ends.get(kk).push(i); } });
+    for(let i=0;i<segs.length;i++){ if(used[i]) continue; used[i]=1; const line=[segs[i][0],segs[i][1]];
+      for(const dir of [1,0]){ let guard=0; while(guard++<4000){ const end=dir?line[line.length-1]:line[0], cand=(ends.get(key(end))||[]).find(j=>!used[j]); if(cand===undefined) break; used[cand]=1;
+          const sg=segs[cand], nxt=key(sg[0])===key(end)?sg[1]:sg[0]; if(dir) line.push(nxt); else line.unshift(nxt); } }
+      if(line.length<16||Math.min(...line.map(p=>Math.abs(p[0])))>6) continue;
+      // orient along the flow
+      const m=Math.floor(line.length/2), p0=line[m-1], p1=line[m], uu=interp(F.u,p1[0],Math.max(MD.z0,p1[1])), ww=interp(F.w,p1[0],Math.max(MD.z0,p1[1]));
+      if((p1[0]-p0[0])*1000*uu+(p1[1]-p0[1])*ww<0) line.reverse();
+      lines.push({pts:line, strength:Math.abs(L)}); } }
+  SL.key=F.key; SL.lines=lines; SL.psiMax=Math.abs(B); SL.psiMin=0; return SL; }
+function drawStreamlines(c,G,F,t){ const S=streamlines(F), big=Math.max(S.psiMax,-S.psiMin); if(!S.lines.length) return;
+  const a=clamp(0.45+big/2000,0.45,0.9);
+  c.save(); c.lineCap='round'; c.lineJoin='round';
+  for(const L of S.lines){ c.beginPath(); L.pts.forEach((p,i)=>{ const x=G.X(p[0]), y=G.Z(p[1]); if(i) c.lineTo(x,y); else c.moveTo(x,y); });
+    c.strokeStyle='rgba(16,20,18,'+0.35*a+')'; c.lineWidth=4.2; c.setLineDash([]); c.stroke();
+    c.strokeStyle='rgba(255,236,160,'+a+')'; c.lineWidth=2.2; c.setLineDash([12,9]); c.lineDashOffset=-t*26; c.stroke();
+    // arrowheads along the line
+    let len=0; const seg=[]; for(let i=1;i<L.pts.length;i++){ const x0=G.X(L.pts[i-1][0]), y0=G.Z(L.pts[i-1][1]), x1=G.X(L.pts[i][0]), y1=G.Z(L.pts[i][1]); const d=Math.hypot(x1-x0,y1-y0); seg.push([x0,y0,x1,y1,len,d]); len+=d; }
+    const nA=Math.max(1,Math.round(len/260));
+    for(let q=0;q<nA;q++){ const target=len*(q+0.5)/nA, sgm=seg.find(s=>s[4]+s[5]>=target); if(!sgm) continue; const f=(target-sgm[4])/Math.max(1e-6,sgm[5]);
+      const ax=sgm[0]+(sgm[2]-sgm[0])*f, ay=sgm[1]+(sgm[3]-sgm[1])*f, ang=Math.atan2(sgm[3]-sgm[1],sgm[2]-sgm[0]);
+      c.setLineDash([]); arrow(c,ax-Math.cos(ang)*6,ay-Math.sin(ang)*6,ax+Math.cos(ang)*6,ay+Math.sin(ang)*6,'rgba(255,236,160,'+a+')',2.2,11); } }
+  c.restore(); }
+/* where the air rises fastest and sinks fastest (model values, cm/s) */
+function verticalChips(c,G,F){ const {nx,nz}=MD, k0=Math.round((300-MD.z0)/MD.dz), k1=Math.round((1500-MD.z0)/MD.dz);
+  let up={v:0}, dn={v:0};
+  for(let k=k0;k<=k1;k++) for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(x<XL+2||x>XR-2) continue; const w=F.w[k*nx+i]; if(w>up.v) up={v:w,x,z:MD.z0+k*MD.dz}; }
+  // broad sinking: column mean 300–1500 m, away from the rising air
+  const seaSide=up.x>0; // sinking is looked for across the shoreline from the rising air
+  for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(x<XL+3||x>XR-3||(seaSide?x>-1:x<1)) continue; let m=0; for(let k=k0;k<=k1;k++) m+=F.w[k*nx+i]; m/=(k1-k0+1); if(m<dn.v) dn={v:m,x,z:900}; }
+  const cm=v=>Math.round(Math.abs(v)*100);
+  if(up.v>=0.03){ const x=clamp(G.X(up.x),G.x0+80,G.x1-170), y=clamp(G.Z(Math.min(1750,up.z+350)),G.top+40,G.yg-60); chip(c,'Rising '+cm(up.v)+' cm/s',x,y,{align:'center',size:13,fam:FM,col:'#FFE9A8',bg:'rgba(16,20,18,0.8)'}); }
+  if(dn.v<=-0.01){ const x=clamp(G.X(dn.x),G.x0+80,G.x1-80), y=G.Z(dn.z); chip(c,'Sinking '+cm(dn.v)+' cm/s',x,y,{align:'center',size:13,fam:FM,col:'#FFE9A8',bg:'rgba(16,20,18,0.8)'}); } }
 function drawSection(c,R){
   const G=secGeom(R), F=fieldsAt(st.u,st.exp), h=HEAT.hod(st.u), el=HEAT.sunElev(h), t=performance.now()/1000;
   c.save(); c.beginPath(); c.rect(R.x,R.y,R.w,R.h); c.clip();
@@ -649,6 +710,7 @@ function drawSection(c,R){
     c.fillStyle=c.strokeStyle='rgba(248,248,242,'+a+')'; c.lineWidth=1.6;
     c.beginPath(); c.arc(x,y,1.25,0,7); c.fill();
     if(L>0.3){ const k=Math.min(7,L*4)/L; c.beginPath(); c.moveTo(x-dx*k,y-dy*k); c.lineTo(x,y); c.stroke(); } }
+  if(st.exp==='coast') drawStreamlines(c,G,F,t);
   // clouds
   for(const cl of cloudList(F)){ const n=clamp(Math.round(cl.wkm/3.5),1,5), pxkm=G.X(1)-G.X(0), base=G.Z(cl.lcl), htMax=Math.min(64,Math.max(14,G.Z(cl.lcl)-G.Z(cl.lcl+cl.depth)));
     for(let j=0;j<n;j++){ const sp=n===1?0:Math.min(cl.wkm,14)/(n-1), sd=(Math.round(cl.x)*7+j*13)%53, off=n===1?0:(j/(n-1)-0.5)*Math.min(cl.wkm,14)+(hash(sd+9)-0.5)*sp*0.7, x=G.X(cl.x+off), fall=1-Math.abs(off)/Math.max(8,cl.wkm);
@@ -682,7 +744,8 @@ function drawSection(c,R){
   for(let km=XL;km<=XR;km+=10){ const x=G.X(km); c.fillStyle='rgba(232,228,217,0.5)'; c.fillRect(x-0.5,G.bot,1,5);
     txt(c,km===0?'Shore':(km>0?km:'−'+(-km))+(km===XR?' km':''),x,G.bot+18,13,km===0?INK.hi:INK.mid,km===XR?'right':'center',700,FM); }
   for(const m of [0,1000,2000]){ const y=G.Z(m); txt(c,m?(m/1000)+' km':'0',G.x0-8,y+5,13,INK.mid,'right',700,FM); c.fillStyle='rgba(232,228,217,0.4)'; c.fillRect(G.x0-4,y-0.5,4,1); }
-  tag(c,'Height ×'+Math.round(G.exv)+' · Isobar bending ×'+EXI,G.x0+12,G.top+22);
+  if(st.exp==='coast') verticalChips(c,G,F);
+  tag(c,'Height ×'+Math.round(G.exv)+' · Isobar bending ×'+EXI+(nightX()?' · Night cooling over land ×'+MD.hj.night_x:''),G.x0+12,G.top+22);
   c.restore();
 }
 function drawMap(c,R){
@@ -727,6 +790,7 @@ function drawMap(c,R){
   const nx=x1-58, ny=y0+26; arrow(c,nx-16,ny,nx+16,ny,INK.hi,2.5,10); txt(c,'N',nx+24,ny+5,15,INK.hi,'left',800,FB);
   const s10=X(10)-X(0), sbx=x0+12, sby=y1-14; c.fillStyle=INK.hi; c.fillRect(sbx,sby,s10,2.5); c.fillRect(sbx,sby-4,2,10); c.fillRect(sbx+s10-2,sby-4,2,10);
   txt(c,'10 km',sbx+s10+8,sby+5,13,INK.hi,'left',700,FM);
+  if(st.view==='map'&&nightX()) tag(c,'Night cooling over land ×'+MD.hj.night_x,x0+12,y1-62);
   if(st.exp==='coast'){ chip(c,'Ocean',X(-15),y0+26,{align:'center',size:14,col:WATERC}); chip(c,'Land',X(20),y0+26,{align:'center',size:14,col:'#9CC35E'}); }
   c.restore();
 }
@@ -828,7 +892,7 @@ function drawLIChart(c,R){
 const SRC={
   trays:'Model: 1 kg each of dry sand and water in identical trays under the same sun (Jul 20, 40.8° N, clear and calm), same share of the sunlight absorbed, no evaporation. Air temperature inside each tray’s box.',
   real:'Model: dry beach sand and the ocean under the same sun (Jul 20, 40.8° N, clear and calm). Sunlight reaches meters into the water; waves stir the top 6 m; the ocean evaporates. Air temperature at 2 m over each surface, no wind.',
-  breeze:'Model: 2D sea-breeze model, clear and calm Jul 20 at 40.8° N, ocean 72 °F, no large-scale wind. Readouts 10 km offshore and 10 km inland.',
+  breeze:'Model: 2D sea-breeze model, clear and calm Jul 20 at 40.8° N, ocean 72 °F, no large-scale wind. Night cooling of the air over land ×3. Readouts 10 km offshore and 10 km inland.',
   li:'GOES-16 natural color (NOAA; bands 1–3, every 10 min) · hourly ASOS reports (Iowa Environmental Mesonet) · NDBC buoy 44025.'};
 const fmtN=(v,d)=>v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 function windStr(spd,from){ const mph=spd*MPH; return mph<1?'Calm':compass(from)+' '+Math.round(mph)+' mph'; }
