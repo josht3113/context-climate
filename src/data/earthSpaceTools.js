@@ -21,126 +21,126 @@ export const ES_SECTIONS = [
     accent: ES_ACCENT.essrt,
     cards: [
       {
-        tags:        ['ESSRT', 'Page 2', 'Interactive'],
+        tags:        ['ESSRT', 'Page 2'],
         title:       'Solar System Objects Data Table',
-        description: 'Explore ESSRT page 2 interactively — sort any column, switch to Earth = 1 units, and open any object to see its axial tilt and true orbit shape drawn from its own row of data.',
+        description: 'Sort any column, switch to Earth = 1 units, and open any object to see its axial tilt and true orbit shape drawn from its own row of data.',
         footerTags:  ['Planets', 'Orbital Eccentricity', 'Axial Tilt'],
         to:          '/ESSRT_2',
         thumb:       '/thumbs/essrt-2.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 3', 'Interactive'],
+        tags:        ['ESSRT', 'Page 3'],
         title:       'Electromagnetic Spectrum & Emission Spectra',
-        description: "Explore ESSRT page 3 interactively — jump to radio, visible light or X-rays, race two waves, fire photons at molecules, and read the emission spectra of six elements line by line.",
+        description: "Jump to radio, visible light or X-rays, race two waves, fire photons at molecules, and read the emission spectra of six elements line by line.",
         footerTags:  ['Wavelength', 'Frequency', 'Photon Energy'],
         to:          '/ESSRT_3',
         thumb:       '/thumbs/essrt-3.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 4', 'Interactive'],
+        tags:        ['ESSRT', 'Page 4'],
         title:       'H-R Diagram',
-        description: 'Explore ESSRT page 4 interactively — compare stars by temperature, luminosity, mass and main-sequence lifetime, with a Match ESSRT view and the printed page.',
+        description: 'Compare stars by temperature, luminosity, mass and main-sequence lifetime, with a Match ESSRT view and the printed page.',
         footerTags:  ['Luminosity', 'Spectral Class', 'Lifetime'],
         to:          '/earthandspace/hr-diagram',
         thumb:       '/thumbs/hrdiagram.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 5', 'Interactive'],
+        tags:        ['ESSRT', 'Page 5'],
         title:       'Life Cycles of Stars Model',
-        description: 'Explore ESSRT page 5 interactively — slide a star\'s mass to light its path, follow a Sun-like, massive or low-mass star through every stage, and see real images and true-scale models of each one.',
+        description: 'Slide a star\'s mass to light its path, follow a Sun-like, massive or low-mass star through every stage, and see real images and true-scale models of each one.',
         footerTags:  ['Stellar Evolution', 'Star Mass', 'Supernova'],
         to:          '/ESSRT_5',
         thumb:       '/thumbs/essrt-5.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Pages 6 & 7', 'Interactive'],
+        tags:        ['ESSRT', 'Pages 6 & 7'],
         title:       'Geologic History of NY State',
-        description: 'Explore ESSRT pages 6–7 interactively with zoom and overlay functions, as well as information about key index fossils.',
+        description: 'Zoom and overlay functions, as well as information about key index fossils.',
         footerTags:  ['Geologic Time', 'Fossils', 'New York State'],
         to:          '/ESSRT_6_7',
         thumb:       '/thumbs/essrt-6-7.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Pages 8, 9, 10', 'Interactive'],
+        tags:        ['ESSRT', 'Pages 8, 9, 10'],
         title:       'Bedrock | Resources | Landscape Regions',
-        description: 'Interactive versions of pages 8, 9 and 10. Zoom function, latitude/longitude toggle, "scrap paper" function for measuring distances, plus a digital topographic map of NY State.',
+        description: 'Zoom function, latitude/longitude toggle, "scrap paper" function for measuring distances, plus a digital topographic map of NY State.',
         footerTags:  ['Elevation', 'Latitude', 'Longitude'],
         to:          '/ESSRT_8_9_10',
         thumb:       '/thumbs/essrt-8-9-10.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 11', 'Interactive'],
+        tags:        ['ESSRT', 'Page 11'],
         title:       "Earth's Interior",
-        description: "Explore ESSRT page 11 interactively — drag a probe from the crust to the center to read each layer's density, pressure and temperature, morph the model to true scale, and trace seismic waves through the core.",
+        description: "Drag a probe from the crust to the center to read each layer's density, pressure and temperature, morph the model to true scale, and trace seismic waves through the core.",
         footerTags:  ["Earth's Layers", 'Lithosphere', 'Density'],
         to:          '/ESSRT_11',
         thumb:       '/thumbs/essrt-11.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 12', 'Interactive'],
+        tags:        ['ESSRT', 'Page 12'],
         title:       'Radiometric Dating & Hotspots',
-        description: 'Explore ESSRT page 12 interactively — follow the table and the map stop by stop, probe any sample age right on the printed table, compare half-lives and dating ranges, then watch the Hawaiian and Yellowstone chains build over a hotspot.',
+        description: 'Follow the table and the map stop by stop, probe any sample age right on the printed table, compare half-lives and dating ranges, then watch the Hawaiian and Yellowstone chains build over a hotspot.',
         footerTags:  ['Half-Life', 'Radiometric Dating', 'Hotspots'],
         to:          '/ESSRT_12',
         thumb:       '/thumbs/essrt-12.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 14', 'Interactive'],
+        tags:        ['ESSRT', 'Page 14'],
         title:       'Igneous Rock Composition',
-        description: 'Explore ESSRT page 14 interactively — drag a line across the composition chart to read each mineral\'s percentage, see the same minerals light up on Bowen\'s Reaction Series, measure each band top − bottom, and watch the rock\'s texture change from granite to peridotite.',
+        description: 'Drag a line across the composition chart to read each mineral\'s percentage, see the same minerals light up on Bowen\'s Reaction Series, measure each band top − bottom, and watch the rock\'s texture change from granite to peridotite.',
         footerTags:  ['Bowen\'s Reaction Series', 'Mineral Composition', 'Igneous Rocks'],
         to:          '/ESSRT_14',
         thumb:       '/thumbs/essrt-14.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 15', 'Interactive'],
+        tags:        ['ESSRT', 'Page 15'],
         title:       'Rock Cycle Infographic',
-        description: 'Explore ESSRT page 15 interactively — click any marker on the rock cycle diagram to unpack processes, structures and other important aspects of the rock cycle. Guided tour and rock types functions available.',
+        description: 'Click any marker on the rock cycle diagram to unpack processes, structures and other important aspects of the rock cycle. Guided tour and rock types functions available.',
         footerTags:  ['Igneous', 'Sedimentary', 'Metamorphic'],
         to:          '/ESSRT_15',
         thumb:       '/thumbs/essrt-15.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Pages 16 & 17', 'Interactive'],
+        tags:        ['ESSRT', 'Pages 16 & 17'],
         title:       'Mineral Identification',
-        description: 'Explore ESSRT pages 16–17 interactively — click any box to light its path through the flowchart, follow a mineral from Start Here step by step, key out a sample one test at a time, and compare hardness ranges against the Mohs scale and its tools.',
+        description: 'Click any box to light its path through the flowchart, follow a mineral from Start Here step by step, key out a sample one test at a time, and compare hardness ranges against the Mohs scale and its tools.',
         footerTags:  ['Mineral ID', 'Mohs Scale', 'Cleavage & Streak'],
         to:          '/ESSRT_16_17',
         thumb:       '/thumbs/essrt-16-17.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 18', 'Interactive'],
+        tags:        ['ESSRT', 'Page 18'],
         title:       'Weather Map Symbols',
-        description: 'Explore ESSRT page 18 interactively — read the printed station model one part at a time, build wind barbs, turn the wind, decode pressure codes, then build your own station model with every 2026 weather symbol.',
+        description: 'Read the printed station model one part at a time, build wind barbs, turn the wind, decode pressure codes, then build your own station model with every 2026 weather symbol.',
         footerTags:  ['Station Models', 'Weather Symbols', 'Pressure Codes'],
         to:          '/ESSRT_18',
         thumb:       '/thumbs/essrt-18.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 19', 'Interactive'],
+        tags:        ['ESSRT', 'Page 19'],
         title:       'Planetary Wind Belts',
-        description: 'Explore ESSRT page 19 interactively — follow a 14-stop tour that lights up each belt, cell and jet stream on both the map and the cross section, probe any latitude, read any wind arrow on a compass, then watch each stop in motion in the circulation model.',
+        description: 'Follow a 14-stop tour that lights up each belt, cell and jet stream on both the map and the cross section, probe any latitude, read any wind arrow on a compass, then watch each stop in motion in the circulation model.',
         footerTags:  ['Wind Belts', 'Pressure Belts', 'Jet Streams'],
         to:          '/ESSRT_19',
         thumb:       '/thumbs/essrt-19.webp',
         status:      'live',
       },
       {
-        tags:        ['ESSRT', 'Page 20', 'Interactive'],
+        tags:        ['ESSRT', 'Page 20'],
         title:       'Surface Ocean Currents',
-        description: 'Explore ESSRT page 20 interactively — trace each gyre around its ocean, color the key, lay the page 19 wind belts underneath and read any current\'s direction, then compare warm and cold currents with real ocean temperatures, coastal climates and drifting buoys.',
+        description: 'Trace each gyre around its ocean, color the key, lay the page 19 wind belts underneath and read any current\'s direction, then compare warm and cold currents with real ocean temperatures, coastal climates and drifting buoys.',
         footerTags:  ['Ocean Currents', 'Gyres', 'Warm & Cold Currents'],
         to:          '/ESSRT_20',
         thumb:       '/thumbs/essrt-20.webp',
@@ -160,7 +160,7 @@ export const ES_SECTIONS = [
         label: "Earth's Motions & the Sky",
         cards: [
           {
-            tags:        ['Seasons', 'Interactive'],
+            tags:        ['Seasons'],
             title:       'Angle of Insolation',
             description: 'Tilt a board under a flashlight, aim sunlight at a globe, and follow noon sunlight on Long Island through the year — measure how angle spreads energy over area.',
             footerTags:  ['Insolation', 'Intensity', 'Duration'],
@@ -169,7 +169,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Apparent Motion', 'Interactive'],
+            tags:        ['Apparent Motion'],
             title:       "The Sun's Path",
             description: "Watch the Sun trace its daily arc across a south-facing sky on the first day of each season at 41-degrees north and at the Arctic Circle.",
             footerTags:  ['Solar Altitude', 'Seasons'],
@@ -178,7 +178,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Seasons', 'Real Sun Data', 'Interactive'],
+            tags:        ['Seasons', 'Real Sun Data'],
             title:       'Sun Calendar',
             description: 'Sunrise, sunset, day length, noon sun angle and insolation for any place and year — with maps of every latitude through the year and a day-by-day calendar.',
             footerTags:  ['Duration of Insolation', 'Noon Sun Angle', 'Latitude'],
@@ -187,7 +187,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Seasons', 'Interactive'],
+            tags:        ['Seasons'],
             title:       'Seasons Explorer',
             description: 'Move Earth around its orbit and watch the direct rays sweep between the tropics, with noon Sun angle, daylight and intensity for any latitude. Change the axial tilt to see how the seasons respond.',
             footerTags:  ['Axial Tilt', 'Insolation', 'Solstices & Equinoxes'],
@@ -196,7 +196,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Apparent Motion', 'Interactive'],
+            tags:        ['Apparent Motion'],
             title:       'The Turning Sky',
             description: 'Take a virtual step outside on a Long Island night and watch the sky turn. Toggle between north-facing or south-facing views, and daily or yearly temporal scales.',
             footerTags:  ['Celestial Observation', 'Circumpolar Stars'],
@@ -205,7 +205,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Orbital Mechanics', 'Interactive'],
+            tags:        ['Orbital Mechanics'],
             title:       'Planetary Retrograde Motion',
             description: 'Watch apparent retrograde motion emerge from the geometry of orbits, and trace the looping path it draws across the sky.',
             footerTags:  ['Astronomy', 'Orbital Mechanics'],
@@ -214,7 +214,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ["Earth's Rotation", 'Interactive'],
+            tags:        ["Earth's Rotation"],
             title:       'Foucault Pendulum',
             description: 'Time-lapse a Foucault pendulum at any latitude and compare how fast, and which way, its swing turns from pole to equator.',
             footerTags:  ["Earth's Rotation", 'Latitude', 'Evidence'],
@@ -223,7 +223,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Human Impacts', 'Interactive'],
+            tags:        ['Human Impacts'],
             title:       'Light Pollution Explorer',
             description: 'Map the sky glow across Long Island, then compare your night sky with the Catskills and the darkest places on Earth.',
             footerTags:  ['Sky Glow', 'Limiting Magnitude', 'Milky Way'],
@@ -238,7 +238,7 @@ export const ES_SECTIONS = [
         label: 'The Earth–Moon System',
         cards: [
           {
-            tags:        ['Moon Motion', 'Interactive'],
+            tags:        ['Moon Motion'],
             title:       'Tracking the Moon',
             description: 'Follow the real Moon across a Long Island sky: watch it move west with the stars hour by hour, then hold the clock and watch it step east night to night as its phase changes. Prints a matching black-and-white horizon sheet.',
             footerTags:  ['Rotation', 'Revolution'],
@@ -247,7 +247,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Moon Phases', 'Interactive'],
+            tags:        ['Moon Phases'],
             title:       'Lunar Phase Simulator',
             description: 'Explore why we observe different moon phases over the course of a month, and discover why we always see the same side of the moon from Earth. Sync to Today button pulls up tonight\'s real phase.',
             footerTags:  ['Moon Phases', 'Tidal Locking'],
@@ -256,7 +256,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Lunar Cycle', 'Interactive'],
+            tags:        ['Lunar Cycle'],
             title:       'Sidereal vs Synodic Month',
             description: 'Why does a complete cycle of Moon phases take 29.5 days when the Moon orbits Earth in just 27.3 days? Explore the geometry behind the sidereal and synodic month through an animated orbital simulation.',
             footerTags:  ['Moon Phases', 'Orbital Mechanics'],
@@ -265,7 +265,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Tidal Forces', 'Interactive'],
+            tags:        ['Tidal Forces'],
             title:       'Tidal Locking',
             description: 'Why we only ever see one side of the Moon: steer a moon so one crater always faces its planet, watch tides brake a fast-spinning moon until it locks, see the bulges and twist that do it, then follow Earth\'s own slowing spin from Devonian corals to a far-future lock.',
             footerTags:  ['Tidal Locking', 'Rotation & Revolution'],
@@ -274,7 +274,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Tidal Forces', 'Interactive'],
+            tags:        ['Tidal Forces'],
             title:       'Tidal Rhythm',
             description: 'See why the Moon raises two tidal bulges, watch spring and neap tides emerge from the different alignment patterns of the Earth, Sun and Moon, and view real NOAA tide data from two Long Island stations.',
             footerTags:  ['Tides', 'Spring & Neap Tides'],
@@ -283,7 +283,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Eclipses', 'Interactive'],
+            tags:        ['Eclipses'],
             title:       'Eclipse Explorer',
             description: 'Why the Moon\'s shadow misses Earth most months: tilt the orbit, watch eclipse seasons line up twice a year, see every real new and full moon around today, and follow Saros families across 1,200 years.',
             footerTags:  ['Eclipse Seasons', 'Saros'],
@@ -298,7 +298,7 @@ export const ES_SECTIONS = [
         label: 'Gravity & Orbits',
         cards: [
           {
-            tags:        ['Gravity', 'Interactive'],
+            tags:        ['Gravity'],
             title:       'Gravity & Orbits',
             description: "Turn gravity off mid-orbit, change the Sun's mass, move Earth closer or farther, and launch it faster or slower. Then compare Newton's forces with Einstein's curved spacetime, and make the Sun vanish to see how fast gravity travels.",
             footerTags:  ['Inertia', 'Universal Gravitation', 'Spacetime'],
@@ -307,7 +307,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Triangulation', 'Interactive'],
+            tags:        ['Triangulation'],
             title:       "Kepler's Triangulation",
             description: "Plot Mars the way Kepler did. Mark Earth from the Sun and sight Mars from Earth on two dates one Mars year apart, then find Mars where the lines cross. Plot twelve real positions to rebuild Mars's whole orbit.",
             footerTags:  ['Heliocentric Longitude', 'Geocentric Longitude'],
@@ -316,7 +316,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Planet Formation', 'Interactive'],
+            tags:        ['Planet Formation'],
             title:       'Planet Formation',
             description: "Explore the stages of planet formation from a spiraling disk of debris that grows into a collection of spheres by accretion, eventually forming the solar system we recognize today.",
             footerTags:  ['Condensation', 'Accretion', 'Differentiation'],
@@ -325,7 +325,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ["Kepler's Laws", 'Interactive', '1 of 3'],
+            tags:        ["Kepler's Laws", '1 of 3'],
             title:       "Kepler's First Law",
             description: "Explore how eccentricity changes as the shape of planetary orbits range from nearly circular to highly elliptical. Change eccentricity, reveal geometry overlays for various properties, and animate the planet with realistic speed variation.",
             footerTags:  ["Ellipses", 'Eccentricity'],
@@ -334,7 +334,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ["Kepler's Laws", 'Interactive', '2 of 3'],
+            tags:        ["Kepler's Laws", '2 of 3'],
             title:       "Kepler's Second Law",
             description: "Discover why planets move faster near their star and slower far away. Click to sweep equal areas in equal times, compare wedges at different orbital positions, and watch the speed arrow change in real time.",
             footerTags:  ["Orbital Velocity", 'Equal Areas'],
@@ -343,7 +343,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ["Kepler's Laws", 'Interactive', '3 of 3'],
+            tags:        ["Kepler's Laws", '3 of 3'],
             title:       "Kepler's Third Law",
             description: "Race all planets simultaneously to see how orbital period changes as a function of distance from the Sun.",
             footerTags:  ["Planets", 'Orbital Period'],
@@ -352,7 +352,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Space Travel', 'Interactive'],
+            tags:        ['Space Travel'],
             title:       'Mission to Mars',
             description: "Launch a rover toward Mars by timing your departure just right to meet the target at the perfect location. Watch the rover sweep a real Hohmann transfer ellipse, and see exactly how many days a mistimed launch misses by.",
             footerTags:  ['Hohmann Transfer', 'Launch Windows'],
@@ -361,7 +361,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Gravity Game', 'Interactive'],
+            tags:        ['Gravity Game'],
             title:       'Flapstronaut',
             description: 'Guide your astronaut through the cosmos in this physics-based arcade challenge. Navigate gravitational fields and orbital hazards — how long can you survive?',
             footerTags:  ['Gravity', 'Space Physics'],
@@ -370,7 +370,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Natural Law', 'Interactive'],
+            tags:        ['Natural Law'],
             title:       'The Inverse Square Law',
             description: "Measure a campfire's heat, judge distance from a lantern's brightness, and test which force law fits the planets.",
             footerTags:  ['Radiant Heat', 'Standard Candles', 'Gravity', 'Orbits'],
@@ -385,7 +385,7 @@ export const ES_SECTIONS = [
         label: 'Milankovitch Cycles',
         cards: [
           {
-            tags:        ['Milankovitch Cycles', 'Interactive', '1 of 4'],
+            tags:        ['Milankovitch Cycles', '1 of 4'],
             title:       'Obliquity Explorer',
             description: 'Earth\'s tilt drifts between about 22° and 24.5° every ~41,000 years. Snap between minimum, today and maximum tilt to see how a bigger tilt brings stronger summer sunlight to 65°N — and whether last winter\'s snow survives. Then find where the tilt is heading now.',
             footerTags:  ['Axial Tilt', 'Milankovitch Cycles'],
@@ -394,7 +394,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Milankovitch Cycles', 'Interactive', '2 of 4'],
+            tags:        ['Milankovitch Cycles', '2 of 4'],
             title:       'Precession Explorer',
             description: 'Earth\'s axis wobbles like a spinning top, swinging the north star from Thuban to Polaris to Vega. Compare a perihelion in January (today) with one in June to see how the timing of closest approach changes northern summers on a ~23,000-year rhythm.',
             footerTags:  ['Axial Precession', 'Milankovitch Cycles'],
@@ -403,7 +403,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Milankovitch Cycles', 'Interactive', '3 of 4'],
+            tags:        ['Milankovitch Cycles', '3 of 4'],
             title:       'Eccentricity Explorer',
             description: 'Earth\'s orbit stretches from nearly circular to slightly oval over ~100,000 and ~405,000-year cycles. Snap between the lowest, today\'s and the highest eccentricity to see why it acts as the "volume knob" on precession\'s effect on summer sunlight.',
             footerTags:  ['Orbital Eccentricity', 'Milankovitch Cycles'],
@@ -412,7 +412,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Milankovitch Cycles', 'Interactive', '4 of 4'],
+            tags:        ['Milankovitch Cycles', '4 of 4'],
             title:       'The Stacked Signal',
             description: 'Add tilt, precession and eccentricity together to build the 65°N summer sunlight signal, switch each cycle on and off, then line it up against 450,000 years of Antarctic ice core temperatures — from the last warm period to the last ice age to today.',
             footerTags:  ['Milankovitch Cycles', 'Ice Ages'],
@@ -427,7 +427,7 @@ export const ES_SECTIONS = [
         label: 'Light & Spectra',
         cards: [
           {
-            tags:        ['EM Spectrum', 'Interactive'],
+            tags:        ['EM Spectrum'],
             title:       'Electromagnetic Spectrum',
             description: 'See how wavelength, frequency and energy are linked across the whole spectrum — race two waves, size them against real objects, and fire photons at molecules to see what one photon can do.',
             footerTags:  ['Wavelength', 'Frequency', 'Photon Energy'],
@@ -436,7 +436,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Spectroscopy', 'Interactive', '1 of 5'],
+            tags:        ['Spectroscopy', '1 of 5'],
             title:       'Spectral Analysis',
             description: 'Discover how every element leaves its own pattern of bright or dark lines on a spectrum — a fingerprint that provides information about the composition of stars and their motions.',
             footerTags:  ['Emission Spectra', 'Absorption Spectra'],
@@ -445,7 +445,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Spectroscopy', 'Interactive', '2 of 5'],
+            tags:        ['Spectroscopy', '2 of 5'],
             title:       'Doppler Shift Explorer',
             description: 'Set a star in motion toward or away from an observer and watch its entire spectral fingerprint shift together, and connect Doppler shift to how astronomers measure a star or galaxy\'s motion.',
             footerTags:  ['Redshift', 'Blueshift', 'Doppler Effect'],
@@ -454,7 +454,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Spectroscopy', 'Interactive', '3 of 5'],
+            tags:        ['Spectroscopy', '3 of 5'],
             title:       'Doppler Shift Challenge',
             description: 'Five spectra from five moving sources. Match each one to its element using the ESSRT reference patterns, then drag your reference into alignment.',
             footerTags:  ['Redshift', 'Blueshift', 'Spectral Lines'],
@@ -469,7 +469,7 @@ export const ES_SECTIONS = [
         label: 'Stars & Cosmology',
         cards: [
           {
-            tags:        ['Stellar Evolution', 'Interactive'],
+            tags:        ['Stellar Evolution'],
             title:       'The H-R Diagram',
             description: 'Plot stars by temperature and luminosity to see why the H-R Diagram is one of the most powerful tools in stellar astronomy.',
             footerTags:  ['Luminosity', 'Stellar Classification'],
@@ -478,7 +478,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Stellar Evolution', 'Interactive'],
+            tags:        ['Stellar Evolution'],
             title:       'Life Cycles of Stars',
             description: 'Follow a star of any of five masses across the H-R diagram from protostar to final fate, switch to true time to see how long each stage really lasts, or race all five to the present day.',
             footerTags:  ['Stellar Evolution', 'Nebula', 'Supernova'],
@@ -487,7 +487,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Stellar Evolution', 'Interactive'],
+            tags:        ['Stellar Evolution'],
             title:       'Life Cycles of Stars Model',
             description: 'Slide a star\'s mass and watch its path light up on the ESSRT model — from nebula to white dwarf, neutron star or black hole — with real images and true-scale comparisons.',
             footerTags:  ['Star Mass', 'Stellar Fate', 'Recycling'],
@@ -496,7 +496,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Nucleosynthesis', 'Interactive'],
+            tags:        ['Nucleosynthesis'],
             title:       'The Core Furnace',
             description: 'Compare the Sun with a 25-solar-mass star and watch each one stop. Fusion is shown nucleus by nucleus, from the proton–proton chain to the alpha ladder that builds iron — plus the 170,000-year journey the Sun’s energy takes to escape its own core.',
             footerTags:  ['Fusion', 'Stellar Mass', 'Supernova'],
@@ -505,7 +505,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['The Sun', 'Live Data', 'Interactive'],
+            tags:        ['The Sun', 'Live Data'],
             title:       'Solar Wavelengths Viewer',
             description: 'See today\'s Sun in X-rays, ultraviolet and visible light, slide a lens or wipe between any two wavelengths, replay the last 24 hours against the live X-ray record, and revisit five past events from a Mercury transit to an X9 flare.',
             footerTags:  ['EM Spectrum', 'Solar Atmosphere', 'Solar Flares'],
@@ -514,7 +514,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Cosmology', 'Interactive', '4 of 5'],
+            tags:        ['Cosmology', '4 of 5'],
             title:       "Hubble's Law Explorer",
             description: 'Stretch a simple row of galaxies and pick any one of them as home to observe the velocity-distance relationship, then build the real Hubble diagram yourself from five galaxy clusters.',
             footerTags:  ['Hubble Constant', 'Expanding Universe', 'Big Bang'],
@@ -523,7 +523,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Cosmology', 'Interactive', '5 of 5'],
+            tags:        ['Cosmology', '5 of 5'],
             title:       'Big Bang Model',
             description: 'Follow the universe from the Big Bang to today through every stage of the Regents model: watch a patch of space cool and build atoms, see the universe grow, and look out from the Milky Way to the cosmic microwave background.',
             footerTags:  ['Big Bang', 'CMB', 'Expanding Universe'],
@@ -532,7 +532,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Scale', 'Interactive'],
+            tags:        ['Scale'],
             title:       'Orders of Magnitude',
             description: 'Start at a four-square game at North Shore High School and zoom by factors of ten: out past the Moon, Sun, planets and stars to the edge of the observable universe, or in through a grain of quartz sand to a single proton.',
             footerTags:  ['Scientific Notation', 'Scale', 'Light-Year'],
@@ -556,7 +556,7 @@ export const ES_SECTIONS = [
         label: 'Weather Maps & Fronts',
         cards: [
           {
-            tags:        ['Air Masses', 'Fronts', 'Interactive'],
+            tags:        ['Air Masses', 'Fronts'],
             title:       'Air Masses',
             description: 'See where air masses form on a world map of real temperatures and dew points, follow them across North America as fronts appear where they meet, ride along as lakes, mountains and oceans change them, and replay the January 2014 arctic outbreak.',
             footerTags:  ['Source Regions', 'Air-Mass Modification'],
@@ -565,7 +565,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Polar Jet Stream', 'Interactive'],
+            tags:        ['Polar Jet Stream'],
             title:       'The Jet Stream',
             description: 'Explore how the polar jet stream is created by thermal gradients and how the position of ridges and troughs influence weather across North America. Adjust its amplitude, wavelength, and trough/ridge position and toggle between summer and winter',
             footerTags:  ['Polar Jet Stream', 'Upper-Level Winds'],
@@ -574,7 +574,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Fronts', 'Air Masses', 'Interactive'],
+            tags:        ['Fronts', 'Air Masses'],
             title:       'Anatomy of a Front',
             description: 'Watch cold, warm, stationary, and occluded boundaries in cross-section while a single weather station traces out its own temperature, dewpoint, pressure, and wind record as the front passes overhead.',
             footerTags:  ['Cold & Warm Fronts', 'Frontal Lifting'],
@@ -583,7 +583,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Surface Analysis', 'Interactive'],
+            tags:        ['Surface Analysis'],
             title:       'Find the Front',
             description: 'Use temperature, dewpoint, wind, and isobar clues across a surface weather map to draw where you think each frontal boundary lies, and check to see how well your front separates the air masses. Three maps to try.',
             footerTags:  ['Surface Analysis', 'Air Masses'],
@@ -592,7 +592,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Weather Map Symbols', 'Interactive'],
+            tags:        ['Weather Map Symbols'],
             title:       'Station Model Builder',
             description: 'Click any part of a station model and change it — every 2026 ESSRT weather symbol, the four pressure-trend symbols, wind barbs you can drag, and a live decode of the pressure codes.',
             footerTags:  ['Station Models', 'Weather Maps'],
@@ -601,7 +601,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Bermuda High', 'Hurricanes', 'Interactive'],
+            tags:        ['Bermuda High', 'Hurricanes'],
             title:       'Hurricane Steering Currents',
             description: 'Explore how upper-level atmospheric flow guides hurricane tracks — visualize how Bermuda High placement and strength can influence the path of tropical systems across the Atlantic basin.',
             footerTags:  ['Hurricanes', 'Steering Currents'],
@@ -616,7 +616,7 @@ export const ES_SECTIONS = [
         label: 'Air, Clouds & Precipitation',
         cards: [
           {
-            tags:        ['Atmosphere', 'Interactive'],
+            tags:        ['Atmosphere'],
             title:       'Layers of the Atmosphere',
             description: 'Climb from the ground to space through the troposphere, stratosphere, mesosphere and thermosphere. Follow the temperature, see where each band of sunlight is absorbed, sample the gas mix at any height, and restack the column by mass instead of height.',
             footerTags:  ['Atmosphere Layers', 'Temperature', 'Composition', 'Ozone'],
@@ -625,7 +625,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Air Density', 'Interactive'],
+            tags:        ['Air Density'],
             title:       'Atmospheric Density',
             description: 'Release a parcel of warm or humid air and weigh a cubic meter of it against the air around it, lift the divider between two air masses, and watch highs and lows form over warm and cool ground.',
             footerTags:  ['Air Density', 'Air Pressure', 'Air Masses'],
@@ -634,7 +634,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags: ['Clouds', 'Humidity', 'Interactive'],
+            tags: ['Clouds', 'Humidity'],
             title: 'Cloud Formation Lab',
             description: 'Fill beakers of air at different temperatures, spin a sling psychrometer and read the ESSRT charts, then lift a parcel of air until it cools to its dew point and a cloud forms.',
             footerTags: ['Dew Point', 'Relative Humidity', 'Cloud Base'],
@@ -644,7 +644,7 @@ export const ES_SECTIONS = [
             status: 'live',
           },
           {
-            tags:        ['Precipitation Types', 'Fronts', 'Interactive'],
+            tags:        ['Precipitation Types', 'Fronts'],
             title:       'Snow, Sleet & Freezing Rain',
             description: 'Drop a snowflake through a temperature profile and watch it melt, refreeze or stay frozen on the way down — then follow an advancing warm front as Philadelphia, New York, Islip, Hartford and Albany change from snow to sleet to freezing rain to rain.',
             footerTags:  ['Thermal Profiles', 'Warm Fronts'],
@@ -653,7 +653,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Contrails', 'Saturation', 'Interactive'],
+            tags:        ['Contrails', 'Saturation'],
             title:       'Contrails',
             description: 'Mix hot jet exhaust with frigid air at cruising altitude and see when a contrail forms, why some vanish in seconds while others linger, and how lasting trails spread into sheets of cirrus.',
             footerTags:  ['Mixing Line', 'Ice Saturation'],
@@ -662,7 +662,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Scattering', 'Interactive'],
+            tags:        ['Scattering'],
             title:       'Sky Color',
             description: 'Lower the Sun from noon to twilight and watch the sky change color, then compare a clear Long Island day, the June 2023 wildfire smoke, Mars, and a world with no air.',
             footerTags:  ['Scattering', 'Path Length', 'Sunsets'],
@@ -671,7 +671,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Radiation', 'Clouds', 'Interactive'],
+            tags:        ['Radiation', 'Clouds'],
             title:       'Radiational Cooling',
             description: 'Watch infrared escape to space on a clear night and bounce back off clouds, see a calm night build an inversion that wind stirs away, then compare real nights across Long Island and sand, lawn and pavement under the same sky.',
             footerTags:  ['Infrared', 'Cloud Cover', 'Inversions'],
@@ -680,7 +680,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Albedo', 'Human Impact', 'Interactive'],
+            tags:        ['Albedo', 'Human Impact'],
             title:       'Urban Heat Island',
             description: 'Put asphalt, white roofs, grass, artificial turf, trees and a pond side by side in the July sun and watch where the sunlight goes, follow a model city through a day and night with a thermal camera, try white roofs, cool pavement and trees, then explore real satellite heat maps of New York City and Long Island.',
             footerTags:  ['Albedo', 'Surface vs Air Temperature', 'Cooling Solutions'],
@@ -689,7 +689,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Air Density', 'Baseball', 'Interactive'],
+            tags:        ['Air Density', 'Baseball'],
             title:       'Homerun Derby Simulator',
             description: 'Step up to the plate and discover how altitude, air density, and temperature determine how far a baseball travels. Hit the ball and watch atmospheric physics decide if it clears the fence — with real MLB stadium dimensions from Fenway to Coors Field.',
             footerTags:  ['Air Density', 'Altitude', 'Atmospheric Physics'],
@@ -704,7 +704,7 @@ export const ES_SECTIONS = [
         label: 'Global Circulation',
         cards: [
           {
-            tags:        ['Atmospheric Circulation', 'Interactive'],
+            tags:        ['Atmospheric Circulation'],
             title:       'The Coriolis Effect',
             description: 'Observe how movement in a rotating frame causes changes in the trajectory of objects traveling over long distances and influences storm circulation patterns.',
             footerTags:  ['Coriolis Effect', 'Rotating Reference Frames'],
@@ -713,27 +713,27 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Global Circulation', 'Interactive'],
+            tags:        ['Global Circulation'],
             title:       'Planetary Wind Belts',
-            description: 'Drag a latitude marker across either view, release a parcel and watch it close its loop around a Hadley, Ferrel or polar cell. Includes the interactive ESSRT page 19.',
+            description: 'Drag a latitude marker across either view, release a parcel and watch it close its loop around a Hadley, Ferrel or polar cell. Includes ESSRT page 19.',
             footerTags:  ['Trade Winds & Westerlies', 'Jet Streams'],
             to:          '/ESSRT_19?step=rot',
             thumb:       '/thumbs/planetary-wind-belts.webp',
             status:      'live',
           },
           {
-            tags:        ['Ocean Circulation', 'Interactive'],
+            tags:        ['Ocean Circulation'],
             title:       'Surface Ocean Currents',
-            description: 'Watch the real ocean move with NOAA drifting-buoy currents, release your own drifters, see how winds and coastlines build a gyre, and compare coastal climates beside warm and cold currents. Includes the interactive ESSRT page 20.',
+            description: 'Watch the real ocean move with NOAA drifting-buoy currents, release your own drifters, see how winds and coastlines build a gyre, and compare coastal climates beside warm and cold currents. Includes ESSRT page 20.',
             footerTags:  ['Gyres', 'Gulf Stream', 'Coastal Climate'],
             to:          '/ESSRT_20?tab=real',
             thumb:       '/thumbs/ocean-currents.webp',
             status:      'live',
           },
           {
-            tags:        ['ENSO', 'Ocean–Atmosphere', 'Interactive'],
+            tags:        ['ENSO', 'Ocean–Atmosphere'],
             title:       'ENSO Cycle Explainer',
-            description: 'Interactive simulation of the ocean–atmosphere mechanism behind El Niño and La Niña — from westerly wind burst to Kelvin wave propagation, thermocline response, and Walker Circulation shift. Includes the full ENSO cycle through La Niña.',
+            description: 'Simulates the ocean–atmosphere mechanism behind El Niño and La Niña — from westerly wind burst to Kelvin wave propagation, thermocline response, and Walker Circulation shift. Includes the full ENSO cycle through La Niña.',
             footerTags:  ['El Niño', 'La Niña'],
             to:          '/earthandspace/kelvin-wave-explainer',
             thumb:       '/thumbs/kelvin-wave-explainer.webp',
@@ -746,7 +746,7 @@ export const ES_SECTIONS = [
         label: 'Climate',
         cards: [
           {
-            tags:        ['Climographs', 'Real Data', 'Interactive'],
+            tags:        ['Climographs', 'Real Data'],
             title:       'Climographs',
             description: 'Monthly temperature and precipitation normals for 300+ U.S. cities. Compare two climates on the same axes, explore Köppen types and temperature ranges on a map, load contrast pairs for each climate factor, or guess a mystery city from its climograph.',
             footerTags:  ['Factors Affecting Climate', 'Köppen Types', 'Mystery City'],
@@ -755,7 +755,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Greenhouse Gases', 'Real Data', 'Interactive'],
+            tags:        ['Greenhouse Gases', 'Real Data'],
             title:       'Greenhouse Gas Tracker',
             description: 'Measured carbon dioxide, methane, nitrous oxide and water vapor from 1979 to this month, with ice-core records back 800,000 years and the heat-trapping effect of each gas.',
             footerTags:  ['Greenhouse Effect', 'Ice Cores', 'Water Vapor'],
@@ -779,7 +779,7 @@ export const ES_SECTIONS = [
         label: 'Minerals & Rocks',
         cards: [
           {
-            tags:        ['Minerals', 'Interactive'],
+            tags:        ['Minerals'],
             title:       'Mineral Properties Lab',
             description: 'Streak, scratch, crack open and test real-looking hand samples, then identify unknowns with the ESSRT mineral flowchart.',
             footerTags:  ['Mineral ID', 'Hardness', 'Cleavage & Fracture'],
@@ -788,16 +788,16 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Minerals', 'ESSRT', 'Interactive'],
+            tags:        ['Minerals', 'ESSRT'],
             title:       'Mineral Identification Key',
-            description: 'Key out a mineral one test at a time — luster, hardness against glass, cleavage, streak — with photos of every mineral on the ESSRT flowchart. Includes the interactive ESSRT pages 16–17.',
+            description: 'Key out a mineral one test at a time — luster, hardness against glass, cleavage, streak — with photos of every mineral on the ESSRT flowchart. Includes ESSRT pages 16–17.',
             footerTags:  ['Mineral ID', 'Flowchart', 'Mohs Scale'],
             to:          '/ESSRT_16_17?tab=key',
             thumb:       '/thumbs/mineral-identification.webp',
             status:      'live',
           },
           {
-            tags:        ['Igneous Rocks', 'Interactive'],
+            tags:        ['Igneous Rocks'],
             title:       'Igneous Crystallization Simulator',
             description: 'Explore how cooling rate and magma composition control crystal size and rock texture in igneous systems.',
             footerTags:  ['Crystal Growth', 'Rock Texture'],
@@ -806,7 +806,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Igneous Rocks', 'Interactive'],
+            tags:        ['Igneous Rocks'],
             title:       "Bowen's Reaction Series Simulator",
             description: "Visualize how magma cools and minerals crystallize in sequence, tracing both the discontinuous and continuous reaction series to predict igneous rock type.",
             footerTags:  ['Mineral Crystallization', 'Igneous Rocks'],
@@ -815,7 +815,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Metamorphic Rocks', 'Interactive'],
+            tags:        ['Metamorphic Rocks'],
             title:       'Metamorphic Transformation Simulator',
             description: 'Apply heat and pressure to parent rocks and watch mineralogy shift through metamorphic grades — from shale to slate, phyllite, schist, and gneiss.',
             footerTags:  ['Metamorphism', 'Rock Cycle'],
@@ -824,7 +824,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Contact Metamorphism', 'Interactive'],
+            tags:        ['Contact Metamorphism'],
             title:       'Contact Metamorphism Explorer',
             description: 'Intrude a dike, sill, laccolith or stock into layered sedimentary rock and watch the aureole grow as heat conducts outward.',
             footerTags:  ['Contact Aureole', 'Hornfels', 'Intrusions'],
@@ -839,7 +839,7 @@ export const ES_SECTIONS = [
         label: 'Weathering, Erosion & Deposition',
         cards: [
           {
-            tags:        ['Weathering', 'Interactive'],
+            tags:        ['Weathering'],
             title:       'Weathering & the Goldich Series',
             description: "Watch minerals weather away against ESSRT p. 14's Bowen's chart, test freezing water and rain on rock, follow dissolved rock to the sea and a Long Island olivine beach, and grow a soil.",
             footerTags:  ['Goldich Series', 'Weathering', 'Soil'],
@@ -848,7 +848,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Erosion & Deposition', 'Interactive', '1 of 3'],
+            tags:        ['Erosion & Deposition', '1 of 3'],
             title:       'Sediment Transport',
             description: 'Step the current up in a flume and watch clay, sand, pebbles and boulders start to roll, bounce and ride in suspension — then read the same grains on the velocity vs. grain size chart.',
             footerTags:  ['Stream Velocity', 'Particle Size', 'Erosion'],
@@ -857,7 +857,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Erosion & Deposition', 'Interactive', '2 of 3'],
+            tags:        ['Erosion & Deposition', '2 of 3'],
             title:       'Deposition & Sorting',
             description: 'Race grains of different size, shape and density down a settling column, build graded beds, then send five floods from the mountains to a lake and watch the deposit sort itself from boulders to clay.',
             footerTags:  ['Vertical Sorting', 'Horizontal Sorting', 'Deltas'],
@@ -866,7 +866,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Erosion & Deposition', 'Interactive', '3 of 3'],
+            tags:        ['Erosion & Deposition', '3 of 3'],
             title:       'River Landscapes',
             description: 'Cut a V-shaped mountain valley over 200,000 years and time a float between flags, then watch a meandering river migrate across its floodplain, undercut its banks and leave oxbow lakes behind.',
             footerTags:  ['V-Shaped Valleys', 'Meanders', 'Floodplains'],
@@ -875,7 +875,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Glacial Landforms', 'Interactive', '1 of 2'],
+            tags:        ['Glacial Landforms', '1 of 2'],
             title:       'Building Long Island',
             description: 'Watch the ice sheet push to the Ronkonkoma Moraine 22,000 years ago, pull back to build the Harbor Hill Moraine, leave kettles and Glacial Lake Connecticut behind as it melts, then follow the rising sea into Long Island Sound. Map, cross-section and angled views, plus close-ups of moraines, outwash, kettles and erratics.',
             footerTags:  ['Moraines', 'Ice Sheets', 'Sea Level'],
@@ -884,7 +884,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Glacial Landforms', 'Interactive', '2 of 2'],
+            tags:        ['Glacial Landforms', '2 of 2'],
             title:       'Long Island Glacial Terrain',
             description: 'Zoom from the continental shelf down to 1 m lidar to trace the Harbor Hill and Ronkonkoma moraines, the outwash plain, kettles and meltwater channels. Switch to the Landforms view, drop sea level to the last glacial maximum, and draw elevation profiles.',
             footerTags:  ['Moraines', 'Kettles', 'Outwash Plain'],
@@ -909,7 +909,7 @@ export const ES_SECTIONS = [
             status:       'live',
           },
           {
-            tags:        ["Earth's Interior", 'Interactive'],
+            tags:        ["Earth's Interior"],
             title:       "Earth's Interior Model",
             description: 'Probe Earth layer by layer from crust to inner core, compare what the layers are made of with how they behave, and see where magma really comes from.',
             footerTags:  ['Lithosphere', 'Asthenosphere', 'Core'],
@@ -918,7 +918,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Subduction', 'Interactive'],
+            tags:        ['Subduction'],
             title:       'Subduction Zone Explorer',
             description: 'Simulate the collision of oceanic and continental plates — visualize subduction, trench formation, volcanic arcs, and the geologic features that emerge at convergent boundaries.',
             footerTags:  ['Plate Tectonics', 'Subduction'],
@@ -927,7 +927,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Seafloor Spreading', 'Interactive'],
+            tags:        ['Seafloor Spreading'],
             title:       'Seafloor Spreading Simulator',
             description: 'Watch new oceanic crust form at mid-ocean ridges as magma upwells, cools, and spreads outward — visualizing the mechanism behind continental drift and magnetic stripe patterns.',
             footerTags:  ['Plate Tectonics', 'Mid-Ocean Ridge'],
@@ -936,9 +936,9 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Plate Tectonics', 'Interactive'],
+            tags:        ['Plate Tectonics'],
             title:       'Hotspots & Hotspot Tracks',
-            description: 'Find which of the 19 ESSRT hotspots sit on, near or far from a plate boundary, read the dated volcanoes along five hotspot tracks, then watch the Hawaiian–Emperor chain and the Yellowstone track build as the plate moves. Includes the interactive ESSRT page 12.',
+            description: 'Find which of the 19 ESSRT hotspots sit on, near or far from a plate boundary, read the dated volcanoes along five hotspot tracks, then watch the Hawaiian–Emperor chain and the Yellowstone track build as the plate moves. Includes ESSRT page 12.',
             footerTags:  ['Hotspots', 'Plate Motion', 'Hawaiian–Emperor Chain'],
             to:          '/ESSRT_12?tab=hotspots',
             thumb:       '/thumbs/hotspots.webp',
@@ -951,7 +951,7 @@ export const ES_SECTIONS = [
         label: 'Geologic Time',
         cards: [
           {
-            tags:        ['Radioactive Decay', 'Interactive'],
+            tags:        ['Radioactive Decay'],
             title:       'Radioactive Decay Simulator',
             description: 'Watch atoms of any ESSRT page 12 isotope decay against Earth\'s age, then date real samples — from Ötzi the Iceman to the oldest zircon on Earth — by picking the right clock and reading its decay curve.',
             footerTags:  ['Radiometric Dating', 'Half-Life', 'Isotopes'],
@@ -960,7 +960,7 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Radiometric Dating', 'ESSRT', 'Interactive'],
+            tags:        ['Radiometric Dating', 'ESSRT'],
             title:       'Radiometric Dating',
             description: 'The radioactive decay data from ESSRT page 12 — probe any sample age right on the printed table and compare half-lives and dating ranges.',
             footerTags:  ['Half-Life', 'Radiometric Dating', 'Isotopes'],
@@ -969,9 +969,9 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
-            tags:        ['Geologic Time', 'ESSRT', 'Interactive'],
+            tags:        ['Geologic Time', 'ESSRT'],
             title:       'Geologic History of NY State',
-            description: 'Explore ESSRT pages 6–7 interactively with zoom and overlay functions, as well as information about key index fossils.',
+            description: 'ESSRT pages 6–7 with zoom and overlay functions, as well as information about key index fossils.',
             footerTags:  ['Geologic Time', 'Fossils', 'New York State'],
             to:          '/ESSRT_6_7',
             thumb:       '/thumbs/essrt-6-7.webp',
@@ -989,7 +989,7 @@ export const ES_SECTIONS = [
     accent: ES_ACCENT.review,
     cards: [
       {
-        tags:        ['Review', 'Interactive'],
+        tags:        ['Review'],
         title:       'Vocabulary',
         description: 'Study each chapter\'s vocabulary with spaced-repetition flashcards, Regents-style fill-in-the-blank, and quick sorting rounds for the words students mix up.',
         footerTags:  ['Flashcards', 'Best Word', 'Which One?'],

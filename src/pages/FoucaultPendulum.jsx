@@ -17,7 +17,7 @@ export default function FoucaultPendulum() {
 
   src/pages/EarthAndSpace.jsx — append to the Astronomy › Observing the Sky subgroup's cards:
     {
-      tags:        ['Earth\'s Rotation', 'Interactive'],
+      tags:        ['Earth\'s Rotation'],
       title:       'Foucault Pendulum',
       description: 'Time-lapse a Foucault pendulum at any latitude and compare how fast, and which way, its swing turns from pole to equator.',
       footerTags:  ['Earth\'s Rotation', 'Latitude', 'Evidence'],
