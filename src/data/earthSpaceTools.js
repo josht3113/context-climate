@@ -634,6 +634,15 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Wind', 'Air Pressure'],
+            title:       'Sea & Land Breezes',
+            description: 'Heat sand and water under the same sun, follow a coastline through a clear, calm day and night with isobars, highs and lows and wind flags, then replay a real sea-breeze day on Long Island from satellite and Islip’s hourly reports.',
+            footerTags:  ['Specific Heat', 'Air Pressure', 'Sea Breeze'],
+            to:          '/earthandspace/sea-land-breezes',
+            thumb:       '/thumbs/sea-land-breezes.webp',
+            status:      'live',
+          },
+          {
             tags: ['Clouds', 'Humidity'],
             title: 'Cloud Formation Lab',
             description: 'Fill beakers of air at different temperatures, spin a sling psychrometer and read the ESSRT charts, then lift a parcel of air until it cools to its dew point and a cloud forms.',
