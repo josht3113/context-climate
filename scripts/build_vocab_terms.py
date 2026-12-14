@@ -30,6 +30,8 @@ CHAPTERS = [
     (4, "Solar System & Orbits", ["Objects in the Solar System", "How the Solar System Formed", "Gravity: Two Models",
                                   "Kepler’s Laws & Eccentricity", "Putting It Together"]),
     (5, "The Earth–Moon System", ["The Moon’s Motions", "Phases of the Moon", "Eclipses", "Tides", "The Moon’s Origin & Craters"]),
+    (6, "Stars & the Universe", ["The Sun’s Energy", "The Variable Sun", "The Electromagnetic Spectrum", "Spectra",
+                                 "Life Cycles of Stars", "Redshift & the Expanding Universe", "The Big Bang"]),
 ]
 
 # Tool link name (as typed in the Sheet) -> route on contextclimate.io
@@ -58,6 +60,11 @@ TOOLS = {
     "Tidal Locking": "/earthandspace/tidal-locking",
     "Tidal Rhythm": "/earthandspace/tidal-rhythm",
     "Eclipse Explorer": "/earthandspace/eclipse-explorer",
+    "Spectral Analysis": "/earthandspace/spectral-fingerprint-lab",
+    "Life Cycles of Stars": "/earthandspace/stellar-life-cycles",
+    "Doppler Shift Explorer": "/earthandspace/doppler-shift-explorer",
+    "Hubble’s Law Explorer": "/earthandspace/hubbles-law-explorer",
+    "Big Bang Model": "/earthandspace/big-bang-model",
 }
 
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
