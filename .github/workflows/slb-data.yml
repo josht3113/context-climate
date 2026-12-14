@@ -1,0 +1,67 @@
+# One-off data job for the Sea & Land Breezes tool. Runs on pushes that touch the
+# SLB data scripts and commits its outputs back to the branch that triggered it.
+
+name: Sea & Land Breezes data
+
+on:
+  push:
+    paths:
+      - 'scripts/slb_*.py'
+      - 'scripts/slb_config.json'
+      - '.github/workflows/slb-data.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: slb-data-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install numpy requests pillow h5py s3fs
+
+      - name: Run
+        timeout-minutes: 75
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p data/slb
+          STAGE=$(python3 -c "import json;print(json.load(open('scripts/slb_config.json'))['stage'])")
+          echo "Stage: $STAGE"
+          if [ "$STAGE" = "done" ]; then
+            echo "Nothing to run."; exit 0
+          elif [ "$STAGE" = "goes2" ]; then
+            cd scripts && python3 slb_goes2.py 2>&1 | tee ../data/slb/goes2.log; cd ..
+          elif [ "$STAGE" = "candidates" ]; then
+            python3 scripts/slb_candidates.py 2>&1 | tee data/slb/candidates.log
+          else
+            python3 scripts/slb_fetch.py 2>&1 | tee data/slb/fetch.log
+          fi
+
+      - name: Commit and push
+        if: always()
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data/slb 2>/dev/null || true
+          git add -A public/slb-goes public/slb-longisland.json 2>/dev/null || true
+          if git diff --cached --quiet; then echo "No change."; exit 0; fi
+          git commit -m "Sea & Land Breezes data ($(date -u +%Y-%m-%d))"
+          for attempt in 1 2 3; do
+            if git pull --rebase --autostash origin "${{ github.ref_name }}" && git push origin HEAD:"${{ github.ref_name }}"; then exit 0; fi
+            sleep 6
+          done
+          exit 1
