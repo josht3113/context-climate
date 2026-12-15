@@ -430,7 +430,8 @@ function drawHeat(c,W,H){
   // shared sky
   c.save(); rr(c,0,0,W,L.sh,6); c.clip();
   skyGrad(c,0,0,W,surfY,el); stars(c,0,0,W,surfY,el,3);
-  const sp=sunXY(h,0,0,W,surfY*0.92);
+  const R=sunRay(h), yS=Math.max(24,surfY*(0.9-0.75*clamp(Math.sin(R.el)/Math.sin(72.6*Math.PI/180),0,1)));
+  const sp={x:clamp(W/2-(R.dx/Math.max(0.05,R.dy))*(surfY-yS),24,W-24), y:yS, el, R};
   if(sp.el<-0.05&&h>18||h<5) drawMoon(c,W*0.8,surfY*0.18,9,clamp((-sp.el-0.05)/0.15,0,1));
   drawSun(c,sp,11);
   c.restore();
@@ -440,10 +441,22 @@ function drawHeat(c,W,H){
     c.restore(); c.strokeStyle='rgba(232,228,217,0.16)'; c.lineWidth=1; rr(c,P.x+0.5,P.y+0.5,P.w-1,P.h-1,6); c.stroke(); }
   drawHeatGraph(c,{x:10,y:L.gy,w:W-20,h:L.gh});
 }
-function beams(c,sp,x0,x1,yTop,yBot,a){ if(sp.el<=0.02) return; const n=5;
-  for(let i=0;i<n;i++){ const xb=lerp(x0,x1,(i+0.5)/n), g=c.createLinearGradient(sp.x,sp.y,xb,yBot);
-    g.addColorStop(0,'rgba(255,240,190,0)'); g.addColorStop(0.35,'rgba(255,240,190,'+0.09*a+')'); g.addColorStop(1,'rgba(255,240,190,'+0.20*a+')');
-    c.strokeStyle=g; c.lineWidth=7; c.beginPath(); c.moveTo(sp.x,sp.y); c.lineTo(xb,yBot); c.stroke(); } }
+/* sunlight: parallel rays. Direction = the sun's direction projected onto the view (east on the left). */
+function sunRay(h){ const el=HEAT.sunElev(h), az=HEAT.sunAz(h)*Math.PI/180;
+  const dx=Math.sin(az)*Math.cos(el), dy=Math.sin(el), L=Math.hypot(dx,dy)||1;
+  return {dx:dx/L, dy:dy/L, el, k:clamp(Math.sin(el)*1.8,0,1)}; }
+const RAYSTEP=46;
+function parallelRays(c,R,P,surfY,mode,dy_){ if(R.el<=0.02) return; const t=R.dx/R.dy, top=P.y;
+  // rays are placed on a grid that is fixed across the whole stage, so both panels get identical, parallel light
+  const xOff=t*(surfY-top), first=Math.floor((P.x-Math.max(0,xOff)-RAYSTEP)/RAYSTEP)*RAYSTEP;
+  for(let xb=first;xb<=P.x+P.w+Math.max(0,-xOff)+RAYSTEP;xb+=RAYSTEP){ const xt=xb-xOff;
+    const g=c.createLinearGradient(xt,top,xb,surfY); g.addColorStop(0,'rgba(255,240,190,'+0.06*R.k+')'); g.addColorStop(1,'rgba(255,240,190,'+0.30*R.k+')');
+    if(mode==='air'){ c.strokeStyle=g; c.lineWidth=4; c.lineCap='butt'; c.beginPath(); c.moveTo(xt,top); c.lineTo(xb,surfY); c.stroke(); }
+    if(mode==='air'&&Math.round(xb/RAYSTEP)%2===0){ const ay=surfY-26, ax=xb-t*26; arrow(c,ax-R.dx*12,ay-R.dy*12,ax,ay,'rgba(255,240,190,'+0.75*R.k+')',2,9); }
+    if(mode==='water'){ // refracted below the surface (water bends light toward the vertical), fading with depth
+      const sa=Math.abs(R.dx), sw=sa/1.33, tw=Math.sign(R.dx)*sw/Math.sqrt(1-sw*sw), d=dy_(14)-surfY;
+      const gw=c.createLinearGradient(xb,surfY,xb+tw*d,surfY+d); gw.addColorStop(0,'rgba(220,240,255,'+0.32*R.k+')'); gw.addColorStop(1,'rgba(220,240,255,0)');
+      c.strokeStyle=gw; c.lineWidth=6; c.beginPath(); c.moveTo(xb,surfY); c.lineTo(xb+tw*d,surfY+d); c.stroke(); } } }
 function thermometer(c,x,yTop,len,tc,lo,hi){ // vertical thermometer, bulb at bottom
   const f=clamp((tc-lo)/(hi-lo),0,1);
   c.fillStyle='rgba(240,240,236,0.92)'; rr(c,x-4,yTop,8,len,4); c.fill();
@@ -458,15 +471,14 @@ function drawRealPanel(c,P,s,D,surfY,sp,t){
   const isS=s===0, ts=isS?D.ts:D.tw, ta=isS?D.as:D.aw, base=heatData()[0];
   const prof=isS?D.sand:D.sea, base0=isS?base.sand:base.sea, zs=isS?HEAT.SZ:HEAT.OZ, zmax=isS?0.6:24, bot=P.y+P.h;
   const dy=z=>surfY+(bot-surfY-14)*z/zmax;
-  // sun beams: stop at the sand, go into the water
-  beams(c,sp,P.x+P.w*0.15,P.x+P.w*0.85,0,surfY,1);
+  // sunlight: parallel rays; they stop at the sand and continue, bent, into the water
+  parallelRays(c,sp.R,P,surfY,'air',dy);
   // subsurface temperature
   for(let i=0;i<prof.length;i++){ const z0=i?(zs[i-1]+zs[i])/2:0, z1=i<prof.length-1?(zs[i]+zs[i+1])/2:zmax*1.5; if(z0>zmax) break;
     c.fillStyle=tColor(prof[i]); c.fillRect(P.x,dy(z0),P.w,Math.ceil(dy(Math.min(z1,zmax*1.2))-dy(z0))+1); }
   if(isS){ c.fillStyle='rgba(255,255,255,0.09)'; for(let i=0;i<260;i++) c.fillRect(P.x+hash(i)*P.w,surfY+hash(i+99)*(bot-surfY),1.5,1.5); }
-  else { // light reaching down, waves stirring the top
-    if(sp.el>0.02){ for(let i=0;i<7;i++){ const x=P.x+P.w*(0.1+0.8*hash(i+3)), g=c.createLinearGradient(0,surfY,0,dy(14));
-      g.addColorStop(0,'rgba(220,240,255,'+0.20*clamp(Math.sin(sp.el)*1.6,0,1)+')'); g.addColorStop(1,'rgba(220,240,255,0)'); c.fillStyle=g; c.fillRect(x-6,surfY,12,dy(14)-surfY); } }
+  else { // light reaching down (bent at the surface), waves stirring the top
+    parallelRays(c,sp.R,P,surfY,'water',dy);
     c.strokeStyle='rgba(235,245,255,0.30)'; c.lineWidth=1.4;
     for(let i=0;i<9;i++){ const cx=P.x+P.w*hash(i*5+2), cy=dy(0.6+5*hash(i*3+1)), r=6+5*hash(i), a0=t*1.3+i;
       c.beginPath(); c.arc(cx,cy,r,a0,a0+4.2); c.stroke(); } }
