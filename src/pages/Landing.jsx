@@ -97,7 +97,7 @@ export default function Landing() {
             alt="ContextClimate"
             className={styles.logo}
             width="660"
-            height="186"
+            height="138"
           />
         </h1>
         <p className={styles.tagline}>Weather and climate in context, and the Earth and space science behind it.</p>
