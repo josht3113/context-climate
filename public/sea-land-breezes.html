@@ -524,9 +524,13 @@ function secGeom(R){ const ax={l:46,r:14,t:8,b:28}, ground=Math.max(18,Math.min(
   return {x0,x1,yg,top,bot:yg+ground,X,Z,K,exv,R}; }
 const isLand=km=>st.exp==='land'||(st.exp==='coast'&&km>0);
 /* animation clock (dashes, parcels) — advanced by the loop and by exports */
-let ANIM=0;
-function stepTracers(dt){ ANIM+=dt; }
-function seedTracers(){ ANIM=0; }
+let ANIM=0, PH=0, DASH=0;
+const cellSpeed=C=>clamp(Math.abs(C.B)/3000,0,1);                 // 0…1 with the breeze's strength
+function stepTracers(dt){ ANIM+=dt; if(!MD||st.exp!=='coast') return; const C=cellGeom(fieldsAt(st.u,st.exp)); if(!C) return;
+  const k=cellSpeed(C), dir=C.sea?1:-1;
+  PH+=dt*dir*(0.04+0.045*k);                                       // loop turns per second: one trip every ~12–25 s
+  DASH+=dt*dir*(12+18*k); }                                        // dash drift, px per second
+function seedTracers(){ ANIM=0; PH=0; DASH=0; }
 /* the circulation cell, drawn as a textbook loop placed and sized by the model:
    strength and direction from ψ = ∫u dz at the shore, depth of the onshore (or offshore) layer from ψ's peak,
    rising side where the model's air rises, sinking side across the shore */
@@ -572,7 +576,12 @@ function buildCellTL(){ const n=145, raw=[];
     return {tl, last:cur}; };
   let out=pass(null);
   if(wrap){ const end=out.last; out=pass({ep:ep[0], sea:end.sea, xr:end.xr, ztop:end.ztop}); }
-  CELLTL=out.tl; }
+  const tl=out.tl, step=1/9;                                       // 90 min from nothing to full, and back
+  for(let j=0;j<n;j++){ const startsHere=j===0?!wrap:tl[j-1].ep!==tl[j].ep, prev=startsHere?0:(j===0?tl[n-1].alpha:tl[j-1].alpha);
+    tl[j].alpha=Math.min(tl[j].alpha,prev+step); }
+  for(let j=n-1;j>=0;j--){ const endsHere=j===n-1?!wrap:tl[j+1].ep!==tl[j].ep, next=endsHere?0:(j===n-1?tl[0].alpha:tl[j+1].alpha);
+    tl[j].alpha=Math.min(tl[j].alpha,next+step); }
+  CELLTL=tl; }
 function cellGeom(F){ if(st.exp!=='coast'||!MD) return null; if(!CELLTL) buildCellTL();
   const f=clamp(st.u,0,24)*6, j=Math.min(143,Math.floor(f)), g=f-j, A=CELLTL[j], Bq=CELLTL[j+1];
   let T; if(A.ep===Bq.ep) T={sea:A.sea, B:lerp(A.B,Bq.B,g), alpha:lerp(A.alpha,Bq.alpha,g), xr:lerp(A.xr,Bq.xr,g), ztop:lerp(A.ztop,Bq.ztop,g)};
@@ -593,11 +602,11 @@ function drawCell(c,G,F){ const C=cellGeom(F); if(!C) return null;
   c.save(); c.lineCap='round'; c.lineJoin='round';
   c.beginPath(); pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));
   c.strokeStyle='rgba(16,20,18,'+0.4*a+')'; c.lineWidth=wid+3; c.stroke();
-  c.strokeStyle='rgba(255,236,160,'+0.95*a+')'; c.lineWidth=wid; c.setLineDash([16,10]); c.lineDashOffset=-dir*ANIM*(18+Math.abs(C.B)/70); c.stroke(); c.setLineDash([]);
+  c.strokeStyle='rgba(255,236,160,'+0.95*a+')'; c.lineWidth=wid; c.setLineDash([16,10]); c.lineDashOffset=-DASH; c.stroke(); c.setLineDash([]);
   for(const th of [-Math.PI/2,0,Math.PI/2,Math.PI]){ const p=cellPoint(C,th), q=cellPoint(C,th+dir*0.06), x1=G.X(p[0]), y1=G.Z(p[1]), x2=G.X(q[0]), y2=G.Z(q[1]), ang=Math.atan2(y2-y1,x2-x1);
     arrow(c,x1-Math.cos(ang)*8,y1-Math.sin(ang)*8,x1+Math.cos(ang)*8,y1+Math.sin(ang)*8,'rgba(255,236,160,'+a+')',wid,12+wid*1.5); }
   // air parcels riding the loop, colored by the model's air temperature where they are
-  if(st.parcels){ const ref=refCol(F), n=10, ph=ANIM*dir*(0.10+Math.abs(C.B)/16000);
+  if(st.parcels){ const ref=refCol(F), n=10, ph=PH;
     for(let i=0;i<n;i++){ const th=-Math.PI/2+2*Math.PI*(i/n)+ph*2*Math.PI, p=cellPoint(C,th), x=G.X(p[0]), y=G.Z(p[1]);
       const kk=clamp(Math.round((p[1]-MD.z0)/MD.dz),0,MD.nz-1), d=interp(F.T,p[0],Math.max(MD.z0,p[1]))-ref[kk];
       const col=d>=0?mixHex('#F4F1E8','#E8893A',clamp(d/4,0,1)):mixHex('#F4F1E8','#4C8FD6',clamp(-d/3,0,1));
@@ -1198,7 +1207,7 @@ sizeStage();
   requestAnimationFrame(loop);
   if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ render(); updateCard(); });
 })();
-window.SLB={st,setTab,setT,render,updateCard,readoutModel,cellGeom,fieldsAt:(u,e)=>fieldsAt(u,e),surfAt,heatAt,HEAT,stepTracers,cloudList,MD:()=>MD,LI:()=>LI,LIready:()=>LIimgs.length&&LIimgs.every(x=>x),hourlyRows};
+window.SLB={st,setTab,setT,render,updateCard,readoutModel,cellGeom,phase:()=>PH,fieldsAt:(u,e)=>fieldsAt(u,e),surfAt,heatAt,HEAT,stepTracers,cloudList,MD:()=>MD,LI:()=>LI,LIready:()=>LIimgs.length&&LIimgs.every(x=>x),hourlyRows};
 })();
 </script>
 </body>
