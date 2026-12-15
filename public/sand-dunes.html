@@ -273,7 +273,8 @@ function makeWorker(){ worker=new Worker('sand-dunes-model.js'); worker.onmessag
 function getScenario(tab){
   const def=scenarioOf(tab); if(!def) return null;
   let S=CACHE.get(def.key);
-  if(!S){ S={def, key:def.key, NX:def.nx, NY:def.ny, DX:def.dx, Lx:def.nx*def.dx, Ly:def.ny*def.dx, T:def.T, SE:def.secEvery, GE:def.gridEvery,
+  if(!S){ S={def, key:def.key, NX:def.nx, NY:def.ny, DX:def.dx, Lx:def.nx*def.dx, Ly:def.ny*def.dx, T:def.T, SE:def.secEvery, GE:Math.max(1,Math.round(def.gridEvery/def.secEvery))*def.secEvery, // the worker saves a grid every whole number of section steps
+
       grids:[], vegs:[], sec:[], flux:[], tau:[], shad:[], turns:[], tReady:0, done:false, base:null, metr:[], touch:0};
     CACHE.set(def.key,S); }
   S.touch=performance.now();
@@ -366,7 +367,7 @@ const stageEl=$('stage'), cv=$('cv'), ctx=cv.getContext('2d'), ov=$('ov'), octx=
 let SW=800, SH=500, DPR=2;
 function sizeStage(){ const r=stageEl.getBoundingClientRect(); DPR=Math.max(1.5,Math.min(2.5,(window.devicePixelRatio||1)*1.25)); SW=Math.max(300,r.width); SH=Math.max(200,r.height);
   for(const c of [cv,ov]){ c.width=Math.round(SW*DPR); c.height=Math.round(SH*DPR); } if(GLV) GLV.size(SW,SH); }
-const C={ sky0:'#1B2430', sky1:'#3A4A55', ground:'#4A4234', ground2:'#3A3329', sandA:[236,206,128], sandB:[214,176,98], old:[176,160,128],
+const C={ sky0:'#1B2430', sky1:'#3A4A55', ground:'#4A4234', ground2:'#3A3329', sandA:[236,206,128], sandB:[214,176,98], old:[200,170,112],
   stoneA:[214,128,82], stoneB:[176,92,58], stoneOld:[150,118,96], ero:'#E5734E', dep:'#56B8D9', grass:[98,140,72] };
 
 /* stratigraphy image for a section: x0..x1 (m) at ppm px/m, z0..z1 (m), frame N */
@@ -618,7 +619,7 @@ function scaleBar(c,x,y,ppm){ const u=st.unit==='ft'; const targ=110/ppm; const 
 /* ═══════════════════════ ANGLED VIEW (three.js) ═══════════════════════ */
 let GLV=null;
 const GLOK=(()=>{ try{ const t=document.createElement('canvas'); return !!window.THREE&&!!(t.getContext('webgl2')||t.getContext('webgl')); }catch(e){ return false; } })();
-const VE=2;
+const VE=2, FACE_Z=12, FACE_PPZ=40;
 function glInit(){ if(GLV||!GLOK) return GLV;
   let renderer; try{ renderer=new THREE.WebGLRenderer({canvas:glc, antialias:true, preserveDrawingBuffer:true}); }catch(e){ return null; }
   renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1)); renderer.setClearColor(0x16202A);
@@ -652,7 +653,7 @@ function glScene(S){ // (re)build meshes for a scenario
   const slab=new THREE.Mesh(new THREE.BoxGeometry((NX-1)*S.DX,1.6,(NYm-1)*S.DX),new THREE.MeshLambertMaterial({color:0x3e362b}));
   slab.position.set(0,-0.8*VE/2-0.01,((NYm-1)*S.DX)/2+(ny0*S.DX-S.Ly/2)); slab.scale.y=VE/2; g.group.add(slab);
   g.meshes.face=null;
-  if(cut){ const fc=document.createElement('canvas'); fc.width=2048; fc.height=160; const tex=new THREE.CanvasTexture(fc); if('encoding' in tex) tex.encoding=THREE.sRGBEncoding;
+  if(cut){ const fc=document.createElement('canvas'); fc.width=2048; fc.height=Math.ceil(FACE_Z*FACE_PPZ); const tex=new THREE.CanvasTexture(fc); if('encoding' in tex) tex.encoding=THREE.sRGBEncoding;
     tex.minFilter=THREE.LinearFilter; tex.generateMipmaps=false;
     const fm=new THREE.Mesh(new THREE.PlaneGeometry((NX-1)*S.DX,1),new THREE.MeshBasicMaterial({map:tex,transparent:true,side:THREE.DoubleSide}));
     fm.position.set(0,0,(S.NY>>1)*S.DX-S.Ly/2+0.02); g.group.add(fm); g.meshes.face=fm; g.meshes.faceCanvas=fc; }
@@ -672,11 +673,11 @@ function glUpdate(S){
     col.array[v*3]=r*r; col.array[v*3+1]=gg*gg; col.array[v*3+2]=b*b; }
   pos.needsUpdate=true; col.needsUpdate=true; g.meshes.top.geometry.computeVertexNormals();
   g.group.rotation.y=-mapRotation();
-  if(g.meshes.face){ // the cut face shows the section's layers
-    const N=curN(S,st.tab); let zTop=0; for(const v of S.sec[N]) if(v>zTop) zTop=v; zTop=Math.max(2,zTop+0.3);
-    const fc=g.meshes.faceCanvas, ppm=fc.width/S.Lx, im=stratImage(S,N,0,ppm,fc.width,0,zTop,{lam:0.2, stone:st.beds.look==='stone', ppz:48});
-    fc.height=im.height; const fx=fc.getContext('2d'); fx.clearRect(0,0,fc.width,fc.height); fx.drawImage(im,0,0);
-    g.meshes.face.material.map.needsUpdate=true; g.meshes.face.scale.y=zTop*VE; g.meshes.face.position.y=zTop*VE/2; }
+  if(g.meshes.face){ // the cut face shows the section's layers (fixed-size texture: the canvas is never resized)
+    const N=curN(S,st.tab), fc=g.meshes.faceCanvas, ppm=fc.width/S.Lx;
+    const im=stratImage(S,N,0,ppm,fc.width,0,FACE_Z,{lam:0.2, stone:st.beds.look==='stone', ppz:FACE_PPZ});
+    const fx=fc.getContext('2d'); fx.clearRect(0,0,fc.width,fc.height); fx.drawImage(im,0,0,fc.width,fc.height);
+    g.meshes.face.material.map.needsUpdate=true; g.meshes.face.scale.y=FACE_Z*VE; g.meshes.face.position.y=FACE_Z*VE/2; }
 }
 function drawAngledOverlay(c,W,H,S){
   chip(c,W-12,12,'HEIGHT ×'+VE+' · TIME-LAPSE',{right:true,f:FM,s:12,col:'#A6A499'});
