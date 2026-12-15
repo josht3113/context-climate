@@ -875,6 +875,15 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Erosion & Deposition'],
+            title:       'Sand Dunes & Cross-Bedding',
+            description: 'Watch the wind strip sand off a dune’s gentle side and avalanche it down the steep side, tag grains as the dune passes over them, build cross-beds and read wind direction from the rock, turn the wind, add plants, then follow the Walking Dunes at Napeague.',
+            footerTags:  ['Dune Migration', 'Cross-Bedding', 'Wind Erosion'],
+            to:          '/earthandspace/sand-dunes',
+            thumb:       '/thumbs/sand-dunes.webp',
+            status:      'live',
+          },
+          {
             tags:        ['Glacial Landforms', '1 of 2'],
             title:       'Building Long Island',
             description: 'Watch the ice sheet push to the Ronkonkoma Moraine 22,000 years ago, pull back to build the Harbor Hill Moraine, leave kettles and Glacial Lake Connecticut behind as it melts, then follow the rising sea into Long Island Sound. Map, cross-section and angled views, plus close-ups of moraines, outwash, kettles and erratics.',
