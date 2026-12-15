@@ -22,7 +22,7 @@ import FallFoliage                 from './pages/FallFoliage'
 import TideWatch                   from './pages/TideWatch'
 import BackTrajectories            from './pages/BackTrajectories'
 import StormTracks                 from './pages/StormTracks'
-import Solar                       from './pages/Solar'
+import SunPosition                 from './pages/SunPosition'
 import SunCalendar                 from './pages/SunCalendar'
 import SunspotHeatmap               from './pages/SunspotHeatmap'
 import SolarCycleProgression        from './pages/SolarCycleProgression'
@@ -214,7 +214,8 @@ export default function App() {
           <Route path="/tide-watch"                          element={<TideWatch />}               />
           <Route path="/back-trajectories"                   element={<BackTrajectories />}        />
           <Route path="/storm-tracks"                        element={<StormTracks />}             />
-          <Route path="/solar"                               element={<Solar />}                   />
+          <Route path="/solar"                               element={<Navigate to="/sun-position" replace />} />
+          <Route path="/sun-position"                        element={<SunPosition />}             />
           <Route path="/sun-calendar"                        element={<SunCalendar />}             />
           <Route path="/solar-calendar"                      element={<Navigate to="/sun-calendar?tab=calendar&v=noon" replace />} />
           <Route path="/sunrise-sunset-calendar"             element={<Navigate to="/sun-calendar" replace />} />
@@ -304,6 +305,7 @@ export default function App() {
           <Route path="/earthandspace/tracking-the-moon"           element={<TrackingTheMoon />}           />
           <Route path="/earthandspace/suns-path"                   element={<SunsPath />}                  />
           <Route path="/earthandspace/sun-calendar"                element={<SunCalendar />}               />
+          <Route path="/earthandspace/sun-position"                element={<SunPosition />}               />
           <Route path="/earthandspace/turning-sky"                 element={<TurningSky />}                />
           <Route path="/seaice-extent-explorer"                    element={<SeaIceExtentExplorer />}      />
           <Route path="/seaice-heatmap"                            element={<SeaIceHeatmap />}             />

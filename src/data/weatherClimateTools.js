@@ -469,12 +469,12 @@ export const WC_SECTIONS = [
     accentVar: '--accent-solar',
     cards: [
       {
-        tags:       ['Solar', 'Interactive'],
-        title:      'Solar Heatmap Explorer',
-        description:'Visualize solar altitude, azimuth, and day length across any latitude and time of year.',
-        footerTags: ['All NH Latitudes', 'Solar Altitude', 'Solar Azimuth'],
-        to:         '/solar',
-        thumb:      '/thumbs/solar-heat-map.webp',
+        tags:       ['Sun Position', 'Global Cities', 'Interactive'],
+        title:      'Sun Position',
+        description:'Where the sun is at every minute of the year for any city, US station or latitude — its height, compass direction, clear-sky sunlight and the shadow it casts, in clock, standard or solar time, with a sweep from pole to pole and two places side by side.',
+        footerTags: ['Sun Altitude', 'Azimuth', 'Shadow Length'],
+        to:         '/sun-position',
+        thumb:      '/thumbs/sun-position.webp',
       },
       {
         tags:       ['Sunrise & Sunset', 'Global Cities', 'Interactive'],
