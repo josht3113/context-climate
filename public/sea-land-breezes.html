@@ -530,23 +530,60 @@ function seedTracers(){ ANIM=0; }
 /* the circulation cell, drawn as a textbook loop placed and sized by the model:
    strength and direction from ψ = ∫u dz at the shore, depth of the onshore (or offshore) layer from ψ's peak,
    rising side where the model's air rises, sinking side across the shore */
-function cellGeom(F){ const {nx,nz,dz}=MD;
+/* raw cell at one moment: B = peak of ψ = ∫u dz at the shore (sign: sea vs land breeze), zB its height,
+   xr = where the model's air rises on the far side of the shore (null if nowhere) */
+function rawCell(F){ const {nx,nz,dz}=MD;
   const cols=[]; for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x)<=3) cols.push(i); }
   let B=0, zB=0;
   for(let k=0,acc=0;k<nz&&MD.z0+k*dz<=1200;k++){ let u=0; for(const i of cols) u+=F.u[k*nx+i]; u/=cols.length; acc+=u*dz; if(Math.abs(acc)>Math.abs(B)){ B=acc; zB=MD.z0+k*dz; } }
-  const alpha=clamp((Math.abs(B)-80)/350,0,1); if(alpha<=0||st.exp!=='coast') return null;
-  const sea=B>0, k0=Math.round((300-MD.z0)/dz), k1=Math.min(nz-1,Math.round((1500-MD.z0)/dz));
-  // column-mean rising air on the land side (sea breeze) or the water side (land breeze)
-  let best=0, sw=0, sx=0; const mean=new Float32Array(nx);
+  const sea=B>0, k0=Math.round((300-MD.z0)/dz), k1=Math.min(nz-1,Math.round((1500-MD.z0)/dz)), mean=new Float32Array(nx);
+  let best=0, sw=0, sx=0;
   for(let i=0;i<nx;i++){ let m=0; for(let k=k0;k<=k1;k++) m+=F.w[k*nx+i]; mean[i]=m/(k1-k0+1); const x=MD.x0+i*MD.dx; if((sea?x>0:x<0)&&mean[i]>best) best=mean[i]; }
   for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if((sea?x>0:x<0)&&best>0.005&&mean[i]>0.5*best){ sw+=mean[i]; sx+=mean[i]*x; } }
-  let xr=sw>0?sx/sw:(sea?10:-8); xr=sea?clamp(xr,5,XR-5):clamp(xr,XL+4,-4);
-  const xs=sea?-clamp(0.5*xr,7,15):clamp(0.8*Math.abs(xr),6,14);
-  const ztop=clamp(2.3*zB,450,1450), zbot=110;
-  // model values for the chips
+  return {B, zB, xr:sw>0?sx/sw:null, mean}; }
+/* the loop's path through the day, built once: it follows the rising air inland while the breeze lives,
+   holds its farthest reach and height after that, and fades with the breeze's strength */
+let CELLTL=null;
+function buildCellTL(){ const n=145, raw=[];
+  for(let j=0;j<n;j++){ const F=fieldsAt(j/6,'coast'), r=rawCell(F);
+    // the breeze itself: ground-level wind across the shore (onshore +), mean of the lowest 100 m within 3 km of shore
+    let S=0, m=0; const cols=[]; for(let i=0;i<MD.nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x)<=3){ cols.push(i); S+=F.u[i]+F.u[MD.nx+i]; m+=2; } } S/=m;
+    // depth of the near-ground layer flowing the breeze's way
+    let depth=MD.z0; for(let k=0;k<MD.nz;k++){ let u=0; for(const i of cols) u+=F.u[k*MD.nx+i]; u/=cols.length; if(Math.sign(u)!==Math.sign(S)) break; depth=MD.z0+k*MD.dz+MD.dz/2; }
+    raw.push({S, zB:depth/2.3*2.0, xr:r.xr, B:r.B}); }
+  FLD.key=''; tintKey='';
+  const sgn=r=>Math.abs(r.S)>0.4?Math.sign(r.S):0;
+  // ±30 min smoothing of the rising-air position
+  const xs=raw.map((r,j)=>{ let a=0,w=0; for(let d=-3;d<=3;d++){ const q=raw[j+d]; if(q&&q.xr!==null&&Math.sign(q.B)===Math.sign(r.S)){ a+=q.xr; w++; } } return w?a/w:null; });
+  // episodes: runs of one breeze direction
+  const ep=new Int16Array(n); let e=0, sign=0;
+  for(let j=0;j<n;j++){ const sg=sgn(raw[j]); if(sg&&sg!==sign){ e++; sign=sg; } ep[j]=sg?e:(j?ep[j-1]:0); }
+  const wrap=sgn(raw[0])&&sgn(raw[0])===sgn(raw[n-1]);          // the morning land breeze is the same one that ends the day
+  if(wrap){ const lastEp=ep[n-1]; for(let j=n-1;j>=0&&ep[j]===lastEp;j--) ep[j]=ep[0]; }
+  const peak={}; for(let j=0;j<n;j++){ const sg=sgn(raw[j]); if(sg) peak[ep[j]]=Math.max(peak[ep[j]]||0,Math.abs(raw[j].S)); }
+  const pass=(init)=>{ const tl=[]; let cur=init;
+    for(let j=0;j<n;j++){ const r=raw[j], pk=peak[ep[j]]||1;
+      if(!cur||cur.ep!==ep[j]) cur={ep:ep[j], sea:(sgn(r)||1)>0, xr:(sgn(r)||1)>0?6:-6, ztop:450};
+      const on=sgn(r)===(cur.sea?1:-1);
+      if(on&&xs[j]!==null) cur.xr=cur.sea?Math.max(cur.xr,clamp(xs[j],5,XR-5)):Math.min(cur.xr,clamp(xs[j],XL+4,-4));
+      if(on) cur.ztop=Math.max(cur.ztop,clamp(2.3*r.zB,450,1450));
+      const strength=on?Math.abs(r.S):0, alpha=clamp((strength/pk-0.18)/0.5,0,1);
+      tl.push({ep:cur.ep, sea:cur.sea, B:(cur.sea?1:-1)*Math.abs(r.B)*(on?1:0), alpha, xr:cur.xr, ztop:cur.ztop}); }
+    return {tl, last:cur}; };
+  let out=pass(null);
+  if(wrap){ const end=out.last; out=pass({ep:ep[0], sea:end.sea, xr:end.xr, ztop:end.ztop}); }
+  CELLTL=out.tl; }
+function cellGeom(F){ if(st.exp!=='coast'||!MD) return null; if(!CELLTL) buildCellTL();
+  const f=clamp(st.u,0,24)*6, j=Math.min(143,Math.floor(f)), g=f-j, A=CELLTL[j], Bq=CELLTL[j+1];
+  let T; if(A.ep===Bq.ep) T={sea:A.sea, B:lerp(A.B,Bq.B,g), alpha:lerp(A.alpha,Bq.alpha,g), xr:lerp(A.xr,Bq.xr,g), ztop:lerp(A.ztop,Bq.ztop,g)};
+  else T=g<0.5?Object.assign({},A,{alpha:A.alpha*(1-2*g)}):Object.assign({},Bq,{alpha:Bq.alpha*(2*g-1)});
+  if(T.alpha<=0.01) return null;
+  const xr=T.xr, xs=T.sea?-clamp(0.5*xr,7,15):clamp(0.8*Math.abs(xr),6,14), zbot=110;
+  // model values for the chips, at the loop's sides now
+  const {nx,nz,dz}=MD, k0=Math.round((300-MD.z0)/dz), k1=Math.min(nz-1,Math.round((1500-MD.z0)/dz));
   let up=0; for(let k=k0;k<=k1;k++) for(let i=0;i<nx;i++){ const x=MD.x0+i*MD.dx; if(Math.abs(x-xr)<=5&&F.w[k*nx+i]>up) up=F.w[k*nx+i]; }
-  const is=clamp(Math.round((xs-MD.x0)/MD.dx),0,nx-1);
-  return {sea,B,alpha,xl:Math.min(xr,xs),xh:Math.max(xr,xs),xr,xs,zbot,ztop,up,down:mean[is]}; }
+  const is=clamp(Math.round((xs-MD.x0)/MD.dx),0,nx-1); let down=0; for(let k=k0;k<=k1;k++) down+=F.w[k*nx+is]; down/=(k1-k0+1);
+  return {sea:T.sea, B:T.B, alpha:T.alpha, xl:Math.min(xr,xs), xh:Math.max(xr,xs), xr, xs, zbot, ztop:T.ztop, up, down}; }
 function cellPoint(C,th){ const n=4, cx=(C.xl+C.xh)/2, cz=(C.zbot+C.ztop)/2, a=(C.xh-C.xl)/2, b=(C.ztop-C.zbot)/2, cs=Math.cos(th), sn=Math.sin(th);
   return [cx+a*Math.sign(cs)*Math.pow(Math.abs(cs),2/n), cz+b*Math.sign(sn)*Math.pow(Math.abs(sn),2/n)]; }
 function drawCell(c,G,F){ const C=cellGeom(F); if(!C) return null;
@@ -880,7 +917,7 @@ function stopPlay(){ st.playing=false; syncBar(); }
 $('playBtn').addEventListener('click',()=>{ if(st.playing){ stopPlay(); return; } const [a,b]=range(); if(curT()>=b-1e-6) setT(a); st.playing=true; syncBar(); });
 const RATE={heat:1.0, breeze:1.0, li:0.5};
 function stepPlay(dt){ if(!st.playing) return; const [a,b]=range(), v=Math.min(b,curT()+dt*RATE[st.tab]);
-  if(st.tab==='li') st.liT=v; else { st.u=v; if(st.tab==='heat') markSeen(v); } if(v>=b) st.playing=false; }
+  if(st.tab==='li') st.liT=v; else { st.u=v; if(st.tab==='heat') markSeen(v); } if(v>=b){ st.playing=false; syncBar(); updateCard(); } }
 function segBind(id,attr,fn){ const el=$(id); el.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{ el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); fn(b.dataset[attr]); })); }
 function setSeg(id,attr,val){ $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset[attr]===val)); }
 $('parcelSeg').querySelector('button').addEventListener('click',e=>{ st.parcels=!st.parcels; e.currentTarget.classList.toggle('on',st.parcels); e.currentTarget.setAttribute('aria-pressed',st.parcels); render(); });
@@ -1161,7 +1198,7 @@ sizeStage();
   requestAnimationFrame(loop);
   if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ render(); updateCard(); });
 })();
-window.SLB={st,setTab,setT,render,updateCard,readoutModel,fieldsAt:(u,e)=>fieldsAt(u,e),surfAt,heatAt,HEAT,stepTracers,cloudList,MD:()=>MD,LI:()=>LI,LIready:()=>LIimgs.length&&LIimgs.every(x=>x),hourlyRows};
+window.SLB={st,setTab,setT,render,updateCard,readoutModel,cellGeom,fieldsAt:(u,e)=>fieldsAt(u,e),surfAt,heatAt,HEAT,stepTracers,cloudList,MD:()=>MD,LI:()=>LI,LIready:()=>LIimgs.length&&LIimgs.every(x=>x),hourlyRows};
 })();
 </script>
 </body>
