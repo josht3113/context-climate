@@ -187,6 +187,15 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Apparent Motion', 'Real Sun Data'],
+            title:       'Sun Position',
+            description: "The sun's altitude, compass direction, sunlight and shadow length at every time of day through the year — for any place or latitude, with a sweep from pole to pole.",
+            footerTags:  ['Solar Altitude', 'Azimuth', 'Shadow Length'],
+            to:          '/earthandspace/sun-position',
+            thumb:       '/thumbs/sun-position.webp',
+            status:      'live',
+          },
+          {
             tags:        ['Seasons'],
             title:       'Seasons Explorer',
             description: 'Move Earth around its orbit and watch the direct rays sweep between the tropics, with noon Sun angle, daylight and intensity for any latitude. Change the axial tilt to see how the seasons respond.',
