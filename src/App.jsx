@@ -36,6 +36,7 @@ import Metamorphic                 from './pages/Metamorphic'
 import SedimentTransport           from './pages/SedimentTransport'
 import DepositionSorting           from './pages/DepositionSorting'
 import RiverLandscapes             from './pages/RiverLandscapes'
+import SandDunes                   from './pages/SandDunes'
 import BowensGoldich                from './pages/BowensGoldich'
 import Weathering                  from './pages/Weathering'
 import ESSRT_8_9_10                from './pages/ESSRT_8_9_10'
@@ -339,6 +340,7 @@ export default function App() {
           <Route path="/earthandspace/sediment-transport"         element={<SedimentTransport />}        />
           <Route path="/earthandspace/deposition-sorting"         element={<DepositionSorting />}        />
           <Route path="/earthandspace/river-landscapes"           element={<RiverLandscapes />}          />
+          <Route path="/earthandspace/sand-dunes"                 element={<SandDunes />}                />
           <Route path="/earthandspace/planetary-wind-belts"        element={<Navigate to="/ESSRT_19?step=rot" replace />} />
           <Route path="/earthandspace/doppler-shift-challenge"     element={<DopplerShiftChallenge />}      />
           <Route path="/earthandspace/big-bang-model"              element={<BigBangModel />}               />
