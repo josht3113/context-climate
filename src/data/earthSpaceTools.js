@@ -746,6 +746,15 @@ export const ES_SECTIONS = [
         label: 'Climate',
         cards: [
           {
+            tags:        ['Radiation', 'Greenhouse Effect'],
+            title:       "Earth's Energy Budget",
+            description: 'Follow 100 units of sunlight as they are reflected and absorbed, watch the surface send heat back up as infrared, thermals and evaporation, see the atmosphere glow back down, then knock the budget out of balance with a volcano, a brighter Sun or doubled CO₂ and watch the temperature respond.',
+            footerTags:  ['Radiation Balance', 'Greenhouse Effect', 'Energy Imbalance'],
+            to:          '/earthandspace/earths-energy-budget',
+            thumb:       '/thumbs/earths-energy-budget.webp',
+            status:      'live',
+          },
+          {
             tags:        ['Climographs', 'Real Data'],
             title:       'Climographs',
             description: 'Monthly temperature and precipitation normals for 300+ U.S. cities. Compare two climates on the same axes, explore Köppen types and temperature ranges on a map, load contrast pairs for each climate factor, or guess a mystery city from its climograph.',
