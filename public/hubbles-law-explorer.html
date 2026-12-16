@@ -28,7 +28,11 @@
 .controls { display: grid; column-gap: 10px; align-items: stretch; padding: 8px 10px; }
 .controls canvas { display: block; width: 100%; touch-action: none; }
 .c1 { grid-template-columns: 132px minmax(0, 1fr); align-items: stretch; }
-.c2 { grid-template-columns: 96px minmax(0, 1fr); grid-template-rows: auto 30px; }
+.c2 { grid-template-columns: 96px minmax(0, 1fr); }
+.c2 .play { grid-row: 1; }
+.c2 .snap { min-height: 60px; }
+.c2 .snap .n { font-size: 16px; }
+.c2 .snap .v { font-size: 15px; }
 .c3 { grid-template-columns: 132px minmax(0, 1fr) 124px; }
 .c4 { grid-template-columns: 96px minmax(0, 1fr) auto; grid-template-rows: auto 40px; padding-bottom: 4px; }
 .col { display: flex; flex-direction: column; gap: 6px; }
@@ -59,9 +63,6 @@
 .tgl.is-active { background: var(--tool-accent); border-color: var(--tool-accent); }
 .tgl.is-active .n, .tgl.is-active .v { color: var(--color-bg); }
 
-.scrub { grid-column: 2; grid-row: 2; display: flex; align-items: center; gap: 10px; }
-.scrub input { flex: 1; accent-color: var(--tool-accent); }
-.scrub span { font-family: var(--font-mono); font-weight: 700; font-size: 13px; color: var(--color-text-secondary); min-width: 64px; text-align: right; }
 #tstrip { grid-column: 2; grid-row: 2; height: 40px; cursor: pointer; }
 .mode { grid-column: 3; grid-row: 1 / 3; flex-direction: column; align-self: stretch; margin-bottom: 4px; }
 .mode .cc-segmented-btn { flex: 1; padding: 6px 14px; font-size: 13px; font-weight: 600; border-right: none; border-bottom: 1px solid var(--color-border); white-space: nowrap; }
@@ -73,6 +74,8 @@
 .cc-kv-amber .cc-kv.long .cc-kv-v { font-size: 18px; }
 #card .cc-kv.long { grid-template-columns: auto minmax(0, 1fr); }
 #card .cc-kv.long .cc-kv-v { overflow-wrap: anywhere; }
+#card .cc-kv.big { grid-template-columns: minmax(0, 1fr); }
+#card .cc-kv.big .cc-kv-v { font-size: 30px; text-align: right; }
 .lab-btn { flex: none; align-self: center; font-family: var(--font-body); font-size: 14px; font-weight: 700; padding: 5px 12px; border-radius: var(--radius-md);
   border: 1px solid var(--color-border-hover); background: transparent; color: var(--color-text-secondary); cursor: pointer; white-space: nowrap; }
 .lab-btn:hover { color: var(--color-text-primary); border-color: var(--tool-accent); }
@@ -266,21 +269,31 @@ const HUBBLE_T = 977.8 / (H0_MLY * MLY_PER_MPC);   // billion years
 
 /* Leavitt law M = −2.81 log P − 1.43; distance from m − M = 5 log(d / 10 pc) */
 const CEPHEIDS = [
-  { host: 'Milky Way',              star: 'δ Cephei', short: 'Milky Way', period: 5.366, m: 3.93, color: '#E8C468' },
-  { host: 'Small Magellanic Cloud', star: '',         short: 'SMC',       period: 10.0,  m: 14.9, color: '#7FBF9E' },
-  { host: 'M31 Andromeda',          star: 'V1',       short: 'M31',       period: 31.4,  m: 18.8, color: '#E4756B' },
-  { host: 'M106',                   star: '',         short: 'M106',      period: 45.0,  m: 23.3, color: '#8FA6C4' }
+  { host: 'Milky Way',              star: 'δ Cephei', short: 'Milky Way', period: 5.366, m: 3.93, color: '#E8C468', diam: 100000 },
+  { host: 'Small Magellanic Cloud', star: '',         short: 'SMC',       period: 10.0,  m: 14.9, color: '#7FBF9E', diam: 19000 },
+  { host: 'M31 Andromeda',          star: 'V1',       short: 'M31',       period: 31.4,  m: 18.8, color: '#E4756B', diam: 152000 },
+  { host: 'M106',                   star: '',         short: 'M106',      period: 45.0,  m: 23.3, color: '#8FA6C4', diam: 135000 }
 ];
 const absMag = P => -2.81 * Math.log10(P) - 1.43;
 const M_SUN = 4.83;                                   // Sun's absolute V magnitude
 const lumOf = M => Math.pow(10, 0.4 * (M_SUN - M));   // true brightness, × Sun
 CEPHEIDS.forEach(c => {
   c.M = absMag(c.period); c.d_pc = Math.pow(10, (c.m - c.M + 5) / 5); c.d_ly = c.d_pc * 3.2616;
-  c.L = lumOf(c.M);
+  c.L = lumOf(c.M); c.ld = Math.log10(c.d_ly);
   c.fainter = Math.pow(10, 0.4 * (c.m - c.M)) * 32.616 * 32.616;   // vs. the same star 1 light-year away (= d², d in ly)
   c.f = clamp((26 - c.m) / 22, 0.15, 1);
 });
-const DAY_WINDOW = 100, DAYS_PER_SEC = 7, PHASE_OFF = [0, 0.35, 0.7, 0.15];
+const PHASE_OFF = [0, 0.35, 0.7, 0.15];
+/* Distance map: star held at STAR_AT of the frame; Play flies FLY_RATE decades/s; drag PX_DEC px per decade */
+const STAR_AT = 0.78, FLY_RATE = 1.5, PX_DEC = 110, DETENT = 0.035, LS_MAX = 8.2, DAYS_VIS = 10, MW_CENTER_LY = 26000;
+const LOCAL2 = [], DISK2 = [];   // stars near the Sun; stars across the Milky Way disk (seeded, ly from the Sun)
+(function placeStars2() {
+  let s = 777; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 320; i++) { const d = Math.pow(10, 0.3 + r() * 3.35), th = r() * Math.PI * 2;
+    LOCAL2.push({ x: d * Math.cos(th), y: d * Math.sin(th) * 0.6, a: 0.25 + r() * 0.5, z: r() < 0.12 ? 2 : 1.2 }); }
+  for (let i = 0; i < 2600; i++) { const d = 48000 * Math.pow(r(), 0.65), th = r() * Math.PI * 2;
+    DISK2.push({ x: -MW_CENTER_LY + d * Math.cos(th), y: d * Math.sin(th) * 0.9, a: 0.3 + r() * 0.5 }); }
+})();
 const cepheidB = ph => { const p = ph - Math.floor(ph); return p < 0.25 ? p / 0.25 : 1 - (p - 0.25) / 0.75; };
 
 /* Expansion: coasting, a grows at a constant rate; a → 0 one Hubble time ago */
@@ -316,7 +329,7 @@ const MW_I = (() => { let b = 0, bd = Infinity; GAL4.forEach((g, i) => { const d
 
 const SRC = {
   1: 'Heliocentric radial velocities (NED), rounded to 10 km/s, for nebulae on Slipher’s and Hubble’s early lists.',
-  2: 'Leavitt law M = −2.81 log P − 1.43; true brightness = 10^(0.4 (4.83 − M)) × Sun. Distance (light-years) = √(times fainter than at 1 light-year). SMC, M31 and M106 magnitudes representative; no dust correction.',
+  2: 'Leavitt law M = −2.81 log P − 1.43; true brightness = 10^(0.4 (4.83 − M)) × Sun. Distance (light-years) = √(times fainter than at 1 light-year). SMC, M31 and M106 magnitudes representative; no dust correction. Galaxy sizes approximate.',
   3: 'Distances: TRGB, Cepheid, SBF and maser (NED-D, EDD), rounded; clusters from calibrated standard candles. Fit through the origin.',
   4: 'Coasting expansion: distances grow at a constant rate, reaching zero one Hubble time (1 ÷ best fit on the Hubble Diagram) ago. The field repeats with no edge; its distance scale is chosen for display. Real expansion has not coasted.'
 };
@@ -326,7 +339,7 @@ const STEP_NAMES = { 1: 'Velocity', 2: 'Distance', 3: 'Hubble Diagram', 4: 'Expa
 const ST = {
   step: 1,
   sel1: null, hover1: null,
-  cep: 0, day: 0, clockRun: false,
+  cep: 0, ls: 0, flying: false, flyT0: 0, reached: new Set(), drag2: null, dragged: false, pt: 0,
   plotted: new Set(), flights: [], userSlope: null, userTouched: false, showFit: false,
   sel3: null, hover3: null, drag3: false, zoomT: 0, zoomTarget: 0,
   a: 1, home: MW_I, camX: GAL4[MW_I].x, camY: GAL4[MW_I].y, playing: false, target: null, tween: null, mode: 'stop',
@@ -336,7 +349,7 @@ let capturing = false;
 const HIT = {};
 
 /* ══ SPRITES ════════════════════════════════════════════════════════════════ */
-let SP1 = [], SP4 = [], SP_HOME = null;
+let SP1 = [], SP4 = [], SP_HOME = null, SP2 = null;
 function buildSprites() {
   SP1 = NEBULAE.map(n => ({
     neutral: makeGalaxy(24, TINT.neutral, n.tilt, n.incl, 101 + n.i * 7),
@@ -345,6 +358,44 @@ function buildSprites() {
   }));
   SP4 = [0.3, 1.1, 1.9, 2.6].map((t, i) => makeGalaxy(10, TINT.neutral, t, 0.5 + 0.1 * i, 900 + i));
   SP_HOME = makeGalaxy(14, TINT.acc, 0.6, 0.6, 77);
+  SP2 = { mw: makeMilkyWay(130, 31),
+    g: [null, makeIrregular(24, 41), makeGalaxy(24, TINT.neutral, 0.62, 0.3, 51), makeGalaxy(24, TINT.neutral, 2.4, 0.45, 61)] };
+}
+function makeMilkyWay(R, seed) {   // barred spiral seen face-on: many small star clouds along four arms
+  const SS = 2, size = Math.ceil(R * 2.3), cv = document.createElement('canvas');
+  cv.width = cv.height = size * SS;
+  const g = cv.getContext('2d'); g.scale(SS, SS); g.translate(size / 2, size / 2); g.rotate(0.4);
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  let gr = g.createRadialGradient(0, 0, 0, 0, 0, R);
+  gr.addColorStop(0, 'rgba(222,212,190,0.42)'); gr.addColorStop(0.45, 'rgba(214,206,190,0.12)'); gr.addColorStop(1, 'rgba(214,206,190,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, R, 0, 7); g.fill();
+  for (let k = 0; k < 4; k++) {
+    const major = k % 2 === 0, n = major ? 900 : 450;
+    for (let i = 0; i < n; i++) {
+      const t = Math.pow(rnd(), 0.8), th = k * Math.PI / 2 + t * Math.PI * 1.55, rr = R * (0.2 + 0.78 * t);
+      const sp = R * (0.035 + 0.05 * t) * (major ? 1 : 0.8);
+      const x = rr * Math.cos(th) + (rnd() - 0.5) * 2 * sp, y = rr * Math.sin(th) + (rnd() - 0.5) * 2 * sp;
+      const a = (major ? 0.5 : 0.32) * (1 - 0.65 * t) * (0.4 + 0.6 * rnd()), q = R * (0.004 + 0.009 * rnd());
+      g.fillStyle = rnd() < 0.12 ? `rgba(196,214,236,${a.toFixed(3)})` : `rgba(236,228,210,${a.toFixed(3)})`;
+      g.beginPath(); g.arc(x, y, q, 0, 7); g.fill();
+    }
+  }
+  g.save(); g.scale(1, 0.38); gr = g.createRadialGradient(0, 0, 0, 0, 0, R * 0.3);
+  gr.addColorStop(0, 'rgba(255,240,210,0.9)'); gr.addColorStop(1, 'rgba(255,230,190,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, R * 0.3, 0, 7); g.fill(); g.restore();
+  gr = g.createRadialGradient(0, 0, 0, 0, 0, R * 0.16); gr.addColorStop(0, 'rgba(255,248,232,0.95)'); gr.addColorStop(1, 'rgba(255,236,200,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(0, 0, R * 0.16, 0, 7); g.fill();
+  return { cv, size, R };
+}
+function makeIrregular(R, seed) {   // dwarf irregular (SMC): clumpy, no arms
+  const SS = 4, size = Math.ceil(R * 2.3), cv = document.createElement('canvas');
+  cv.width = cv.height = size * SS;
+  const g = cv.getContext('2d'); g.scale(SS, SS); g.translate(size / 2, size / 2); g.rotate(0.5); g.scale(1, 0.62);
+  let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 46; i++) { const a = rnd() * 7, rr = R * 0.8 * Math.sqrt(rnd()), x = rr * Math.cos(a), y = rr * Math.sin(a), q = R * (0.18 + 0.22 * rnd());
+    const gr = g.createRadialGradient(x, y, 0, x, y, q); gr.addColorStop(0, `rgba(220,214,200,${(0.16 + 0.2 * (1 - rr / R)).toFixed(3)})`); gr.addColorStop(1, 'rgba(220,214,200,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, q, 0, 7); g.fill(); }
+  return { cv, size, R };
 }
 const nebSprite = n => SP1[n.i][n.v > 0 ? 'red' : 'blue'];
 
@@ -410,15 +461,30 @@ function drawVLine(c, w, h, live) {
 }
 
 /* ══ STEP 2 — distance ══════════════════════════════════════════════════════ */
+/* A star of the same true brightness starts 1 light-year from the Sun and moves out
+   along one line until it looks as faint as the Cepheid we see. The map is linear and
+   the camera zooms with the star (star held at STAR_AT of the frame). ST.ls = log10(ly). */
 function geom2(w, h) {
-  const pad = 10, gap = 10, ladH = clamp(h * 0.23, 96, 128), topH = h - 2 * pad - gap - ladH;
-  const lanesW = Math.round((w - 2 * pad - gap) * 0.6);
-  return {
-    lanes: { x: pad, y: pad, w: lanesW, h: topH },
-    pl: { x: pad + lanesW + gap, y: pad, w: w - 2 * pad - gap - lanesW, h: topH },
-    lad: { x: pad, y: pad + topH + gap, w: w - 2 * pad, h: ladH }
-  };
+  const pad = 10, gap = 10, ag = 26, stripH = Math.round(clamp(h * 0.36, 150, 230)), mapH = h - 2 * pad - gap - stripH;
+  const tw = w - 2 * pad - 2 * ag, ws = [0.32, 0.32, 0.36].map(f => tw * f), sy = pad + mapH + gap;
+  return { map: { x: pad, y: pad, w: w - 2 * pad, h: mapH }, ag,
+    strip: ws.map((pw, i) => ({ x: pad + ws.slice(0, i).reduce((a, b) => a + b, 0) + i * ag, y: sy, w: pw, h: stripH })) };
 }
+function cam2(m) {
+  const sunX = m.x + Math.round(m.w * 0.14), span = m.x + m.w - 24 - sunX;
+  const Wv = Math.max(Math.pow(10, ST.ls), 1) / STAR_AT, k = span / Wv;
+  return { sunX, span, Wv, k, y: Math.round(m.y + m.h * 0.47), X: ly => sunX + ly * k };
+}
+const locked2 = () => !ST.flying && Math.abs(ST.ls - CEPHEIDS[ST.cep].ld) < 1e-9;
+const pulse2 = i => REDUCED ? 0.6 : cepheidB(ST.pt * DAYS_VIS / CEPHEIDS[i].period + PHASE_OFF[i]);
+function fmtLyLive(ly) {
+  if (ly >= 1e6) { const m = ly / 1e6; return (m >= 10 ? m.toFixed(0) : m.toFixed(1)) + ' million'; }
+  if (ly >= 1e4) return (Math.round(ly / 1000) * 1000).toLocaleString('en-US');
+  if (ly >= 1000) return (Math.round(ly / 100) * 100).toLocaleString('en-US');
+  if (ly >= 100) return String(Math.round(ly / 10) * 10);
+  return String(Math.round(ly));
+}
+const lyWord = t => t === '1' ? '1 light-year' : t + ' light-years';
 function panel(c, p, title, dim) {
   c.fillStyle = PANEL; rrect(c, p.x, p.y, p.w, p.h, 6); c.fill();
   c.strokeStyle = 'rgba(232,228,217,0.1)'; c.lineWidth = 1; rrect(c, p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1, 6); c.stroke();
@@ -429,138 +495,204 @@ function panel(c, p, title, dim) {
     if (p.x + 20 + tw + c.measureText('· ' + dim).width < p.x + p.w - 10) { c.fillStyle = LABEL; c.fillText('· ' + dim, p.x + 20 + tw, p.y + 20); } }
   if ('letterSpacing' in c) c.letterSpacing = '0px';
 }
+function panel2(c, p, title, sub) {
+  c.fillStyle = PANEL; rrect(c, p.x, p.y, p.w, p.h, 6); c.fill();
+  c.strokeStyle = 'rgba(232,228,217,0.1)'; c.lineWidth = 1; rrect(c, p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1, 6); c.stroke();
+  c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.font = `700 16px ${FB}`; c.fillStyle = INK;
+  c.fillText(title, p.x + 12, p.y + 23);
+  if (sub) { const tw = c.measureText(title).width; c.font = `500 14px ${FB}`;
+    if (p.x + 22 + tw + c.measureText(sub).width < p.x + p.w - 10) { c.fillStyle = LABEL; c.fillText(sub, p.x + 22 + tw, p.y + 23); } }
+}
 function drawStep2(c, w, h, live) {
   c.fillStyle = SKY; c.fillRect(0, 0, w, h);
   const G = geom2(w, h);
-  drawLanes(c, G.lanes, live); drawPL(c, G.pl, live); drawLadder(c, G.lad, live);
+  drawMap2(c, G.map, live); drawCurve2(c, G.strip[0]); drawPL2(c, G.strip[1], live); drawFaint2(c, G.strip[2]);
+  c.font = `700 20px ${FB}`; c.fillStyle = 'rgba(232,228,217,0.45)'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (let i = 0; i < 2; i++) { const p = G.strip[i]; c.fillText('→', p.x + p.w + G.ag / 2, p.y + p.h / 2); }
+  c.textBaseline = 'alphabetic';
   if (live) HIT.g2 = G;
 }
-function drawLanes(c, p, live) {
-  panel(c, p, '① Pulse period', 'brightness vs. time (days)');
-  const top = p.y + 32, bottom = p.y + p.h - 30, laneH = (bottom - top) / 4;
-  c.font = `600 13px ${FB}`;
-  const fullW = Math.max(...CEPHEIDS.map(k => c.measureText(k.host).width));
-  const useFull = p.w - (66 + fullW + 24) >= 260;
-  const labW = useFull ? fullW : Math.max(...CEPHEIDS.map(k => c.measureText(k.short).width));
-  const cx0 = p.x + 66 + Math.max(labW, 66) + 16, cx1 = p.x + p.w - 16;
-  const dayX = d => cx0 + d / DAY_WINDOW * (cx1 - cx0);
-  for (let d = 0; d <= DAY_WINDOW; d += 20) {
-    c.strokeStyle = 'rgba(255,255,255,0.05)'; c.lineWidth = 1;
-    c.beginPath(); c.moveTo(dayX(d), top); c.lineTo(dayX(d), bottom); c.stroke();
+function drawMap2(c, m, live) {
+  const C = cam2(m), k = CEPHEIDS[ST.cep], lW = Math.log10(C.Wv), on = locked2();
+  c.save(); rrect(c, m.x, m.y, m.w, m.h, 6); c.clip();
+  c.fillStyle = '#0B0F0D'; c.fillRect(m.x, m.y, m.w, m.h);
+  c.save(); c.translate(m.x, m.y); stars(c, m.w, m.h, 23, 0.00022); c.restore();
+  const inMap = (x, y) => x > m.x && x < m.x + m.w && y > m.y && y < m.y + m.h;
+  // the Milky Way: nearby stars → disk stars → the whole galaxy
+  const mwX = C.X(-MW_CENTER_LY), mwR = 50000 * C.k;
+  const mwA = clamp((Math.log10(900) - Math.log10(mwR)) / (Math.log10(900) - Math.log10(260)), 0, 1);
+  const lA = 1 - clamp((lW - 3.9) / 0.8, 0, 1), dA = clamp((lW - 3.6) / 0.5, 0, 1) * (1 - mwA);
+  if (lA > 0) LOCAL2.forEach(s => { const x = C.X(s.x), y = C.y + s.y * C.k; if (!inMap(x, y)) return;
+    c.fillStyle = `rgba(232,228,217,${(s.a * lA).toFixed(3)})`; c.fillRect(x - s.z / 2, y - s.z / 2, s.z, s.z); });
+  if (dA > 0) DISK2.forEach(s => { const x = C.X(s.x), y = C.y + s.y * C.k; if (!inMap(x, y)) return;
+    c.fillStyle = `rgba(226,218,200,${(s.a * dA).toFixed(3)})`; c.fillRect(x - 0.75, y - 0.75, 1.5, 1.5); });
+  let enlarged = false;
+  const MIN_R = clamp(m.h * 0.032, 9, 16), gal = [];
+  if (mwA > 0) { const r = Math.max(mwR, MIN_R); if (mwR < MIN_R - 0.5) enlarged = true;
+    drawSprite(c, SP2.mw, mwX, C.y, r, 0.9 * mwA); gal.push({ i: 0, x: mwX, y: C.y, r, name: 'Milky Way', a: mwA }); }
+  for (let i = 1; i < 4; i++) {
+    const g = CEPHEIDS[i], x = C.X(g.d_ly), tr = g.diam / 2 * C.k, r = Math.max(tr, MIN_R);
+    if (x - r > m.x + m.w + 20) continue;
+    if (tr < MIN_R - 0.5) enlarged = true;
+    drawSprite(c, SP2.g[i], x, C.y, r, 0.95); gal.push({ i, x, y: C.y, r, name: g.short, a: 1 });
   }
-  const day = ST.day;
-  CEPHEIDS.forEach((k, i) => {
-    const y0 = top + i * laneH, sel = i === ST.cep, sy = y0 + laneH / 2;
-    if (sel) { c.fillStyle = 'rgba(60,163,174,0.09)'; c.fillRect(p.x + 1, y0, p.w - 2, laneH); c.fillStyle = ACC; c.fillRect(p.x + 1, y0, 3, laneH); }
-    if (i > 0) { c.strokeStyle = 'rgba(255,255,255,0.07)'; c.lineWidth = 1; c.beginPath(); c.moveTo(p.x + 1, y0 + 0.5); c.lineTo(p.x + p.w - 1, y0 + 0.5); c.stroke(); }
-    const b = cepheidB(day / k.period + PHASE_OFF[i]);
-    const sx = p.x + 34, r = (2 + 7.5 * k.f) * (0.75 + 0.45 * b), ga = (0.22 + 0.6 * k.f) * (0.5 + 0.5 * b);
-    const glow = c.createRadialGradient(sx, sy, 0, sx, sy, r * 3.2);
-    glow.addColorStop(0, `rgba(255,247,230,${ga.toFixed(3)})`); glow.addColorStop(1, 'rgba(255,247,230,0)');
-    c.fillStyle = glow; c.beginPath(); c.arc(sx, sy, r * 3.2, 0, 7); c.fill();
-    c.globalAlpha = 0.5 + 0.5 * k.f; c.fillStyle = '#FFF7E6'; c.beginPath(); c.arc(sx, sy, r, 0, 7); c.fill(); c.globalAlpha = 1;
-    c.textAlign = 'left'; c.font = `600 13px ${FB}`; c.fillStyle = sel ? INK : 'rgba(232,228,217,0.82)';
-    c.fillText(useFull ? k.host : k.short, p.x + 66, sy - 3);
-    c.font = `700 13px ${FM}`; c.fillStyle = k.color; c.fillText(k.period.toFixed(1) + ' days', p.x + 66, sy + 14);
-    const ch = Math.min(laneH - 16, 54), cy0 = sy - ch / 2;
-    c.beginPath();
-    for (let px = cx0; px <= cx1; px += 1) {
-      const d = (px - cx0) / (cx1 - cx0) * DAY_WINDOW, y = cy0 + ch - cepheidB(d / k.period + PHASE_OFF[i]) * ch;
-      if (px === cx0) c.moveTo(px, y); else c.lineTo(px, y);
-    }
-    c.strokeStyle = k.color; c.globalAlpha = sel ? 1 : 0.7; c.lineWidth = sel ? 2.2 : 1.5; c.stroke(); c.globalAlpha = 1;
-    if (sel) {   // one period, peak to peak
-      let d0 = (0.25 - PHASE_OFF[i]) * k.period; while (d0 < 0) d0 += k.period;
-      if (d0 + k.period <= DAY_WINDOW) {
-        const bx0 = dayX(d0), bx1 = dayX(d0 + k.period), by = cy0 - 3;
-        c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath();
-        c.moveTo(bx0, by + 5); c.lineTo(bx0, by); c.lineTo(bx1, by); c.lineTo(bx1, by + 5); c.stroke();
-      }
-    }
-    const mx = dayX(day), my = cy0 + ch - cepheidB(day / k.period + PHASE_OFF[i]) * ch;
-    c.beginPath(); c.arc(mx, my, 4.5, 0, 7); c.fillStyle = '#FFF7E6'; c.fill();
-  });
-  c.strokeStyle = 'rgba(232,228,217,0.32)'; c.lineWidth = 1;
-  c.beginPath(); c.moveTo(dayX(day), top); c.lineTo(dayX(day), bottom); c.stroke();
-  c.beginPath(); c.moveTo(cx0, bottom + 0.5); c.lineTo(cx1, bottom + 0.5); c.stroke();
-  c.font = `500 13px ${FM}`; c.fillStyle = LABEL; c.textAlign = 'center';
-  for (let d = 0; d <= DAY_WINDOW; d += 20) c.fillText(String(d), dayX(d), bottom + 19);
-  c.textAlign = 'left'; c.fillText(`1 s = ${DAYS_PER_SEC} days`, p.x + 12, bottom + 19);
-  if (live) HIT.lanes = { top, laneH, p };
+  // sight line
+  c.setLineDash([3, 6]); c.strokeStyle = 'rgba(232,228,217,0.24)'; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(C.sunX, C.y + 0.5); c.lineTo(m.x + m.w, C.y + 0.5); c.stroke(); c.setLineDash([]);
+  // Sun and δ Cephei (inside the Milky Way)
+  const dcX = C.X(CEPHEIDS[0].d_ly), dcA = 1 - clamp((lW - 4.6) / 0.6, 0, 1), dcVis = dcX - C.sunX > 12 && dcX < m.x + m.w - 10 && dcA > 0;
+  if (dcVis) { c.globalAlpha = dcA; c.beginPath(); c.arc(dcX, C.y, 4, 0, 7); c.fillStyle = CEPHEIDS[0].color; c.fill(); c.globalAlpha = 1; }
+  const sg = c.createRadialGradient(C.sunX, C.y, 0, C.sunX, C.y, 12);
+  sg.addColorStop(0, 'rgba(255,214,120,0.75)'); sg.addColorStop(1, 'rgba(255,214,120,0)');
+  c.fillStyle = sg; c.beginPath(); c.arc(C.sunX, C.y, 12, 0, 7); c.fill();
+  c.beginPath(); c.arc(C.sunX, C.y, 4, 0, 7); c.fillStyle = '#FFD678'; c.fill();
+  // selection ring
+  const ringAt = ST.cep === 0 ? (dcVis ? { x: dcX, y: C.y, r: 4 } : gal.find(g => g.i === 0)) : gal.find(g => g.i === ST.cep);
+  if (ringAt) { c.strokeStyle = k.color; c.lineWidth = 2; c.beginPath(); c.arc(ringAt.x, ringAt.y, ringAt.r + 6, 0, 7); c.stroke(); }
+  // the moving star
+  const sx = C.X(Math.pow(10, ST.ls)), b = pulse2(ST.cep), sr = 7 + 5 * b, sa = clamp(1 - ST.ls / 14, 0.45, 1);
+  const glow = c.createRadialGradient(sx, C.y, 0, sx, C.y, sr * 2.6);
+  glow.addColorStop(0, `rgba(255,247,230,${(0.85 * sa).toFixed(3)})`); glow.addColorStop(1, 'rgba(255,247,230,0)');
+  c.fillStyle = glow; c.beginPath(); c.arc(sx, C.y, sr * 2.6, 0, 7); c.fill();
+  c.beginPath(); c.arc(sx, C.y, 3.5 + 1.5 * b, 0, 7); c.fillStyle = '#FFF7E6'; c.fill();
+  // labels (selected first, then others where they fit)
+  const boxes = [];
+  const place = (txt, x, y, font, color, force) => {
+    c.font = font; const tw = c.measureText(txt).width, bx = clamp(x - tw / 2, m.x + 8, m.x + m.w - 8 - tw);
+    const box = { x0: bx - 4, x1: bx + tw + 4, y0: y - 16, y1: y + 5 };
+    if (!force && boxes.some(q => q.x0 < box.x1 && box.x0 < q.x1 && q.y0 < box.y1 && box.y0 < q.y1)) return false;
+    boxes.push(box); c.fillStyle = 'rgba(11,15,13,0.55)'; rrect(c, box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0, 4); c.fill();
+    c.fillStyle = color; c.textAlign = 'left'; c.fillText(txt, bx, y); return true;
+  };
+  c.font = `500 14px ${FB}`;
+  boxes.push({ x0: m.x, x1: m.x + 24 + c.measureText('Distances to scale along one line; directions not to scale').width, y0: m.y, y1: m.y + (enlarged ? 52 : 32) });
+  if (live && !ST.dragged) boxes.push({ x0: m.x + m.w - 260, x1: m.x + m.w, y0: m.y, y1: m.y + 32 });
+  const F_ON = `700 16px ${FB}`, F_OFF = `600 16px ${FB}`;
+  const lab = [];
+  if (dcVis) lab.push({ i: 0, txt: 'δ Cephei', x: dcX, y: C.y - 14 });
+  gal.forEach(g => { if (g.a > 0.4) lab.push({ i: g.i, txt: g.name, x: g.x, y: Math.max(C.y - g.r - 10, m.y + (enlarged ? 74 : 54)) }); });
+  if (C.Wv < 4e4) lab.push({ i: -1, txt: 'Sun', x: C.sunX, y: C.y - 16 });
+  lab.sort((p, q) => (q.i === ST.cep) - (p.i === ST.cep));
+  lab.forEach(l => place(l.txt, l.x, l.y, l.i === ST.cep ? F_ON : F_OFF, l.i === ST.cep ? INK : LABEL, l.i === ST.cep));
+  // distance from the Sun to the star
+  const dimY = C.y + 42, tx = lyWord(on ? fmtLy(k.d_ly) : fmtLyLive(Math.pow(10, ST.ls)));
+  c.strokeStyle = on ? k.color : 'rgba(232,228,217,0.7)'; c.lineWidth = 1.5; c.beginPath();
+  c.moveTo(C.sunX, dimY - 6); c.lineTo(C.sunX, dimY + 6); c.moveTo(C.sunX, dimY); c.lineTo(sx, dimY); c.moveTo(sx, dimY - 6); c.lineTo(sx, dimY + 6); c.stroke();
+  c.font = `700 ${on ? 30 : 24}px ${FM}`; c.fillStyle = INK; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
+  const tw = c.measureText(tx).width, tcx = clamp((C.sunX + sx) / 2, m.x + tw / 2 + 10, m.x + m.w - tw / 2 - 10);
+  c.fillText(tx, tcx, dimY + (on ? 36 : 32));
+  // scale bar
+  const maxLy = 0.2 * m.w / C.k; let nice = Math.pow(10, Math.floor(Math.log10(maxLy)));
+  if (nice * 5 <= maxLy) nice *= 5; else if (nice * 2 <= maxLy) nice *= 2;
+  const bl = nice * C.k, bx = m.x + 16, by = m.y + m.h - 16;
+  c.strokeStyle = 'rgba(232,228,217,0.75)'; c.lineWidth = 2; c.beginPath();
+  c.moveTo(bx, by - 6); c.lineTo(bx, by); c.lineTo(bx + bl, by); c.lineTo(bx + bl, by - 6); c.stroke();
+  c.font = `600 15px ${FB}`; c.fillStyle = 'rgba(232,228,217,0.85)'; c.textAlign = 'left';
+  c.fillText(nice >= 1e6 ? (nice / 1e6) + ' million light-years' : nice === 1 ? '1 light-year' : nice.toLocaleString('en-US') + ' light-years', bx + bl + 10, by);
+  // captions
+  c.font = `500 14px ${FB}`; c.fillStyle = LABEL;
+  c.fillText('Distances to scale along one line; directions not to scale', m.x + 14, m.y + 24);
+  if (enlarged) c.fillText('Small galaxies drawn larger', m.x + 14, m.y + 44);
+  if (live && !ST.dragged) { c.textAlign = 'right'; c.font = `600 14px ${FB}`; c.fillStyle = 'rgba(232,228,217,0.8)';
+    c.fillText('Drag the map to move the star ⇆', m.x + m.w - 14, m.y + 24); }
+  c.restore();
+  c.strokeStyle = 'rgba(232,228,217,0.12)'; c.lineWidth = 1; rrect(c, m.x + 0.5, m.y + 0.5, m.w - 1, m.h - 1, 6); c.stroke();
+  if (live) HIT.gal2 = gal.map(g => ({ i: g.i, x: g.x, y: g.y, r: Math.max(g.r, 14) })).concat(dcVis ? [{ i: 0, x: dcX, y: C.y, r: 12 }] : []);
 }
-function drawPL(c, p, live) {
-  panel(c, p, '② Leavitt law', 'period → true brightness');
-  const L = p.x + 74, R = p.x + p.w - 18, T = p.y + 36, B = p.y + p.h - 44;
-  const P0 = 3, P1 = 100, L0 = 800, L1 = 80000;   // true brightness, × Sun (log scale)
+function drawCurve2(c, p) {
+  const k = CEPHEIDS[ST.cep], i = ST.cep, P = k.period;
+  panel2(c, p, 'Pulse period', k.star ? `${k.star} · ${k.short}` : k.short);
+  const tick = P * 3.25 <= 30 ? 5 : P * 3.25 <= 80 ? 10 : 25, win = Math.ceil(P * 3.25 / tick) * tick;
+  const L = p.x + 52, R = p.x + p.w - 16, T = p.y + 58, B = p.y + p.h - 32, X = d => L + d / win * (R - L);
+  const Y = d => B - cepheidB(d / P + PHASE_OFF[i]) * (B - T);
+  c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 1;
+  for (let d = 0; d <= win; d += tick) { c.beginPath(); c.moveTo(X(d), T - 4); c.lineTo(X(d), B); c.stroke(); }
+  c.beginPath(); for (let x = L; x <= R; x++) { const d = (x - L) / (R - L) * win; if (x === L) c.moveTo(x, Y(d)); else c.lineTo(x, Y(d)); }
+  c.strokeStyle = k.color; c.lineWidth = 2.2; c.stroke();
+  let d0 = (0.25 - PHASE_OFF[i]) * P; while (d0 < 0) d0 += P;
+  if (d0 + P <= win) { const x0 = X(d0), x1 = X(d0 + P), by = T - 8;
+    c.strokeStyle = INK; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0, by + 6); c.lineTo(x0, by); c.lineTo(x1, by); c.lineTo(x1, by + 6); c.stroke();
+    c.font = `700 16px ${FM}`; c.fillStyle = k.color; c.textAlign = 'center'; c.fillText(P.toFixed(1) + ' days', clamp((x0 + x1) / 2, L + 40, R - 40), by - 6); }
+  const dn = REDUCED ? d0 : (ST.pt * DAYS_VIS) % win;
+  c.beginPath(); c.arc(X(dn), Y(dn), 4.5, 0, 7); c.fillStyle = '#FFF7E6'; c.fill();
+  c.strokeStyle = 'rgba(232,228,217,0.3)'; c.lineWidth = 1; c.beginPath(); c.moveTo(L, B + 0.5); c.lineTo(R, B + 0.5); c.stroke();
+  c.font = `500 13px ${FM}`; c.fillStyle = LABEL; c.textAlign = 'center';
+  for (let d = 0; d <= win; d += tick) c.fillText(String(d), X(d), B + 18);
+  c.textAlign = 'left'; c.font = `500 13px ${FB}`; c.fillText('days', p.x + 12, B + 18);
+  const b = pulse2(i), gx = p.x + 26, gy = (T + B) / 2, r = 3.5 + 3.5 * b;
+  const gl = c.createRadialGradient(gx, gy, 0, gx, gy, r * 3); gl.addColorStop(0, `rgba(255,247,230,${(0.35 + 0.5 * b).toFixed(3)})`); gl.addColorStop(1, 'rgba(255,247,230,0)');
+  c.fillStyle = gl; c.beginPath(); c.arc(gx, gy, r * 3, 0, 7); c.fill();
+  c.beginPath(); c.arc(gx, gy, r, 0, 7); c.fillStyle = '#FFF7E6'; c.fill();
+}
+function drawPL2(c, p, live) {
+  panel2(c, p, 'Leavitt law', '');
+  const L = p.x + 60, R = p.x + p.w - 16, T = p.y + 56, B = p.y + p.h - 38;
+  const P0 = 3, P1 = 100, L0 = 800, L1 = 80000;
   const X = P => L + (Math.log10(P) - Math.log10(P0)) / (Math.log10(P1) - Math.log10(P0)) * (R - L);
-  const Y = M => B - (Math.log10(lumOf(M)) - Math.log10(L0)) / (Math.log10(L1) - Math.log10(L0)) * (B - T);
   const YL = lum => B - (Math.log10(lum) - Math.log10(L0)) / (Math.log10(L1) - Math.log10(L0)) * (B - T);
   c.font = `500 13px ${FM}`; c.textBaseline = 'alphabetic';
-  [3, 5, 10, 20, 50, 100].forEach(P => {
-    c.strokeStyle = 'rgba(255,255,255,0.05)'; c.lineWidth = 1; c.beginPath(); c.moveTo(X(P), T); c.lineTo(X(P), B); c.stroke();
-    c.fillStyle = LABEL; c.textAlign = 'center'; c.fillText(String(P), X(P), B + 18);
-  });
-  [1000, 2000, 5000, 10000, 20000, 50000].forEach(lum => {
-    c.strokeStyle = 'rgba(255,255,255,0.05)'; c.beginPath(); c.moveTo(L, YL(lum)); c.lineTo(R, YL(lum)); c.stroke();
-    c.fillStyle = LABEL; c.textAlign = 'right'; c.fillText(lum.toLocaleString('en-US'), L - 8, YL(lum) + 4);
-  });
-  c.strokeStyle = 'rgba(232,228,217,0.3)'; c.lineWidth = 1.5;
-  c.beginPath(); c.moveTo(L, T); c.lineTo(L, B); c.lineTo(R, B); c.stroke();
+  [5, 10, 20, 50, 100].forEach(P => { c.strokeStyle = 'rgba(255,255,255,0.05)'; c.lineWidth = 1; c.beginPath(); c.moveTo(X(P), T); c.lineTo(X(P), B); c.stroke();
+    c.fillStyle = LABEL; c.textAlign = 'center'; c.fillText(String(P), X(P), B + 16); });
+  [1000, 3000, 10000, 30000].forEach(lum => { c.strokeStyle = 'rgba(255,255,255,0.05)'; c.beginPath(); c.moveTo(L, YL(lum)); c.lineTo(R, YL(lum)); c.stroke();
+    c.fillStyle = LABEL; c.textAlign = 'right'; c.fillText(lum.toLocaleString('en-US'), L - 7, YL(lum) + 4); });
+  c.strokeStyle = 'rgba(232,228,217,0.3)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(L, T); c.lineTo(L, B); c.lineTo(R, B); c.stroke();
   c.font = `500 13px ${FB}`; c.fillStyle = LABEL; c.textAlign = 'center';
-  c.fillText('pulse period (days)', (L + R) / 2, p.y + p.h - 8);
-  c.save(); c.translate(p.x + 18, (T + B) / 2); c.rotate(-Math.PI / 2); c.fillText('true brightness (× Sun)', 0, 0); c.restore();
+  c.fillText('pulse period (days)', (L + R) / 2, p.y + p.h - 6);
+  c.textAlign = 'left'; c.fillText('true brightness (× Sun)', p.x + 12, p.y + 44);
   c.beginPath();
-  for (let i = 0; i <= 100; i++) { const P = Math.pow(10, Math.log10(P0) + i / 100 * (Math.log10(P1) - Math.log10(P0))); if (i) c.lineTo(X(P), Y(absMag(P))); else c.moveTo(X(P), Y(absMag(P))); }
+  for (let j = 0; j <= 60; j++) { const P = Math.pow(10, Math.log10(P0) + j / 60 * (Math.log10(P1) - Math.log10(P0))), y = YL(lumOf(absMag(P))); if (j) c.lineTo(X(P), y); else c.moveTo(X(P), y); }
   c.strokeStyle = 'rgba(60,163,174,0.7)'; c.lineWidth = 2; c.stroke();
   const cur = CEPHEIDS[ST.cep];
-  c.setLineDash([4, 4]); c.strokeStyle = 'rgba(232,228,217,0.4)'; c.lineWidth = 1;
-  c.beginPath(); c.moveTo(X(cur.period), B); c.lineTo(X(cur.period), Y(cur.M)); c.lineTo(L, Y(cur.M)); c.stroke(); c.setLineDash([]);
+  c.setLineDash([4, 4]); c.strokeStyle = 'rgba(232,228,217,0.45)'; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(X(cur.period), B); c.lineTo(X(cur.period), YL(cur.L)); c.lineTo(L, YL(cur.L)); c.stroke(); c.setLineDash([]);
   const pts = [];
-  CEPHEIDS.forEach((k, i) => {
-    const x = X(k.period), y = Y(k.M), on = i === ST.cep;
-    c.beginPath(); c.arc(x, y, on ? 8 : 6, 0, 7); c.fillStyle = k.color; c.globalAlpha = on ? 1 : 0.65; c.fill(); c.globalAlpha = 1;
-    c.strokeStyle = PANEL; c.lineWidth = 2; c.stroke();
-    c.font = `${on ? 700 : 500} 13px ${FB}`; c.fillStyle = on ? INK : LABEL;
-    const left = x - 10 - c.measureText(k.short).width > L + 6;
-    c.textAlign = left ? 'right' : 'left'; c.fillText(k.short, left ? x - 10 : x + 10, left ? y - 11 : y + 18);
-    pts.push({ i, x, y });
-  });
+  CEPHEIDS.forEach((k, i) => { const x = X(k.period), y = YL(k.L), on = i === ST.cep;
+    c.beginPath(); c.arc(x, y, on ? 7.5 : 5.5, 0, 7); c.fillStyle = k.color; c.globalAlpha = on ? 1 : 0.6; c.fill(); c.globalAlpha = 1;
+    c.strokeStyle = PANEL; c.lineWidth = 2; c.stroke(); pts.push({ i, x, y }); });
+  c.font = `700 14px ${FB}`; c.fillStyle = INK; const tw = c.measureText(cur.short).width, cx = X(cur.period), cy = YL(cur.L);
+  const left = cx - 12 - tw > L + 4; c.textAlign = left ? 'right' : 'left'; c.fillText(cur.short, left ? cx - 12 : cx + 12, cy - 9);
   if (live) HIT.pl = pts;
 }
-function drawLadder(c, p, live) {
-  panel(c, p, '③ Distance', 'from how faint it looks · light-years, each tick 10× farther');
-  const x0 = p.x + 30, x1 = p.x + p.w - 44, axis = p.y + p.h - 32;
-  const X = ly => x0 + (Math.log10(ly) - 2) / 6 * (x1 - x0);
-  const mw = X(5e4);
-  c.fillStyle = 'rgba(232,228,217,0.06)'; c.fillRect(x0, p.y + 30, mw - x0, axis - p.y - 30);
-  c.font = `500 13px ${FB}`; c.fillStyle = LABEL; c.textAlign = 'right'; c.fillText('inside the Milky Way', mw - 8, p.y + 46);
-  c.strokeStyle = 'rgba(232,228,217,0.35)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x0, axis + 0.5); c.lineTo(x1, axis + 0.5); c.stroke();
-  const TK = ['100', '1,000', '10,000', '100,000', '1 million', '10 million', '100 million'];
-  c.font = `500 13px ${FM}`;
-  TK.forEach((t, k) => {
-    const x = X(Math.pow(10, 2 + k));
-    c.strokeStyle = 'rgba(232,228,217,0.35)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, axis - 4); c.lineTo(x, axis + 5); c.stroke();
-    c.fillStyle = LABEL; c.textAlign = k === 0 ? 'left' : k === TK.length - 1 ? 'right' : 'center';
-    c.fillText(t, k === 0 ? x - 4 : k === TK.length - 1 ? x + 30 : x, axis + 20);
-  });
-  const pts = [];
-  CEPHEIDS.forEach((k, i) => {
-    const x = X(k.d_ly), on = i === ST.cep;
-    c.beginPath(); c.arc(x, axis, on ? 8 : 6, 0, 7); c.fillStyle = k.color; c.globalAlpha = on ? 1 : 0.65; c.fill(); c.globalAlpha = 1;
-    c.strokeStyle = PANEL; c.lineWidth = 2; c.stroke();
-    c.font = `${on ? 700 : 500} 13px ${FB}`; c.fillStyle = on ? INK : LABEL; c.textAlign = 'center';
-    c.fillText(k.short, x, axis - 15);
-    pts.push({ i, x, y: axis });
-  });
-  if (live) HIT.lad = pts;
+function drawFaint2(c, p) {
+  const k = CEPHEIDS[ST.cep], on = locked2(), live = 2 * ST.ls;
+  panel2(c, p, 'How faint it looks', '');
+  const rows = [[k.color, 'Seen from Earth', fmtBig(k.fainter)], [on ? k.color : '#FFF7E6', 'Star on the line', fmtBig(Math.pow(10, live))]];
+  let lf = 15, vf = 18;
+  const fits = () => { c.font = `600 ${lf}px ${FB}`; const a = c.measureText('Star on the line').width; c.font = `700 ${vf}px ${FM}`;
+    return 30 + a + 10 + Math.max(...rows.map(r => c.measureText(r[2]).width)) + 14 <= p.w; };
+  if (!fits()) { lf = 14; vf = 16; }
+  rows.forEach(([col, l, v], j) => { const y = p.y + 52 + j * 27;
+    c.beginPath(); c.arc(p.x + 18, y - 5, 5, 0, 7); c.fillStyle = col; c.fill();
+    c.textAlign = 'left'; c.font = `600 ${lf}px ${FB}`; c.fillStyle = INK; c.fillText(l, p.x + 30, y);
+    c.textAlign = 'right'; c.font = `700 ${vf}px ${FM}`; c.fillStyle = INK; c.fillText(v, p.x + p.w - 14, y); });
+  c.textAlign = 'left'; c.font = `500 13px ${FB}`; c.fillStyle = LABEL; c.fillText('times fainter than at 1 light-year', p.x + 30, p.y + 100);
+  const x0 = p.x + 16, x1 = p.x + p.w - 16, by = p.y + p.h - 34, X = e => x0 + clamp(e / 16, 0, 1) * (x1 - x0);
+  c.fillStyle = 'rgba(232,228,217,0.1)'; rrect(c, x0, by - 4, x1 - x0, 8, 4); c.fill();
+  c.fillStyle = on ? k.color : 'rgba(255,247,230,0.45)'; rrect(c, x0, by - 4, Math.max(8, X(live) - x0), 8, 4); c.fill();
+  for (let e = 4; e < 16; e += 4) { c.fillStyle = 'rgba(232,228,217,0.3)'; c.fillRect(X(e) - 0.5, by + 6, 1, 5); }
+  const tx = X(Math.log10(k.fainter));
+  c.fillStyle = k.color; c.beginPath(); c.moveTo(tx, by - 7); c.lineTo(tx - 6, by - 16); c.lineTo(tx + 6, by - 16); c.closePath(); c.fill();
+  c.beginPath(); c.arc(X(live), by, 6, 0, 7); c.fillStyle = '#FFF7E6'; c.fill();
+  if (on) { c.strokeStyle = k.color; c.lineWidth = 2; c.beginPath(); c.arc(X(live), by, 9.5, 0, 7); c.stroke(); }
+  c.font = `500 13px ${FM}`; c.fillStyle = LABEL; c.textAlign = 'left'; c.fillText('1', x0, by + 24);
+  c.textAlign = 'right'; c.fillText('10¹⁶', x1, by + 24);
 }
 function hit2(p) {
-  const near = arr => { let b = -1, bd = 16; (arr || []).forEach(q => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; b = q.i; } }); return b; };
-  let i = near(HIT.pl); if (i >= 0) return i;
-  i = near(HIT.lad); if (i >= 0) return i;
-  const L = HIT.lanes;
-  if (L && p.x >= L.p.x && p.x <= L.p.x + L.p.w && p.y >= L.top && p.y < L.top + 4 * L.laneH) return Math.floor((p.y - L.top) / L.laneH);
-  return -1;
+  const near = (arr, rr) => { let b = -1, bd = Infinity; (arr || []).forEach(q => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < (q.r || rr) && d < bd) { bd = d; b = q.i; } }); return b; };
+  const i = near(HIT.pl, 16); if (i >= 0) return i;
+  return near(HIT.gal2, 16);
+}
+const inMap2 = p => { const m = HIT.g2 && HIT.g2.map; return !!m && p.x >= m.x && p.x <= m.x + m.w && p.y >= m.y && p.y <= m.y + m.h; };
+function select2(i) {
+  ST.cep = i; ST.ls = 0;
+  if (REDUCED) { ST.ls = CEPHEIDS[i].ld; ST.flying = false; ST.reached.add(i); }
+  else { ST.flying = true; ST.flyT0 = performance.now(); }
+  refresh();
+}
+function step2Fly(now, dt) {
+  const tgt = CEPHEIDS[ST.cep].ld, dl = tgt - ST.ls;
+  const sp = FLY_RATE * clamp((now - ST.flyT0) / 450, 0.2, 1) * clamp(Math.abs(dl) / 0.5, 0.16, 1) * dt;
+  if (Math.abs(dl) <= sp) { ST.ls = tgt; ST.flying = false; ST.reached.add(ST.cep); } else ST.ls += Math.sign(dl) * sp;
 }
 
 /* ══ STEP 3 — Hubble diagram ════════════════════════════════════════════════ */
@@ -965,7 +1097,7 @@ function cardModel(w, h) {
       { l: 'Pulse period (days)', v: k.period.toFixed(1) },
       { l: 'True brightness (× Sun)', v: fmt3(k.L), minor: true },
       { l: 'Times fainter than at 1 light-year', v: fmtBig(k.fainter), minor: true },
-      { l: 'Distance (light-years)', v: fmtLy(k.d_ly) }] };
+      { l: 'Distance (light-years)', v: locked2() ? fmtLy(k.d_ly) : '—', big: true }] };
   }
   if (s === 3) {
     const g = ST.sel3, rows = [
@@ -998,7 +1130,7 @@ function renderCard() {
   const m = cardModel(), key = JSON.stringify(m) + ST.step + hspecOn();
   if (key === lastCard) return; lastCard = key;
   document.getElementById('card').innerHTML = m.rows.map(r =>
-    `<div class="cc-kv${r.long ? ' long' : ''}${r.minor ? ' cc-kv-minor' : ''}"><div class="cc-kv-l">${r.key ? `<span class="key" style="background:${r.key}"></span>` : ''}${esc(r.l)}</div>` +
+    `<div class="cc-kv${r.long ? ' long' : ''}${r.minor ? ' cc-kv-minor' : ''}${r.big ? ' big' : ''}"><div class="cc-kv-l">${r.key ? `<span class="key" style="background:${r.key}"></span>` : ''}${esc(r.l)}</div>` +
     `<div class="cc-kv-v">${esc(r.v)}${r.i ? `<i>${esc(r.i)}</i>` : ''}</div></div>`).join('') +
     (hspecOn() ? '<canvas id="hspec" aria-label="Hydrogen line of the selected nebula, lab and observed"></canvas>' : '') +
     `<div class="cc-card-src">${esc(SRC[ST.step])}</div>`;
@@ -1025,11 +1157,9 @@ function buildControls() {
     });
   } else if (s === 2) {
     controls.className = 'cc-scene-bar controls c2';
-    controls.innerHTML = `<button class="cc-btn play" id="bPlay"></button><div class="snaps" id="snaps" style="--n:4">${snapHTML(CEPHEIDS.map(k => ({ n: k.short, v: k.period.toFixed(1) + ' days', sw: k.color })))}</div>
-      <div class="scrub"><input type="range" id="dayR" min="0" max="${DAY_WINDOW}" step="0.1" aria-label="Day"><span id="dayV"></span></div>`;
-    controls.querySelectorAll('.snap').forEach(b => b.onclick = () => { ST.cep = +b.dataset.i; refresh(); });
+    controls.innerHTML = `<button class="cc-btn play" id="bPlay"></button><div class="snaps" id="snaps" style="--n:4">${snapHTML(CEPHEIDS.map(k => ({ n: k.short, v: '', sw: k.color })))}</div>`;
+    controls.querySelectorAll('.snap').forEach(b => b.onclick = () => select2(+b.dataset.i));
     document.getElementById('bPlay').onclick = togglePlay2;
-    document.getElementById('dayR').oninput = e => { ST.clockRun = false; ST.day = +e.target.value; refresh(); };
   } else if (s === 3) {
     controls.className = 'cc-scene-bar controls c3' + (ST.lab ? ' lab' : '');
     controls.innerHTML = `<div class="col"><button class="cc-btn act" id="bAll">Plot all</button><button class="cc-btn act sm" id="bReset">Reset</button></div>
@@ -1066,12 +1196,11 @@ function syncControls() {
   const s = ST.step;
   if (s === 1) return;
   if (s === 2) {
-    const st = ST.clockRun ? 'p' : ST.day >= DAY_WINDOW - 1e-6 ? 'r' : 's';
-    const key = st + ST.cep + '|' + ST.day.toFixed(1); if (key === lastCtl) return; lastCtl = key;
+    const st = ST.flying ? 'p' : locked2() ? 'r' : 's';
+    const key = st + ST.cep + '|' + [...ST.reached].join(''); if (key === lastCtl) return; lastCtl = key;
     document.getElementById('bPlay').innerHTML = playLabel(st);
-    controls.querySelectorAll('.snap').forEach((b, i) => b.classList.toggle('is-active', i === ST.cep));
-    const r = document.getElementById('dayR'); if (document.activeElement !== r) r.value = ST.day;
-    document.getElementById('dayV').textContent = 'day ' + Math.floor(ST.day);
+    controls.querySelectorAll('.snap').forEach((b, i) => { b.classList.toggle('is-active', i === ST.cep);
+      b.querySelector('.v').textContent = ST.reached.has(i) ? fmtLy(CEPHEIDS[i].d_ly) + ' ly' : CEPHEIDS[i].period.toFixed(1) + ' days'; });
   } else if (s === 3) {
     const n = ST.plotted.size, key = [n, ST.zoomTarget, ST.showFit, ST.lab].join('|'); if (key === lastCtl) return; lastCtl = key;
     const z = controls.querySelectorAll('.snap[data-i]');
@@ -1092,8 +1221,9 @@ function syncControls() {
   }
 }
 function togglePlay2() {
-  if (ST.clockRun) ST.clockRun = false;
-  else { if (ST.day >= DAY_WINDOW - 1e-6) ST.day = 0; ST.clockRun = true; }
+  if (ST.flying) ST.flying = false;
+  else if (REDUCED) { ST.ls = CEPHEIDS[ST.cep].ld; ST.reached.add(ST.cep); }
+  else { if (locked2()) ST.ls = 0; ST.flying = true; ST.flyT0 = performance.now(); }
   refresh();
 }
 function nextTarget() {
@@ -1116,8 +1246,7 @@ function goSnap4(i) {
 
 /* ══ STEPS & LOOP ═══════════════════════════════════════════════════════════ */
 function setStep(n) {
-  ST.step = n; ST.clockRun = false; ST.playing = false; ST.tween = null;
-  if (n === 2 && !REDUCED && ST.day === 0) ST.clockRun = true;
+  ST.step = n; ST.flying = false; ST.playing = false; ST.tween = null;
   document.querySelectorAll('#tabs [data-step]').forEach(b => b.classList.toggle('is-active', +b.dataset.step === n));
   document.getElementById('bGIF').disabled = document.getElementById('bMP4').disabled = n === 1;
   buildControls(); lastCard = '';
@@ -1142,10 +1271,9 @@ function loop(now) {
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
   if (!document.hidden && !capturing) {
     let dirty = false;
-    if (ST.step === 2 && ST.clockRun) {
-      ST.day += DAYS_PER_SEC * dt;
-      if (ST.day >= DAY_WINDOW) { ST.day = DAY_WINDOW; ST.clockRun = false; }
-      dirty = true;
+    if (ST.step === 2) {
+      if (!REDUCED) { ST.pt += dt; dirty = true; }
+      if (ST.flying) { step2Fly(now, dt); dirty = true; }
     }
     if (ST.step === 3 && step3Busy()) {
       for (let i = ST.flights.length - 1; i >= 0; i--) if (now - ST.flights[i].t0 >= FLIGHT_MS) ST.flights.splice(i, 1);
@@ -1178,7 +1306,11 @@ function stagePt(e) { const r = cv.getBoundingClientRect(); return { x: e.client
 cv.addEventListener('pointerdown', e => {
   const p = stagePt(e);
   if (ST.step === 1) { const n = hit1(p); if (n) { n.measured = true; ST.sel1 = n; refresh(); } }
-  else if (ST.step === 2) { const i = hit2(p); if (i >= 0) { ST.cep = i; refresh(); } }
+  else if (ST.step === 2) {
+    const i = hit2(p);
+    if (inMap2(p)) { ST.drag2 = { x: p.x, ls0: ST.ls, moved: false, hit: i }; cv.setPointerCapture(e.pointerId); }
+    else if (i >= 0) select2(i);
+  }
   else if (ST.step === 3) {
     const G = HIT.g3; if (!G) return;
     if (p.y < G.stripH) { const n = nearestStrip(p); if (n) { if (ST.plotted.has(n)) ST.sel3 = n; else launch(n, 0); refresh(); } return; }
@@ -1195,7 +1327,19 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   const p = stagePt(e); let cur = 'default';
   if (ST.step === 1) { const n = hit1(p); if (n !== ST.hover1) { ST.hover1 = n; refresh(); } if (n) cur = 'pointer'; }
-  else if (ST.step === 2) { if (hit2(p) >= 0) cur = 'pointer'; }
+  else if (ST.step === 2) {
+    const d = ST.drag2;
+    if (d) {
+      if (Math.abs(p.x - d.x) > 4) d.moved = true;
+      if (d.moved) {
+        const raw = clamp(d.ls0 + (p.x - d.x) / PX_DEC, 0, LS_MAX), tgt = CEPHEIDS[ST.cep].ld;
+        ST.flying = false; ST.dragged = true; ST.ls = Math.abs(raw - tgt) < DETENT ? tgt : raw;
+        if (ST.ls === tgt) ST.reached.add(ST.cep);
+        refresh(); cv.style.cursor = 'grabbing'; return;
+      }
+    }
+    cur = hit2(p) >= 0 ? 'pointer' : inMap2(p) ? 'ew-resize' : 'default';
+  }
   else if (ST.step === 3) {
     if (ST.drag3) { setSlopeFrom(p); refresh(); cv.style.cursor = 'grabbing'; return; }
     const G = HIT.g3; const inStrip = G && p.y < G.stripH;
@@ -1205,7 +1349,11 @@ cv.addEventListener('pointermove', e => {
   } else if (hit4(p) >= 0) cur = 'pointer';
   cv.style.cursor = cur;
 });
-const endDrag = () => { ST.drag3 = false; };
+const endDrag = () => {
+  ST.drag3 = false;
+  const d = ST.drag2; ST.drag2 = null;
+  if (d && !d.moved && d.hit >= 0) select2(d.hit);
+};
 cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
 cv.addEventListener('pointerleave', () => { if (ST.hover1 || ST.hover3) { ST.hover1 = null; ST.hover3 = null; refresh(); } });
 window.addEventListener('keydown', e => {
@@ -1216,7 +1364,7 @@ window.addEventListener('keydown', e => {
     const i = dir > 0 ? SNAPS4.findIndex(s => s.a > ST.a + 1e-4) : SNAPS4.map(s => s.a < ST.a - 1e-4).lastIndexOf(true);
     if (i >= 0) goSnap4(i); e.preventDefault();
   } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && ST.step === 2) {
-    ST.cep = clamp(ST.cep + (e.key === 'ArrowRight' ? 1 : -1), 0, 3); refresh(); e.preventDefault();
+    const j = clamp(ST.cep + (e.key === 'ArrowRight' ? 1 : -1), 0, 3); if (j !== ST.cep) select2(j); e.preventDefault();
   }
 });
 new ResizeObserver(() => { resize(); refresh(); drawHSpecCard(); }).observe(document.getElementById('stage'));
@@ -1235,10 +1383,10 @@ function drawCardCanvas(c, x, y, w, h, m) {
   let yy = y + 6; const px = x + 16, pw = w - 32;
   c.textBaseline = 'middle';
   for (const r of m.rows) {
-    const vs = r.minor ? 16 : r.long ? 18 : 20, vf = `700 ${vs}px ${FM}`, vlh = vs + 3, llh = 20;
+    const vs = r.big ? 28 : r.minor ? 16 : r.long ? 18 : 20, vf = `700 ${vs}px ${FM}`, vlh = vs + 3, llh = 20;
     c.font = vf; const vw = c.measureText(r.v).width;
     c.font = `700 16px ${FB}`;
-    const kw = r.key ? 21 : 0, lw = r.long ? Math.min(c.measureText(r.l).width + 1, pw * 0.5) : pw - vw - 12 - kw;
+    const kw = r.key ? 21 : 0, lw = r.big ? pw : r.long ? Math.min(c.measureText(r.l).width + 1, pw * 0.5) : pw - vw - 12 - kw;
     const ll = wrapWords(c, r.l, Math.max(60, lw));
     const llw = Math.max(...ll.map(t => c.measureText(t).width));
     let vl = [r.v];
@@ -1247,8 +1395,9 @@ function drawCardCanvas(c, x, y, w, h, m) {
     if (r.key) { c.fillStyle = r.key; rrect(c, px, yy + 16, 14, 3, 1.5); c.fill(); c.fillStyle = LBL; }
     ll.forEach((t, i) => c.fillText(t, px + kw, yy + 17 + i * llh));
     c.textAlign = 'right'; c.font = vf; c.fillStyle = r.minor ? QUIET : VAL;
-    vl.forEach((t, i) => c.fillText(t, px + pw, yy + 17 + i * vlh));
-    let vh = (vl.length - 1) * vlh;
+    const vy0 = r.big ? yy + 17 + ll.length * llh + 8 : yy + 17;
+    vl.forEach((t, i) => c.fillText(t, px + pw, vy0 + i * vlh));
+    let vh = (vl.length - 1) * vlh + (r.big ? ll.length * llh + 8 : 0);
     if (r.i) { c.font = `400 14px ${FB}`; c.fillStyle = QUIET; c.fillText(r.i, px + pw, yy + 17 + vl.length * vlh); vh += vlh; }
     yy += 34 + Math.max((ll.length - 1) * llh, vh); c.fillStyle = RULE; c.fillRect(px, yy, pw, 1);
   }
@@ -1258,7 +1407,7 @@ function drawCardCanvas(c, x, y, w, h, m) {
 function stampText() {
   const s = ST.step;
   if (s === 1) { const n = NEBULAE.filter(q => q.measured).length; return `Velocity · ${n} of ${NEBULAE.length} measured`; }
-  if (s === 2) return `Distance · ${CEPHEIDS[ST.cep].host} · day ${Math.floor(ST.day)}`;
+  if (s === 2) { const k = CEPHEIDS[ST.cep]; return `Distance · ${k.host}` + (locked2() ? ` · ${lyWord(fmtLy(k.d_ly))}` : ''); }
   if (s === 3) return `Hubble Diagram · ${ST.plotted.size} of ${NEBULAE.length} plotted${ST.zoomT > 0.5 ? ' + 5 clusters' : ''}`;
   return `Expansion · ${timeLabel(ST.a)}`;
 }
@@ -1288,7 +1437,8 @@ const status = t => { document.getElementById('status').textContent = t; };
 const tick = () => new Promise(r => setTimeout(r, 0));
 function setBusy(b) { ['bPNG', 'bGIF', 'bMP4'].forEach(id => { document.getElementById(id).disabled = b || (id !== 'bPNG' && ST.step === 1); }); }
 function settle() {   // finish anything mid-flight so exports show a clean state
-  ST.flights.length = 0; ST.zoomT = ST.zoomTarget; ST.tween = null; ST.playing = false; ST.clockRun = false;
+  ST.flights.length = 0; ST.zoomT = ST.zoomTarget; ST.tween = null; ST.playing = false;
+  if (ST.flying) { ST.flying = false; ST.ls = CEPHEIDS[ST.cep].ld; ST.reached.add(ST.cep); }
   ST.camX = GAL4[ST.home].x; ST.camY = GAL4[ST.home].y;
 }
 async function exportPNG() {
@@ -1304,10 +1454,15 @@ function sweep(kind) {
   const fr = [], gif = kind === 'gif';
   const push = (set, cs, n) => { for (let i = 0; i < n; i++) fr.push({ set, delay: cs }); };
   if (ST.step === 2) {
-    const saved = ST.day, steps = gif ? 100 : Math.round(DAY_WINDOW / DAYS_PER_SEC * 30);
-    for (let i = 0; i <= steps; i++) { const d = i / steps * DAY_WINDOW; push(() => { ST.day = d; }, gif ? Math.round(100 / DAYS_PER_SEC) : 3, 1); }
-    push(() => { ST.day = DAY_WINDOW; }, gif ? 150 : 3, gif ? 1 : 45);
-    return { fr, restore: () => { ST.day = saved; } };
+    const sv = { ls: ST.ls, pt: ST.pt, reached: new Set(ST.reached), dragged: ST.dragged }, ld = CEPHEIDS[ST.cep].ld, i0 = ST.cep;
+    const n = gif ? Math.ceil(ld * 6) : Math.ceil(ld / FLY_RATE * 30 * 1.2), dtf = gif ? 0.08 : 1 / 30;
+    let pt = 0;
+    const at = (ls, hold) => { const p = pt; push(() => { ST.ls = ls; ST.pt = p; ST.flying = false; ST.dragged = true;
+      ST.reached = new Set(sv.reached); if (ls === ld) ST.reached.add(i0); }, hold || (gif ? 8 : 3), 1); pt += dtf; };
+    for (let f = 0; f < (gif ? 1 : 30); f++) at(0, gif ? 100 : 3);
+    for (let f = 1; f < n; f++) at(ld * easeIO(f / n));
+    if (gif) at(ld, 250); else for (let f = 0; f < 90; f++) at(ld);
+    return { fr, restore: () => { ST.ls = sv.ls; ST.pt = sv.pt; ST.reached = sv.reached; ST.dragged = sv.dragged; } };
   }
   if (ST.step === 3) {
     const saved = ST.zoomTarget, mv = gif ? 16 : 45;
@@ -1470,10 +1625,10 @@ buildSprites();
 (async function init() {
   if (urlParams().get('lab') === '1') { ST.lab = true; document.body.classList.add('lab'); const b = document.getElementById('labBtn'); b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); }
   setStep(urlStep());
-  try { await Promise.all([`700 16px ${FD}`, `600 13px ${FB}`, `500 13px ${FB}`, `700 13px ${FM}`, `500 13px ${FM}`].map(f => document.fonts.load(f))); } catch (e) {}
+  try { await Promise.all([`700 16px ${FD}`, `700 30px ${FM}`, `700 16px ${FB}`, `600 16px ${FB}`, `500 14px ${FB}`, `600 13px ${FB}`, `500 13px ${FB}`, `700 13px ${FM}`, `500 13px ${FM}`].map(f => document.fonts.load(f))); } catch (e) {}
   resize(); refresh(); requestAnimationFrame(loop);
 })();
-window.__HUB = { setLab, lumOf, measureFromHome, ST, NEBULAE, FAR, CEPHEIDS, SNAPS4, GAL4, MW_I, H0_MLY, HUBBLE_T, setStep, refresh, cardModel, measureFromHome, fitPoints, fitThroughOrigin, compose, sweep, exportPNG, exportGIF, exportMP4, launch, goSnap4, togglePlay4, togglePlay2, A_MIN, A_END, drawScene, view3 };
+window.__HUB = { select2, locked2, geom2, setLab, lumOf, measureFromHome, ST, NEBULAE, FAR, CEPHEIDS, SNAPS4, GAL4, MW_I, H0_MLY, HUBBLE_T, setStep, refresh, cardModel, measureFromHome, fitPoints, fitThroughOrigin, compose, sweep, exportPNG, exportGIF, exportMP4, launch, goSnap4, togglePlay4, togglePlay2, A_MIN, A_END, drawScene, view3 };
 </script>
 </body>
 </html>
