@@ -1,0 +1,59 @@
+# One-off data job for the Hurricane Climatology tool (HURDAT2 + OISST climatology).
+# Runs on pushes that touch the hurricane data scripts and commits outputs back to the branch.
+
+name: Hurricane Climatology data
+
+on:
+  push:
+    paths:
+      - 'scripts/hurr_fetch.py'
+      - 'scripts/hurr_config.json'
+      - '.github/workflows/hurricane-data.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: hurricane-data-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install numpy requests netCDF4
+
+      - name: Run
+        timeout-minutes: 75
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p data/hurricane
+          STAGE=$(python3 -c "import json;print(json.load(open('scripts/hurr_config.json'))['stage'])")
+          echo "Stage: $STAGE"
+          if [ "$STAGE" = "done" ]; then echo "Nothing to run."; exit 0; fi
+          python3 scripts/hurr_fetch.py 2>&1 | tee data/hurricane/fetch.log
+
+      - name: Commit and push
+        if: always()
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data/hurricane 2>/dev/null || true
+          if git diff --cached --quiet; then echo "No change."; exit 0; fi
+          git commit -m "Hurricane Climatology data ($(date -u +%Y-%m-%d))"
+          for attempt in 1 2 3; do
+            if git pull --rebase --autostash origin "${{ github.ref_name }}" && git push origin HEAD:"${{ github.ref_name }}"; then exit 0; fi
+            sleep 6
+          done
+          exit 1
