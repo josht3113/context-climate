@@ -503,8 +503,8 @@ export const WC_SECTIONS = [
       {
         tags:       ['Solar Activity', 'Interactive'],
         title:      'Solar Sunspot Numbers',
-        description:'Monthly sunspot counts since 1749 as an interactive heatmap — watch the ~11-year solar cycle rise and fall through 275 years of the longest continuous scientific record on Earth, and see exactly where Solar Cycle 25 stands today.',
-        footerTags: ['Solar Cycle', 'Sunspot Number'],
+        description:'Every monthly sunspot number since 1749 as a year-by-month heatmap over the smoothed curve, or with all 25 solar cycles lined up from their starts — with each month ranked and a card for any cycle.',
+        footerTags: ['Solar Cycle', 'Cycles Compared', '1749–Present'],
         to:         '/sunspot-heatmap',
         thumb:      '/thumbs/sunspot-heat-map.webp',
       },
