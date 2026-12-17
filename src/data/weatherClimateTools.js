@@ -567,8 +567,8 @@ export const WC_SECTIONS = [
       {
         tags:       ['1950–2022', 'Outbreak Days'],
         title:      'Tornado Outbreak Explorer',
-        description:'Ranked outbreak days, a year-by-year intensity timeline, and a full track-by-track map and sequence for the Super Outbreaks, Palm Sunday, and every other major outbreak in the record.',
-        footerTags: ['Outbreak Rankings', 'Sequence Maps', '13 Named Outbreaks'],
+        description:'Any tornado outbreak on one screen: every track on the map by rating, a timing chart you can drag to step through the day, each year’s biggest day, and ranked days by tornado count, severity or deaths.',
+        footerTags: ['Outbreak Rankings', 'Step Through Time', '13 Named Outbreaks'],
         to:         '/tornado-outbreak-explorer',
         thumb:      '/thumbs/outbreak-explorer.webp',
       },
