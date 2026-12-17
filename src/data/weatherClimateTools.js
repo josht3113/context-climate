@@ -511,8 +511,8 @@ export const WC_SECTIONS = [
       {
         tags:       ['Solar Activity', 'Interactive'],
         title:      'Sunspot Butterfly Diagram',
-        description:"Every sunspot group's latitude since 1874 — watch each solar cycle's bands drift from the mid-latitudes toward the equator, cycle after cycle, in the classic Maunder-style diagram.",
-        footerTags: ["Spörer's Law", '1874–Present'],
+        description:"Every sunspot group's latitude since 1874 over the sunspot number, cycle by cycle: each cycle's drift toward the equator traced as a line, north against south with the hemispheres folded, and a card of counts and latitudes for any cycle.",
+        footerTags: ["Spörer's Law", 'North vs. South', '1874–Present'],
         to:         '/sunspot-butterfly-diagram',
         thumb:      '/thumbs/sunspot-butterfly-diagram.webp',
       },
