@@ -600,6 +600,15 @@ export const ES_SECTIONS = [
             thumb:       '/thumbs/hurricane-steering.webp',
             status:      'live',
           },
+          {
+            tags:        ['Hurricanes', 'Climatology'],
+            title:       'Hurricane Climatology',
+            description: 'Where Atlantic hurricanes form and travel, month by month, beside the warm water that feeds them; how often hurricanes pass each point on the US coast; and every season since 1944, storm by storm.',
+            footerTags:  ['Hurricanes', 'Return Periods', 'Sea Surface Temperature'],
+            to:          '/earthandspace/hurricane-climatology',
+            thumb:       '/thumbs/hurricane-climatology.webp',
+            status:      'live',
+          },
         ],
       },
       {
