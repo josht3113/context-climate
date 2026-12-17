@@ -182,7 +182,7 @@ export const WC_SECTIONS = [
       {
         tags:       ['US Cities', 'Updates Hourly'],
         title:      'Streak Tracker',
-        description:'Active streaks and all-time records for U.S. cities, hourly or daily — heat, humidity, cloud, wind, rain and snow, ranked against every streak since records began.',
+        description:'What is running right now at any U.S. city: active streaks, runs that just ended and the time since the last one, each measured against that date in earlier years and the all-time record, with the NWS forecast for whether it keeps going.',
         footerTags: ['Temperature', 'Humidity', 'Sky', 'Wind', 'Precip'],
         to:         '/streak-tracker',
         thumb:      '/thumbs/streak-tracker.webp',
