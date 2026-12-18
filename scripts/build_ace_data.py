@@ -34,7 +34,15 @@ Per-basin file:
     "basin", "name", "season_start" (1|7), "start_year", "end_year",
     "current_season", "baseline": [1991, 2020], "labels": [366 "Mon D"],
     "years": { "<season>": { "cum": [366 floats, cumulative ACE],
-                             "s": [[d34, d64|null, d96|null, peak_kt, name], ...] } },
+                             "s": [[d34, d64|null, d96|null, peak_kt, name], ...],
+                             "e": [[i, a, [daily ACE...]] |
+                                   [-1, a, [daily ACE...], name, peak_kt], ...] } },
+
+  "e" is each storm's own daily ACE within the season: i is the storm's index
+  in "s", a is the slot of the first value, and the values run one per day
+  (2 dp). A storm filed under the previous season (it formed before the
+  season boundary) has i = -1 and carries its name and peak itself. Summed
+  over storms, the daily values rebuild "cum" to within rounding.
     "provisional": [seasons carrying operational (not yet reanalysed) data]
   }
 
@@ -232,6 +240,9 @@ class Accumulator:
         self.ace = {}
         # storms[basin][sid] -> dict
         self.storms = {}
+        # energy[basin][season][sid] -> {slot: ACE}, the per-storm split of
+        # self.ace, keyed by the season the observation falls in.
+        self.energy = {}
         self.latest = None
         self.n_points = 0
         # Seasons for which IBTrACS carries ANY track in a basin, before the
@@ -259,7 +270,11 @@ class Accumulator:
         slot = slot_of(basin, when)
         # Energy accrues to the season the observation falls in.
         if when.hour in SYNOPTIC_HOURS:
-            self._ace_slot(basin, season)[slot] += (wind * wind) / 1e4
+            e = (wind * wind) / 1e4
+            self._ace_slot(basin, season)[slot] += e
+            per = (self.energy.setdefault(basin, {}).setdefault(season, {})
+                   .setdefault(sid, {}))
+            per[slot] = per.get(slot, 0.0) + e
         # The storm itself is filed under the season it formed in, matching
         # how agencies count storms. A system that crosses the season
         # boundary therefore has later points whose slot index belongs to a
@@ -268,7 +283,7 @@ class Accumulator:
         # against d34 = 365. Such crossings are pinned to the last slot.
         st = self.storms.setdefault(basin, {}).get(sid)
         if st is None:
-            st = {"season": season, "name": name, "peak": 0.0,
+            st = {"season": season, "name": name, "peak": 0.0, "sid": sid,
                   "d34": None, "d64": None, "d96": None}
             self.storms[basin][sid] = st
         rel = slot if season == st["season"] else 365
@@ -341,6 +356,23 @@ def cumulative(daily):
     return out
 
 
+def storm_energy(acc, basin, season, index_of, storms_by_sid):
+    """Per-storm daily ACE for one season, ordered by first energy day."""
+    out = []
+    for sid, per in acc.energy.get(basin, {}).get(season, {}).items():
+        slots = sorted(per)
+        a, b = slots[0], slots[-1]
+        vals = [round(per.get(i, 0.0), 2) for i in range(a, b + 1)]
+        if sid in index_of:
+            out.append([index_of[sid], a, vals])
+        else:
+            st = storms_by_sid.get(sid, {})
+            out.append([-1, a, vals, st.get("name", "Unnamed"),
+                        round(st.get("peak", 0))])
+    out.sort(key=lambda r: (r[1], r[0]))
+    return out
+
+
 def build_basin_payload(acc, spec, current_season, provisional_seasons,
                         existing=None, fill_quiet=False):
     basin = spec["basin"]
@@ -358,15 +390,18 @@ def build_basin_payload(acc, spec, current_season, provisional_seasons,
         if season < spec["start_year"] or season > current_season:
             continue
         daily = ace_by_season.get(season, [0.0] * 366)
-        slist = []
+        slist, index_of = [], {}
         for st in sorted(storms_by_season.get(season, []),
                          key=lambda s: (s["d34"] if s["d34"] is not None
                                         else 999)):
             if st["d34"] is None:
                 continue
+            index_of[st["sid"]] = len(slist)
             slist.append([st["d34"], st["d64"], st["d96"],
                           round(st["peak"]), st["name"]])
-        years[str(season)] = {"cum": cumulative(daily), "s": slist}
+        years[str(season)] = {"cum": cumulative(daily), "s": slist,
+                              "e": storm_energy(acc, basin, season,
+                                                index_of, storms_by_sid)}
 
     # A season with no system reaching 34 kt produces no rows above, but it
     # is a real zero and belongs in the record and in the normals. A season
@@ -467,6 +502,17 @@ def sanity_check(payload):
                                    % (key, season))
             if d96 is not None and d64 is None:
                 raise RuntimeError("%s %s: major without hurricane" % (key, season))
+        if "e" in y:
+            tot = sum(sum(r[2]) for r in y["e"])
+            npts = sum(len(r[2]) for r in y["e"])
+            if abs(tot - y["cum"][365]) > 0.06 + 0.005 * npts:
+                raise RuntimeError("%s %s: per-storm ACE sums to %.2f but the "
+                                   "season total is %.1f"
+                                   % (key, season, tot, y["cum"][365]))
+            for r in y["e"]:
+                if r[0] >= len(y["s"]) or r[1] < 0 or r[1] + len(r[2]) > 366:
+                    raise RuntimeError("%s %s: bad per-storm energy row"
+                                       % (key, season))
     lo, hi = payload["baseline"]
     span = hi - lo + 1
     have = sum(1 for yr in range(lo, hi + 1) if str(yr) in years)
@@ -708,6 +754,45 @@ def selftest():
 
     _global_slot_fix(acc)
     print("  %-52s PASS" % "global slot/season routing")
+
+    # Per-storm energy: the split of each season's ACE by storm.
+    spec_na = BY_BASIN["NA"]
+    pay_na = build_basin_payload(acc, spec_na, 2020, set())
+    e = pay_na["years"]["2020"]["e"]
+    check("NA 2020 has one per-storm energy row", len(e), 1)
+    check("ALPHA's row points at its storm entry and day",
+          (e[0][0], e[0][1]), (0, slot))
+    check("ALPHA's daily ACE matches the season's",
+          e[0][2], [round(1.545, 2)])
+    spec_si = BY_BASIN["SI"]
+    pay_si = build_basin_payload(acc, spec_si, 2026, set())
+    check("SI per-storm energy sums to the season total",
+          round(sum(sum(r[2]) for r in pay_si["years"]["2026"]["e"]), 2),
+          round(2 * 4900 / 1e4, 2))
+    # A Northern Hemisphere storm forming 31 Dec carries energy into the
+    # next season; there it is listed by name with i = -1.
+    x_csv = SELFTEST_CSV.split("\n")[0] + "\n" + SELFTEST_CSV.split("\n")[1] + "\n" + """\
+2020365N10330,2020,99,NA,NA,ZETA,2020-12-31 18:00:00,TS,15.0,-50.0,50,50,main
+2020365N10330,2020,99,NA,NA,ZETA,2021-01-01 06:00:00,TS,15.0,-50.0,50,60,main
+"""
+    xpath = os.path.join(tmpdir, "x.csv")
+    with open(xpath, "w") as f:
+        f.write(x_csv)
+    xacc = Accumulator()
+    xacc.ingest(xpath)
+    pay_x = build_basin_payload(xacc, spec_na, 2021, set())
+    check("a storm crossing 1 Jan is credited in both seasons",
+          (pay_x["years"]["2020"]["e"][0][0],
+           pay_x["years"]["2021"]["e"][0][:2] + pay_x["years"]["2021"]["e"][0][3:]),
+          (0, [-1, 0, "Zeta", 60]))
+    pay_na["years"]["2020"]["e"][0][2] = [9.0]
+    try:
+        sanity_check(pay_na)
+        why = ""
+    except RuntimeError as exc:
+        why = str(exc)
+    check("sanity check rejects energy that does not add up",
+          "per-storm ACE" in why, True)
 
     # Quiet season vs. coverage gap — the distinction the normals depend on.
     gap_csv = SELFTEST_CSV.split("\n")[0] + "\n" + SELFTEST_CSV.split("\n")[1] + "\n" + """\
