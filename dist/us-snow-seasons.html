@@ -304,7 +304,7 @@ const QS = [10, 25, 50, 75, 90];
 const EXPORT_SCALE = 2;
 const C = { bg: '#1E2320', surface: '#262B27', surface2: '#2C322D', grid: 'rgba(232,228,217,0.08)', axis: 'rgba(232,228,217,0.16)',
   text: '#E8E4D9', text2: '#A6A499', muted: '#948F82', accent: '#D08425', sel: '#F2EEE3', norm: '#E8E4D9', hov: '#C9E2F2',
-  snowy: '#C889E2', least: '#E2703A', faint: 'rgba(232,228,217,0.11)', miss: '#30352F', run: '#7FC4E8' };
+  snowy: '#C889E2', least: '#D8B26E', faint: 'rgba(232,228,217,0.11)', miss: '#30352F', run: '#7FC4E8' };
 const FONT = { mono: "'Courier Prime', monospace", body: "'Public Sans', sans-serif", disp: "'Zilla Slab', serif" };
 
 // Storm size (Snow Frequency / Snow Map blues → lilac → pink)
@@ -321,6 +321,8 @@ const PCT = { cut: [10, 25, 50, 75, 90, 110, 133, 175, 250, 400],
   cols: ['#5E2A26', '#8E2F2A', '#C23B2E', '#E2703A', '#F2B05E', '#4F5551', '#233F8C', '#48659E', '#8A77C0', '#C889E2', '#EFC6EC'] };
 function pctBin(r) { const x = r * 100; let i = 0; while (i < PCT.cut.length && x >= PCT.cut[i] - 1e-9) i++; return i; }
 const pctColor = r => (ok(r) ? PCT.cols[pctBin(r)] : '#4F5551');
+// the same bins as text on the dark surface: the two darkest reds and the near-average gray are lifted
+const pctText = r => { if (!ok(r)) return C.text2; const i = pctBin(r); return i <= 1 ? '#D9605A' : i === 5 ? C.text2 : i === 6 ? '#6F8CD0' : PCT.cols[i]; };
 // Inches, for the Month Grid's second color mode
 const INCH = { vals: [0, 0.1, 1, 3, 6, 12, 24, 48], cols: ['#2E3430', '#2B3550', '#233F8C', '#48659E', '#8A77C0', '#C889E2', '#EFC6EC', '#FFF4FC'] };
 const hexRGB = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -342,7 +344,7 @@ const ENSO_G = {
   neu: { label: 'Neutral', col: '#B4B0A2' },
   en: { label: 'El Niño', col: '#F6852A' },
   sln: { label: 'Strong La Niña', col: '#8DB8F2' },
-  sen: { label: 'Strong El Niño', col: '#F25C3C' },
+  sen: { label: 'Strong El Niño', col: '#F0473F' },
 };
 const DEC_COLS = ['#9A6AD6', '#7C73E3', '#6286E8', '#4F9DE6', '#4BB4DF', '#5FC9DA', '#8ADCDC'];
 
@@ -1035,13 +1037,18 @@ function drawStorms(c, x, y, w, h) {
     c.lineWidth = 1; c.strokeStyle = C.surface; c.stroke();
     g.dots.push({ s, X, Y: Yv, r });
   });
-  // the record's five biggest, labeled
-  c.font = `700 13px ${FONT.mono}`; c.textBaseline = 'bottom';
+  // the record's five biggest, labeled where the label has room
+  c.font = `700 13px ${FONT.mono}`; c.textBaseline = 'middle';
+  const placed = g.dots.filter(d => d.s.tot >= (g.list[Math.min(9, g.list.length - 1)] || { tot: 0 }).tot).map(d => ({ x0: d.X - d.r - 1, x1: d.X + d.r + 1, y0: d.Y - d.r - 1, y1: d.Y + d.r + 1 }));
+  const hits = (a) => placed.some(b => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) || a.x0 < g.x0 || a.x1 > g.x1 || a.y0 < g.yt - 12;
   g.list.slice(0, 5).forEach((s, j) => {
     const i = g.idx.get(s.sy); if (i == null) return;
-    const X = g.Xi(i), Yv = g.Y(s.tot), rt = X > g.x1 - 140;
-    c.textAlign = rt ? 'right' : 'left';
-    haloText(c, `${fIn(s.tot)} ${MON[slotMD(s.p0).m - 1]} ${calYear(s.sy, s.p0)}`, X + (rt ? -9 : 9), Yv - 2 + (j % 2 ? 14 : 0), j ? C.text2 : C.text);
+    const X = g.Xi(i), Yv = g.Y(s.tot), txt = `${fIn(s.tot)} ${MON[slotMD(s.p0).m - 1]} ${calYear(s.sy, s.p0)}`, tw = c.measureText(txt).width;
+    for (const [dx, dy, al] of [[9, -8, 'left'], [-9, -8, 'right'], [9, 9, 'left'], [-9, 9, 'right'], [9, 0, 'left'], [-9, 0, 'right']]) {
+      const x0 = al === 'left' ? X + dx : X + dx - tw, box = { x0: x0 - 2, x1: x0 + tw + 2, y0: Yv + dy - 8, y1: Yv + dy + 8 };
+      if (hits(box)) continue;
+      placed.push(box); c.textAlign = al; haloText(c, txt, X + dx, Yv + dy, j ? C.text2 : C.text); break;
+    }
   });
   // decade panel
   const pt = g.pt, pb = g.pb;
@@ -1193,7 +1200,7 @@ function renderHead() {
   const parts = [];
   if (ok(h.avg)) parts.push(ro('Average', fIn(h.avg), `${A.baseLbl} seasons`));
   if (h.R) {
-    const pc = ok(h.r) ? `<span style="color:${pctColor(h.r) === '#4F5551' ? C.text : pctColor(h.r)};font-weight:700">${fPct(h.r)}</span> of average` : h.early ? `average to date ${fIn(h.avTD)}` : '';
+    const pc = ok(h.r) ? `<span style="color:${pctText(h.r)};font-weight:700">${fPct(h.r)}</span> of average` : h.early ? `average to date ${fIn(h.avTD)}` : '';
     const sub = h.R.complete || h.R.inProg ? pc : `${h.R.missTot} days missing`;
     parts.push(ro(h.R.inProg ? `${SL(h.R.sy)} · to ${slotLabel(h.p)}` : SL(h.R.sy), fIn(h.v), sub, C.sel));
     parts.push(ro('Rank', h.rk ? `${h.rk.tied ? 'T-' : ''}${ord(Math.min(h.rk.hi, h.rk.lo))}` : '—', h.rk ? `${h.rk.lo < h.rk.hi ? 'least snowy' : 'snowiest'} of ${h.rk.n}${h.R.inProg ? ' to date' : ''}` : h.early && h.v === 0 ? 'no snow yet' : 'too many days missing'));
@@ -1218,7 +1225,7 @@ function legendItems() {
   if (S.view === 'acc') {
     if (R) it.push({ t: 'thick', col: C.sel, label: SL(R.sy) });
     if (A.avgC) it.push({ t: 'dash', col: C.norm, label: `Average ${A.baseLbl}` });
-    if (S.show.bands && A.Q) it.push({ t: 'band', label: `Middle 50% · 80% (${A.baseLbl})` });
+    if (S.show.bands && A.Q) it.push({ t: 'band', label: 'Middle 50% · 80%' });
     const ci = cmpInfo(S.cmp); if (ci) it.push({ t: 'thick', col: ci.col, label: `${ci.label} median (${groupMedian(ci).mem.length})` });
     if (S.show.ext) it.push({ t: 'line', col: C.snowy, label: 'Snowiest' }, { t: 'line', col: C.least, label: 'Least snowy' });
     if (S.show.seas) it.push({ t: 'line', col: 'rgba(232,228,217,0.35)', label: 'Other seasons' });
@@ -1308,7 +1315,7 @@ function syncBar() {
 /* ── Card ── */
 const COLS = '<colgroup><col class="l"><col></colgroup>';
 const row = (l, v, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${l}</td><td>${v}</td></tr>`;
-const pctSpan = r => (ok(r) && Number.isFinite(r) ? `<span class="pct" style="color:${pctColor(r) === '#4F5551' ? C.text2 : pctColor(r)}">${fPct(r)}</span>` : '');
+const pctSpan = r => (ok(r) && Number.isFinite(r) ? `<span class="pct" style="color:${pctText(r)}">${fPct(r)}</span>` : '');
 function accRestP() { const R = selR(); return R ? Math.max(A.w.P0, Math.min(R.endP, A.w.P1)) : A.w.P1; }
 const accActiveP = () => (S.hover != null ? S.hover : S.pin != null ? S.pin : accRestP());
 function renderCard() {
