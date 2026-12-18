@@ -8,6 +8,7 @@
 <script src="https://cdn.jsdelivr.net/npm/d3-array@3/dist/d3-array.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-geo@3/dist/d3-geo.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/d3-contour@4/dist/d3-contour.min.js"></script>
+<script src="cc-print.js"></script>
 <style>
   :root{ --tool-accent:var(--accent-earth,#3CA3AE); --acc-dim:rgba(60,163,174,0.16); }
   .cc-app{line-height:1.3; --cc-card-width:304px}
@@ -34,17 +35,6 @@
   .xmenu button:hover{background:var(--acc-dim)}
   .xmenu hr{border:0; border-top:1px solid var(--color-border); margin:4px 2px}
   body.capturing .cc-app{pointer-events:none}
-  .pdfp{min-width:240px; padding:8px}
-  .pdfp .ph{font-weight:700; font-size:14.5px; color:var(--color-text-primary); padding:2px 8px 6px}
-  .pdfp .pg{font-family:var(--font-mono); font-size:12.5px; color:#A6A499; padding:2px 8px}
-  .pdfp label{display:flex; align-items:center; gap:9px; font-size:14px; font-weight:700; color:var(--color-text-primary); padding:6px 8px; border-radius:var(--radius-sm); cursor:pointer; white-space:nowrap}
-  .pdfp label:hover{background:var(--acc-dim)}
-  .pdfp input{accent-color:var(--tool-accent); width:15px; height:15px}
-  .xmenu .pdfgo{display:block; text-align:center; padding:0;
-    width:100%; margin-top:6px; height:36px; background:var(--tool-accent); border:1px solid var(--tool-accent); color:#1E2320; font-weight:700; font-size:14px; border-radius:var(--radius-md); cursor:pointer}
-  .xmenu .pdfgo:hover{background:var(--tool-accent); filter:brightness(1.08)}
-  .xmenu .pdfgo:disabled{opacity:.45; cursor:default}
-
   .seg{display:inline-flex; padding:2px; gap:2px; background:var(--color-bg); border:1px solid var(--color-border); border-radius:var(--radius-md); flex:none}
   .seg button{background:transparent; border:1px solid transparent; color:var(--color-text-secondary); font-size:14px; font-weight:700;
     padding:6px 12px; border-radius:var(--radius-sm); cursor:pointer; white-space:nowrap}
@@ -149,19 +139,6 @@
         <hr>
         <button data-x="gif">GIF &middot; All snaps <span>960&times;540</span></button>
         <button data-x="mp4">MP4 &middot; All snaps <span>1920&times;1080</span></button>
-        <hr>
-        <button data-x="pdf">PDF &middot; Black &amp; white&hellip; <span>Letter</span></button>
-      </div>
-      <div class="xmenu pdfp" id="pdfPanel" role="dialog" aria-label="Black and white PDF">
-        <div class="ph">Black &amp; white PDF</div>
-        <div class="pg">Pages</div>
-        <label><input type="checkbox" id="pdfThis" checked> This map</label>
-        <label id="pdfSixL"><input type="checkbox" id="pdfSix"> All six months</label>
-        <label><input type="checkbox" id="pdfBlank"> Blank map</label>
-        <hr>
-        <label><input type="checkbox" id="pdfCard"> Card numbers</label>
-        <label id="pdfHatchL"><input type="checkbox" id="pdfHatch"> Hatching</label>
-        <button class="pdfgo" id="pdfGo">Download PDF</button>
       </div>
     </div>
   </header>
@@ -857,54 +834,29 @@ async function exportMP4(){ if(capturing) return;
   catch(e){ console.error(e); endCapture('MP4 export failed'); } }
 const xbtn=$('xbtn'), xmenu=$('xmenu');
 function setMenu(open){ xmenu.classList.toggle('open',open); xbtn.setAttribute('aria-expanded',open); }
-xbtn.addEventListener('click',e=>{ e.stopPropagation(); $('pdfPanel').classList.remove('open'); setMenu(!xmenu.classList.contains('open')); });
+xbtn.addEventListener('click',e=>{ e.stopPropagation(); printUI.close(); setMenu(!xmenu.classList.contains('open')); });
 document.addEventListener('click',e=>{ if(!xmenu.contains(e.target)) setMenu(false); });
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ setMenu(false); $('pdfPanel').classList.remove('open'); $('lmenu').classList.remove('open'); } });
-xmenu.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{ setMenu(false); const x=b.dataset.x; if(x==='pdf') openPdfPanel(); else if(x==='gif') exportGIF(); else if(x==='mp4') exportMP4(); else exportPNG(x); }));
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ setMenu(false); $('lmenu').classList.remove('open'); } });
+xmenu.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{ setMenu(false); const x=b.dataset.x; if(x==='gif') exportGIF(); else if(x==='mp4') exportMP4(); else exportPNG(x); }));
 
-/* ════════════════════════ BLACK & WHITE PDF ════════════════════════ */
-const PDF_LIB='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
-const PDF_FONTS=[['PublicSans-Regular.ttf','PublicSans','normal'],['PublicSans-Bold.ttf','PublicSans','bold'],['ZillaSlab-Bold.ttf','ZillaSlab','bold'],
-  ['CourierPrime-Regular.ttf','CourierPrime','normal'],['CourierPrime-Bold.ttf','CourierPrime','bold']];
-let pdfLibP=null, pdfFontData=null;
-function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load '+src)); document.head.appendChild(s); }); }
-function ab2b64(buf){ const u=new Uint8Array(buf); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
-async function pdfReady(){ if(!window.jspdf){ if(!pdfLibP) pdfLibP=loadScript(PDF_LIB); await pdfLibP; }
-  if(!pdfFontData){ pdfFontData={}; await Promise.all(PDF_FONTS.map(async f=>{ const r=await fetch('fonts/pdf/'+f[0]); pdfFontData[f[0]]=ab2b64(await r.arrayBuffer()); })); } }
-function pdfDoc(orient){ const doc=new window.jspdf.jsPDF({unit:'pt',format:'letter',orientation:orient,compress:true});
-  for(const f of PDF_FONTS){ doc.addFileToVFS(f[0],pdfFontData[f[0]]); doc.addFont(f[0],f[1],f[2]); } doc.setLineJoin('round'); return doc; }
-const PK='#111111', P2='#555555', P3='#8a8a8a', P4='#c4c4c4';
-const pw=(doc,o)=>{ if(o.w!=null) doc.setLineWidth(o.w); if(o.c) doc.setDrawColor(o.c); doc.setLineDashPattern(o.dash||[],0); if(o.cap) doc.setLineCap(o.cap); };
-function ptext(doc,s,x,y,o){ o=o||{}; doc.setFont(o.f||'PublicSans',o.b?'bold':'normal'); doc.setFontSize(o.s||9); doc.setTextColor(o.c||PK); doc.text(String(s),x,y,{align:o.a||'left',baseline:o.base||'alphabetic'}); }
-function ptw(doc,s,o){ doc.setFont(o.f||'PublicSans',o.b?'bold':'normal'); doc.setFontSize(o.s||9); return doc.getTextWidth(String(s)); }
-function knock(doc,s,x,y,o){ const w=ptw(doc,s,o), h=(o.s||9); const x0=o.a==='center'?x-w/2:o.a==='right'?x-w:x; doc.setFillColor('#ffffff'); doc.rect(x0-1.6,y-h*0.78,w+3.2,h*1.02,'F'); ptext(doc,s,x,y,o); }
-function geoCtx(doc){ return {moveTo:(x,y)=>doc.moveTo(x,y), lineTo:(x,y)=>doc.lineTo(x,y), closePath:()=>doc.close(), arc:()=>{}, beginPath:()=>{}}; }
-function ringsPath(doc,p,polys){ for(const poly of polys) for(const ring of poly){ ring.forEach((ll,i)=>{ const q=p(ll); if(i) doc.lineTo(q[0],q[1]); else doc.moveTo(q[0],q[1]); }); doc.close(); } }
+/* ════════════════════════ BLACK & WHITE PDF (shared cc-print.js) ════════════════════════ */
+const CP=window.CCPrint, PK=CP.K, P2=CP.S, P3=CP.M, P4=CP.L, pw=CP.pen, ptext=CP.text, ptw=CP.textW, knock=CP.knock, geoCtx=CP.geoCtx, ringsPath=CP.ringsPath,
+  rectPath=CP.rectPath, clipRect=CP.clipRect, shape=CP.shape, pdfLegend=CP.legend, pdfTable=CP.table, pdfKV=CP.kv, hatchLevel=CP.hatch;
+let PDF_T=false;
+const pdfPage=(doc,W,H,sub,src)=>CP.page(doc,W,H,{title:'Hurricane Climatology',sub,src,teacher:PDF_T});
 function openRingsPdf(doc,p,polys){ const G=DATA.G, x0=G.lon0-G.d/2, x1=G.lon0+(DATA.NX-0.5)*G.d, y0=G.lat0-G.d/2, y1=G.lat0+(DATA.NY-0.5)*G.d, e=1e-6; let any=false;
   const edge=(a,b)=>(Math.abs(a[0]-x0)<e&&Math.abs(b[0]-x0)<e)||(Math.abs(a[0]-x1)<e&&Math.abs(b[0]-x1)<e)||(Math.abs(a[1]-y0)<e&&Math.abs(b[1]-y0)<e)||(Math.abs(a[1]-y1)<e&&Math.abs(b[1]-y1)<e);
   for(const poly of polys) for(const ring of poly){ let pen=false; for(let i=1;i<ring.length;i++){ if(edge(ring[i-1],ring[i])){ pen=false; continue; } if(!pen){ const a=p(ring[i-1]); doc.moveTo(a[0],a[1]); pen=true; } const q=p(ring[i]); doc.lineTo(q[0],q[1]); any=true; } }
   return any; }
-function rectPath(doc,F){ doc.moveTo(F.x,F.y); doc.lineTo(F.x+F.w,F.y); doc.lineTo(F.x+F.w,F.y+F.h); doc.lineTo(F.x,F.y+F.h); doc.close(); }
-function clipRect(doc,F){ doc.saveGraphicsState(); rectPath(doc,F); doc.clip(); doc.discardPath(); }
-function clipOcean(doc,F,p){ doc.saveGraphicsState(); rectPath(doc,F); d3.geoPath(p,geoCtx(doc))(BASE.land); doc.clipEvenOdd(); doc.discardPath(); }
+function clipOcean(doc,F,p){ CP.clipOutside(doc,F,p,BASE.land); }
 function viewAspect(v){ const p=d3.geoMercator().fitSize([1000,1000],bboxGeo(VIEWS[v])), b=d3.geoPath(p).bounds(bboxGeo(VIEWS[v])); return (b[1][0]-b[0][0])/(b[1][1]-b[0][1]); }
-function fitFrame(v,x,y,w,h){ const a=viewAspect(v); let fw=w, fh=w/a; if(fh>h){ fh=h; fw=h*a; } return {x, y, w:fw, h:fh}; }
+function fitFrame(v,x,y,w,h){ return CP.fit(viewAspect(v),x,y,w,h); }
 function pdfProj(v,F){ return d3.geoMercator().fitExtent([[F.x,F.y],[F.x+F.w,F.y+F.h]],bboxGeo(VIEWS[v])).clipExtent([[F.x,F.y],[F.x+F.w,F.y+F.h]]); }
 function landOn(ll){ return d3.geoContains(BASE.land,ll); }
 
 /* base: grid, land outlines, frame, labels */
-function pdfBase(doc,F,p,v,o){ o=o||{}; const step=o.step||(v==='atl'?10:5), lab=o.labStep||step, path=d3.geoPath(p,geoCtx(doc));
-  clipRect(doc,F);
-  pw(doc,{w:0.3,c:P4}); for(let lo=-120;lo<=10;lo+=step){ path({type:'LineString',coordinates:d3.range(-10,71,2).map(la=>[lo,la])}); } for(let la=-10;la<=70;la+=step){ path({type:'LineString',coordinates:d3.range(-130,21,2).map(lo=>[lo,la])}); } doc.stroke();
-  pw(doc,{w:0.25,c:'#9a9a9a'}); path(BASE.admin1); doc.stroke();
-  pw(doc,{w:0.45,c:'#5a5a5a'}); path(BASE.admin0); doc.stroke();
-  pw(doc,{w:0.4,c:PK}); path(BASE.lakes); doc.stroke();
-  pw(doc,{w:0.65,c:PK}); path(BASE.land); doc.stroke();
-  doc.restoreGraphicsState();
-  const praw=d3.geoMercator().fitExtent([[F.x,F.y],[F.x+F.w,F.y+F.h]],bboxGeo(VIEWS[v]));
-  for(let la=-10;la<=70;la+=lab){ const q=praw([-80,la]); if(q[1]<F.y+4||q[1]>F.y+F.h-4) continue; ptext(doc,la+'°N',F.x-3,q[1]+2.6,{f:'CourierPrime',b:true,s:7.5,c:P2,a:'right'}); }
-  for(let lo=-120;lo<=10;lo+=lab){ const q=praw([lo,30]); if(q[0]<F.x+8||q[0]>F.x+F.w-8) continue; ptext(doc,(-lo)+'°W',q[0],F.y+F.h+9,{f:'CourierPrime',b:true,s:7.5,c:P2,a:'center'}); }
-  pw(doc,{w:0.8,c:PK}); doc.rect(F.x,F.y,F.w,F.h,'S'); }
+function pdfBase(doc,F,p,v,o){ o=o||{}; const praw=d3.geoMercator().fitExtent([[F.x,F.y],[F.x+F.w,F.y+F.h]],bboxGeo(VIEWS[v]));
+  CP.geoBase(doc,F,p,praw,BASE,{step:o.step||(v==='atl'?10:5), labStep:o.labStep, lon:[-130,10], lat:[-10,70]}); }
 
 /* contour labels: horizontal, knocked out, on ocean points along long rings */
 function contourLabels(doc,p,F,polys,txt,o){ const done=[], minLen=o.minLen||110;
@@ -914,10 +866,6 @@ function contourLabels(doc,p,F,polys,txt,o){ const done=[], minLen=o.minLen||110
       for(let s=0;s<40&&best<0;s++){ for(const sign of [1,-1]){ const t=want+sign*s*L*0.02; if(t<0||t>L) continue; const i=cum.findIndex(c=>c>=t); if(i<0) continue; const q=Q[i];
           if(q[0]<F.x+12||q[0]>F.x+F.w-12||q[1]<F.y+10||q[1]>F.y+F.h-6) continue; if(landOn(ring[i])) continue; if(done.some(d=>Math.hypot(d[0]-q[0],d[1]-q[1])<60)) continue; best=i; break; } }
       if(best>=0){ const q=Q[best]; done.push(q); knock(doc,txt,q[0],q[1]+2.6,o); } } } }
-
-function hatchLines(doc,F,dir,space,off){ const ext=F.w+F.h; doc.setLineDashPattern([],0);
-  for(let c=-ext+(off||0);c<ext;c+=space){ if(dir>0){ doc.moveTo(F.x+c,F.y+F.h); doc.lineTo(F.x+c+F.h,F.y); } else { doc.moveTo(F.x+c,F.y); doc.lineTo(F.x+c+F.h,F.y+F.h); } } doc.stroke(); }
-function hatchLevel(doc,F,i){ pw(doc,{w:0.35,c:'#606060'}); if(i===0) hatchLines(doc,F,1,7,0); else if(i===1) hatchLines(doc,F,1,7,3.5); else hatchLines(doc,F,-1,3.5,0); }
 
 /* By month map, black & white */
 function pdfMonthMap(doc,F,v,fp,o){ o=o||{}; const M=st.month, p=pdfProj(v,F), A=fieldAt(M.layer,fp), thr=LEV[M.layer], cs=contourRings(A,thr), small=!!o.small;
@@ -950,12 +898,6 @@ function pdfTrack(doc,p,s,tEnd,o){ o=o||{}; const wf=o.wf||((w,trop)=>!trop?0.6:
     const trop=!NONTROP.has(s.SC[i-1]), a=p([s.LO[i-1],s.LA[i-1]]), q=p(b); doc.moveTo(a[0],a[1]); doc.lineTo(q[0],q[1]);
     pw(doc,{w:wf(w,trop),c:o.c||PK,dash:trop?[]:[2.5,2],cap:'round'}); doc.stroke(); }
   doc.setLineDashPattern([],0); }
-function shape(doc,kind,x,y,r,fill){ doc.setDrawColor(PK); doc.setLineWidth(0.6); doc.setFillColor(fill===false?'#ffffff':PK);
-  const st_=fill===false?'FD':'FD';
-  if(kind===0) doc.circle(x,y,r,st_); else if(kind===1) doc.rect(x-r*0.9,y-r*0.9,r*1.8,r*1.8,st_);
-  else if(kind===2){ doc.moveTo(x,y-r*1.15); doc.lineTo(x+r*1.05,y+r*0.75); doc.lineTo(x-r*1.05,y+r*0.75); doc.close(); doc.fillStroke(); }
-  else { doc.setFillColor('#ffffff'); doc.circle(x,y,r,'FD'); } }
-
 /* Coastal map, black & white, whole US coast with offshore numbers */
 function seaDir(c){ if(c.lo<-94) return [0.55,0.83]; if(c.la>=29&&c.lo<-84.2) return [0,1]; if(c.lo<-81.6&&c.la>25.3) return [-0.9,0.45]; if(c.la<=25.3) return [0,1];
   if(c.la<40.3) return [1,0.1]; if(c.la<41.7&&c.lo<-69.9) return [0.15,1]; return [0.8,0.6]; }
@@ -1005,39 +947,12 @@ function pdfBlankMap(doc,F,v,regions){ const p=pdfProj(v,F); pdfBase(doc,F,p,v,{
   if(regions){ clipRect(doc,F); pw(doc,{w:0.6,c:P3,dash:[1.5,2.5]}); for(const k of ['gulf','carib','trop']){ DATA.regions.poly[k].forEach((ll,i)=>{ const q=p(ll); if(i) doc.lineTo(q[0],q[1]); else doc.moveTo(q[0],q[1]); }); doc.close(); } doc.stroke(); doc.setLineDashPattern([],0);
     for(const k of DATA.regions.order){ const q=p(REGLAB[k]); if(q[0]<F.x+30||q[0]>F.x+F.w-30) continue; knock(doc,REGNAME[k],q[0],q[1],{s:7.5,c:P2,a:'center'}); } doc.restoreGraphicsState(); } }
 
-/* legends (one row under the map) */
-function pdfLegend(doc,x,y,maxW,items){ let cx=x, cy=y; const gap=14;
-  for(const it of items){ const tw=ptw(doc,it.t,{s:8}), sw=it.label?0:(it.sw||22), w=sw+(sw?5:0)+tw;
-    if(cx+w>x+maxW&&cx>x){ cx=x; cy+=13; }
-    if(it.line){ doc.moveTo(cx,cy-2.8); doc.lineTo(cx+sw,cy-2.8); pw(doc,{w:it.line,c:PK,dash:it.dash||[]}); doc.stroke(); doc.setLineDashPattern([],0); if(it.num) knock(doc,it.num,cx+sw/2,cy-0.4,{f:'CourierPrime',b:true,s:7,a:'center'}); }
-    else if(it.hatch!=null){ const B={x:cx,y:cy-8,w:sw,h:9}; doc.saveGraphicsState(); rectPath(doc,B); doc.clip(); doc.discardPath(); for(let k=0;k<=it.hatch;k++) hatchLevel(doc,B,k); doc.restoreGraphicsState(); pw(doc,{w:0.5,c:PK}); doc.rect(B.x,B.y,B.w,B.h,'S'); }
-    else if(it.arrow){ doc.moveTo(cx,cy-2.8); doc.lineTo(cx+sw-6,cy-2.8); pw(doc,{w:1.15,c:PK}); doc.stroke(); doc.setFillColor(PK); doc.moveTo(cx+sw,cy-2.8); doc.lineTo(cx+sw-7,cy-6.6); doc.lineTo(cx+sw-5,cy-2.8); doc.lineTo(cx+sw-7,cy+1); doc.close(); doc.fill(); }
-    else if(it.circle){ doc.setFillColor('#ffffff'); doc.setDrawColor(PK); doc.setLineWidth(0.6); doc.circle(cx+sw/2,cy-3,5.6,'FD'); ptext(doc,it.circle,cx+sw/2,cy-0.6,{f:'CourierPrime',b:true,s:7,a:'center'}); }
-    else if(it.shape!=null) shape(doc,it.shape,cx+sw/2,cy-3,2.8,it.shape<3);
-    else if(it.dash58){ doc.setDrawColor(PK); doc.setLineWidth(0.9); doc.setLineDashPattern([3,2],0); doc.circle(cx+sw/2,cy-3,6,'S'); doc.setLineDashPattern([],0); }
-    else if(it.fill){ doc.setFillColor(it.fill); doc.rect(cx,cy-8,sw,9,'F'); }
-    ptext(doc,it.t,cx+sw+(sw?5:0),cy,{s:8,b:!!it.label,c:it.label?PK:'#222222'}); cx+=w+gap; }
-  return cy; }
 function widthItems(){ return [{line:0.6,t:'Tropical storm'},{line:1.3,t:'Hurricane'},{line:2.1,t:'Major hurricane'},{line:0.6,dash:[2.5,2],t:'Not tropical'}]; }
 function monthLegendItems(hatch){ const M=st.month, L=LEV[M.layer], items=[{label:true,t:(M.layer==='form'?'Storms forming':'Storms passing')+' within '+R150_MI+' mi, per 100 years:'}];
   ['Likely','More likely','Most likely'].forEach((n,i)=>items.push(hatch?{hatch:i,sw:18,t:n+' ('+L[i]+'+)'}:{line:[0.7,1.2,1.8][i],num:String(L[i]),sw:26,t:n}));
   if(M.sst) items.push({line:1.7,dash:[6,3],t:'Water '+(st.unit==='F'?'80 °F':'26.5 °C')}); if(M.tracks) items.push({arrow:true,t:'Prevailing tracks'}); return items; }
 
-/* page frame: header + footer */
-function pdfPage(doc,W,H,sub,src){ ptext(doc,'Hurricane Climatology',36,50,{f:'ZillaSlab',b:true,s:18}); ptext(doc,sub,36,65,{s:9.5,c:P2});
-  ptext(doc,'contextclimate.io',W-36,50,{f:'CourierPrime',b:true,s:8,c:P2,a:'right'});
-  pw(doc,{w:0.6,c:PK}); doc.moveTo(36,72); doc.lineTo(W-36,72); doc.stroke();
-  if(src){ const ls=doc.setFont('PublicSans','normal').setFontSize(7.2).splitTextToSize(src,W-72); ls.forEach((l,i)=>ptext(doc,l,36,H-30+i*9-(ls.length-1)*9,{s:7.2,c:P2})); } }
-
 /* card blocks in black & white */
-function pdfTable(doc,x,y,w,head,rows,al,o){ o=o||{}; const rh=o.rh||11, fs=o.fs||7.8, cw=o.cw; let yy=y;
-  const colX=[]; let acc=0; cw.forEach(c=>{ colX.push(acc); acc+=c; }); const sc=w/acc;
-  const cell=(t,i,yb,b,f)=>{ const xl=x+colX[i]*sc, wc=cw[i]*sc, r=al[i]==='r'; let s=String(t); while(s.length>2&&ptw(doc,s,{s:fs,b,f})>wc-3) s=s.slice(0,-2)+'…';
-    ptext(doc,s,r?xl+wc-1:xl+1,yb,{s:fs,b,f,a:r?'right':'left'}); };
-  if(head){ head.forEach((h,i)=>cell(h,i,yy+fs,true)); yy+=rh+1; pw(doc,{w:0.6,c:PK}); doc.moveTo(x,yy-2.5); doc.lineTo(x+w,yy-2.5); doc.stroke(); }
-  rows.forEach(r=>{ if(r.sel){ doc.setFillColor('#e4e4e4'); doc.rect(x,yy-2,w,rh,'F'); } (r.cells||r).forEach((t,i)=>cell(t,i,yy+fs,i===0?false:false,i>0?'CourierPrime':'PublicSans')); if(r.shape!=null) shape(doc,r.shape,x-5,yy+fs-2.6,2.2,r.shape<3); yy+=rh; pw(doc,{w:0.25,c:P4}); doc.moveTo(x,yy-2); doc.lineTo(x+w,yy-2); doc.stroke(); });
-  return yy; }
-function pdfKV(doc,x,y,w,k,v){ ptext(doc,k,x,y,{s:8.6,b:true}); ptext(doc,v,x+w,y,{f:'CourierPrime',b:true,s:10,a:'right'}); pw(doc,{w:0.3,c:P4}); doc.moveTo(x,y+4.5); doc.lineTo(x+w,y+4.5); doc.stroke(); return y+15; }
 function pdfPeakChart(doc,x,y,w,h){ const P=DATA.peak, L=x+20, R=x+w-2, T=y+12, B=y+h-12, ymax=120, X=d=>L+(d-CH.d0)/(CH.d1-CH.d0)*(R-L), Y=vv=>B-vv/ymax*(B-T);
   ptext(doc,'Storms on each date, per 100 years',x,y+6,{s:8,b:true});
   const f=windowAt(st.month.fp); doc.setFillColor('#e2e2e2'); doc.rect(X(f.s),T,X(f.e+1)-X(f.s),B-T,'F');
@@ -1078,7 +993,7 @@ const PDFSRC={month:()=>'Storms: NHC HURDAT2, named storms '+DATA.years.clim[0]+
 function pageThis(doc,first,o){ const t=st.tab;
   if(t==='coast'){ const W=612, H=792; if(!first) doc.addPage('letter','p'); pdfPage(doc,W,H,stampLine(),PDFSRC.coast());
     const bottom=pdfCoastMaps(doc,W);
-    pdfLegend(doc,62,bottom+24,W-36-62,[{label:true,t:'Return period (years):'},{circle:'17',sw:12,t:'Years between '+(st.coast.kind==='h'?'hurricanes':'major hurricanes')},{circle:'–',sw:12,t:'None since '+DATA.years.rp[0]},{dash58:true,sw:18,t:R50_MI+'-mi circle'}].concat(st.coast.showTracks?widthItems():[]));
+    pdfLegend(doc,62,bottom+24,W-36-62,[{label:true,t:'Return period (years):'},{circle:'17',sw:12,t:'Years between '+(st.coast.kind==='h'?'hurricanes':'major hurricanes')},{circle:'–',sw:12,t:'None since '+DATA.years.rp[0]},{dashCircle:true,sw:18,t:R50_MI+'-mi circle'}].concat(st.coast.showTracks?widthItems():[]));
     if(o.card){ doc.addPage('letter','p'); pdfPage(doc,W,H,stampLine(),PDFSRC.coast()); pdfCoastTables(doc,36,84,W-72,H-84-56); } return; }
   const W=792, H=612; if(!first) doc.addPage('letter','l'); pdfPage(doc,W,H,stampLine(),PDFSRC[t]());
   const v=tabState().view, availW=o.card?520:720, F=fitFrame(v,62,84,availW-26,H-84-80); if(!o.card) F.x=Math.round((W-F.w)/2+10);
@@ -1098,21 +1013,17 @@ function pageBlank(doc,first){ const t=st.tab, v=t==='coast'?'us':tabState().vie
   const W=portrait?612:792, H=portrait?792:612; if(!first) doc.addPage('letter',portrait?'p':'l');
   pdfPage(doc,W,H,'Blank map · '+(v==='atl'?'Atlantic':'US coast'),'Coastline: Natural Earth. Grid every 5°.');
   const F=fitFrame(v,62,84,W-98,H-84-60); F.x=Math.round((W-F.w)/2+10); pdfBlankMap(doc,F,v,v==='atl'); }
-async function exportPDF(o){ if(capturing) return; beginCapture(); expStatus.textContent='Building PDF…';
-  try{ await pdfReady(); const t=st.tab, firstOrient=(o.pages.includes('this')&&t==='coast')||(!o.pages.includes('this')&&!o.pages.includes('six')&&t==='coast')?'p':'l';
-    const doc=pdfDoc(firstOrient); let first=true;
-    if(o.pages.includes('this')){ pageThis(doc,first,o); first=false; }
-    if(o.pages.includes('six')&&t==='month'){ pageSix(doc,first,o); first=false; }
-    if(o.pages.includes('blank')){ pageBlank(doc,first); first=false; }
-    const blob=doc.output('blob'); saveBlob(blob,slug()+'_bw.pdf'); endCapture('PDF saved · '+fmtMB(blob.size)); return blob; }
-  catch(e){ console.error(e); endCapture('PDF export failed'); } }
-const pdfPanel=$('pdfPanel');
-function syncPdfPanel(){ $('pdfSixL').hidden=st.tab!=='month'; $('pdfHatchL').hidden=st.tab!=='month'; const any=['pdfThis','pdfSix','pdfBlank'].some(id=>$(id).checked&&!$(id).closest('label').hidden); $('pdfGo').disabled=!any; }
-['pdfThis','pdfSix','pdfBlank','pdfCard','pdfHatch'].forEach(id=>$(id).addEventListener('change',syncPdfPanel));
-function openPdfPanel(){ syncPdfPanel(); pdfPanel.classList.add('open'); }
-document.addEventListener('click',e=>{ if(!pdfPanel.contains(e.target)&&!e.target.closest('[data-x="pdf"]')) pdfPanel.classList.remove('open'); });
-$('pdfGo').addEventListener('click',()=>{ const pages=[]; if($('pdfThis').checked) pages.push('this'); if($('pdfSix').checked&&st.tab==='month') pages.push('six'); if($('pdfBlank').checked) pages.push('blank');
-  pdfPanel.classList.remove('open'); exportPDF({pages, card:$('pdfCard').checked, hatch:$('pdfHatch').checked&&st.tab==='month'}); });
+function pdfBuild(o){ PDF_T=!!o.teacher; o.card=PDF_T; const t=st.tab, coastFirst=t==='coast'&&(o.pages.includes('this')||!o.pages.includes('six'));
+  const doc=CP.doc(coastFirst?'p':'l'); let first=true;
+  if(o.pages.includes('this')){ pageThis(doc,first,o); first=false; }
+  if(o.pages.includes('six')&&t==='month'){ pageSix(doc,first,o); first=false; }
+  if(o.pages.includes('blank')){ pageBlank(doc,first); first=false; }
+  return doc; }
+const printUI=CP.mount({ before:document.querySelector('.xwrap'), status:expStatus, teacher:true,
+  pages:[{id:'this',label:'This map',checked:true},{id:'six',label:'All six months',show:()=>st.tab==='month'},{id:'blank',label:'Blank map'}],
+  toggles:[{id:'hatch',label:'Hatching',show:()=>st.tab==='month'}],
+  filename:()=>slug(), build:async o=>pdfBuild(o),
+  onStart:()=>beginCapture(), onEnd:()=>endCapture(expStatus.textContent) });
 
 /* ════════════════════════ BOOT ════════════════════════ */
 const P0=readURL();
@@ -1126,7 +1037,7 @@ Promise.all([fetch('hurricane-climatology.json').then(r=>r.json()), fetch('basem
   .catch(e=>{ console.error(e); $('loading').textContent='Could not load the data files.'; });
 requestAnimationFrame(loop);
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ markDirty(); cardDue=true; });
-window.HC_T={st, get DATA(){ return DATA; }, stageCanvas, exportPDF, openPdfPanel, setTab, setYear, render, updateCard, cardModel, streamlines, fieldAt, regionStats, coastRP, compose, exportPlan, runPlan, B, syncVal, markDirty, drawCardCanvas,
+window.HC_T={st, get DATA(){ return DATA; }, stageCanvas, pdfBuild, printUI, setTab, setYear, render, updateCard, cardModel, streamlines, fieldAt, regionStats, coastRP, compose, exportPlan, runPlan, B, syncVal, markDirty, drawCardCanvas,
   set(v){ B().set(v); syncVal(); syncPlay(); markDirty(); cardDue=true; }, view(v){ tabState().view=v; syncHead(); markDirty(); }};
 })();
 </script>
