@@ -99,6 +99,7 @@ import KeplerTriangulation         from './pages/KeplerTriangulation'
 import InverseSquareLaw            from './pages/InverseSquareLaw'
 import HurricaneSteering           from './pages/HurricaneSteering'
 import HurricaneClimatology        from './pages/HurricaneClimatology'
+import HurricaneHazards            from './pages/HurricaneHazards'
 import SurfaceMap                     from './pages/SurfaceMap'
 import SurfaceAnalysis               from './pages/SurfaceAnalysis'
 import SeafloorSpreading               from './pages/SeafloorSpreading'
@@ -294,6 +295,7 @@ export default function App() {
           <Route path="/earthandspace/inverse-square-law"     element={<InverseSquareLaw />}        />
           <Route path="/earthandspace/hurricane-steering"     element={<HurricaneSteering />}       />
           <Route path="/earthandspace/hurricane-climatology" element={<HurricaneClimatology />}    />
+          <Route path="/earthandspace/hurricane-hazards"     element={<HurricaneHazards />}        />
           <Route path="/earthandspace/planetary-retrograde"         element={<PlanetaryRetrograde />}       />
           <Route path="/earthandspace/mission-to-mars"               element={<MissionToMars />}             />
           <Route path="/earthandspace/planet-formation"              element={<PlanetFormation />}           />

@@ -609,6 +609,15 @@ export const ES_SECTIONS = [
             thumb:       '/thumbs/hurricane-climatology.webp',
             status:      'live',
           },
+          {
+            tags:        ['Hurricanes', 'Natural Hazards'],
+            title:       'Hurricane Hazards',
+            description: 'Turn up the wind on a house and yard and measure the push and lift as parts fail, send a storm surge over a barrier island and into the bay behind it, then let a slow, wet storm fill a river valley.',
+            footerTags:  ['Wind Force', 'Storm Surge', 'Flooding'],
+            to:          '/earthandspace/hurricane-hazards',
+            thumb:       '/thumbs/hurricane-hazards.webp',
+            status:      'live',
+          },
         ],
       },
       {
