@@ -34,6 +34,16 @@
   .xmenu button:hover{background:var(--acc-dim)}
   .xmenu hr{border:0; border-top:1px solid var(--color-border); margin:4px 2px}
   body.capturing .cc-app{pointer-events:none}
+  .pdfp{min-width:240px; padding:8px}
+  .pdfp .ph{font-weight:700; font-size:14.5px; color:var(--color-text-primary); padding:2px 8px 6px}
+  .pdfp .pg{font-family:var(--font-mono); font-size:12.5px; color:#A6A499; padding:2px 8px}
+  .pdfp label{display:flex; align-items:center; gap:9px; font-size:14px; font-weight:700; color:var(--color-text-primary); padding:6px 8px; border-radius:var(--radius-sm); cursor:pointer; white-space:nowrap}
+  .pdfp label:hover{background:var(--acc-dim)}
+  .pdfp input{accent-color:var(--tool-accent); width:15px; height:15px}
+  .xmenu .pdfgo{display:block; text-align:center; padding:0;
+    width:100%; margin-top:6px; height:36px; background:var(--tool-accent); border:1px solid var(--tool-accent); color:#1E2320; font-weight:700; font-size:14px; border-radius:var(--radius-md); cursor:pointer}
+  .xmenu .pdfgo:hover{background:var(--tool-accent); filter:brightness(1.08)}
+  .xmenu .pdfgo:disabled{opacity:.45; cursor:default}
 
   .seg{display:inline-flex; padding:2px; gap:2px; background:var(--color-bg); border:1px solid var(--color-border); border-radius:var(--radius-md); flex:none}
   .seg button{background:transparent; border:1px solid transparent; color:var(--color-text-secondary); font-size:14px; font-weight:700;
@@ -139,6 +149,19 @@
         <hr>
         <button data-x="gif">GIF &middot; All snaps <span>960&times;540</span></button>
         <button data-x="mp4">MP4 &middot; All snaps <span>1920&times;1080</span></button>
+        <hr>
+        <button data-x="pdf">PDF &middot; Black &amp; white&hellip; <span>Letter</span></button>
+      </div>
+      <div class="xmenu pdfp" id="pdfPanel" role="dialog" aria-label="Black and white PDF">
+        <div class="ph">Black &amp; white PDF</div>
+        <div class="pg">Pages</div>
+        <label><input type="checkbox" id="pdfThis" checked> This map</label>
+        <label id="pdfSixL"><input type="checkbox" id="pdfSix"> All six months</label>
+        <label><input type="checkbox" id="pdfBlank"> Blank map</label>
+        <hr>
+        <label><input type="checkbox" id="pdfCard"> Card numbers</label>
+        <label id="pdfHatchL"><input type="checkbox" id="pdfHatch"> Hatching</label>
+        <button class="pdfgo" id="pdfGo">Download PDF</button>
       </div>
     </div>
   </header>
@@ -834,10 +857,262 @@ async function exportMP4(){ if(capturing) return;
   catch(e){ console.error(e); endCapture('MP4 export failed'); } }
 const xbtn=$('xbtn'), xmenu=$('xmenu');
 function setMenu(open){ xmenu.classList.toggle('open',open); xbtn.setAttribute('aria-expanded',open); }
-xbtn.addEventListener('click',e=>{ e.stopPropagation(); setMenu(!xmenu.classList.contains('open')); });
+xbtn.addEventListener('click',e=>{ e.stopPropagation(); $('pdfPanel').classList.remove('open'); setMenu(!xmenu.classList.contains('open')); });
 document.addEventListener('click',e=>{ if(!xmenu.contains(e.target)) setMenu(false); });
-document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ setMenu(false); $('lmenu').classList.remove('open'); } });
-xmenu.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{ setMenu(false); const x=b.dataset.x; if(x==='gif') exportGIF(); else if(x==='mp4') exportMP4(); else exportPNG(x); }));
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ setMenu(false); $('pdfPanel').classList.remove('open'); $('lmenu').classList.remove('open'); } });
+xmenu.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{ setMenu(false); const x=b.dataset.x; if(x==='pdf') openPdfPanel(); else if(x==='gif') exportGIF(); else if(x==='mp4') exportMP4(); else exportPNG(x); }));
+
+/* ════════════════════════ BLACK & WHITE PDF ════════════════════════ */
+const PDF_LIB='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+const PDF_FONTS=[['PublicSans-Regular.ttf','PublicSans','normal'],['PublicSans-Bold.ttf','PublicSans','bold'],['ZillaSlab-Bold.ttf','ZillaSlab','bold'],
+  ['CourierPrime-Regular.ttf','CourierPrime','normal'],['CourierPrime-Bold.ttf','CourierPrime','bold']];
+let pdfLibP=null, pdfFontData=null;
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load '+src)); document.head.appendChild(s); }); }
+function ab2b64(buf){ const u=new Uint8Array(buf); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
+async function pdfReady(){ if(!window.jspdf){ if(!pdfLibP) pdfLibP=loadScript(PDF_LIB); await pdfLibP; }
+  if(!pdfFontData){ pdfFontData={}; await Promise.all(PDF_FONTS.map(async f=>{ const r=await fetch('fonts/pdf/'+f[0]); pdfFontData[f[0]]=ab2b64(await r.arrayBuffer()); })); } }
+function pdfDoc(orient){ const doc=new window.jspdf.jsPDF({unit:'pt',format:'letter',orientation:orient,compress:true});
+  for(const f of PDF_FONTS){ doc.addFileToVFS(f[0],pdfFontData[f[0]]); doc.addFont(f[0],f[1],f[2]); } doc.setLineJoin('round'); return doc; }
+const PK='#111111', P2='#555555', P3='#8a8a8a', P4='#c4c4c4';
+const pw=(doc,o)=>{ if(o.w!=null) doc.setLineWidth(o.w); if(o.c) doc.setDrawColor(o.c); doc.setLineDashPattern(o.dash||[],0); if(o.cap) doc.setLineCap(o.cap); };
+function ptext(doc,s,x,y,o){ o=o||{}; doc.setFont(o.f||'PublicSans',o.b?'bold':'normal'); doc.setFontSize(o.s||9); doc.setTextColor(o.c||PK); doc.text(String(s),x,y,{align:o.a||'left',baseline:o.base||'alphabetic'}); }
+function ptw(doc,s,o){ doc.setFont(o.f||'PublicSans',o.b?'bold':'normal'); doc.setFontSize(o.s||9); return doc.getTextWidth(String(s)); }
+function knock(doc,s,x,y,o){ const w=ptw(doc,s,o), h=(o.s||9); const x0=o.a==='center'?x-w/2:o.a==='right'?x-w:x; doc.setFillColor('#ffffff'); doc.rect(x0-1.6,y-h*0.78,w+3.2,h*1.02,'F'); ptext(doc,s,x,y,o); }
+function geoCtx(doc){ return {moveTo:(x,y)=>doc.moveTo(x,y), lineTo:(x,y)=>doc.lineTo(x,y), closePath:()=>doc.close(), arc:()=>{}, beginPath:()=>{}}; }
+function ringsPath(doc,p,polys){ for(const poly of polys) for(const ring of poly){ ring.forEach((ll,i)=>{ const q=p(ll); if(i) doc.lineTo(q[0],q[1]); else doc.moveTo(q[0],q[1]); }); doc.close(); } }
+function openRingsPdf(doc,p,polys){ const G=DATA.G, x0=G.lon0-G.d/2, x1=G.lon0+(DATA.NX-0.5)*G.d, y0=G.lat0-G.d/2, y1=G.lat0+(DATA.NY-0.5)*G.d, e=1e-6; let any=false;
+  const edge=(a,b)=>(Math.abs(a[0]-x0)<e&&Math.abs(b[0]-x0)<e)||(Math.abs(a[0]-x1)<e&&Math.abs(b[0]-x1)<e)||(Math.abs(a[1]-y0)<e&&Math.abs(b[1]-y0)<e)||(Math.abs(a[1]-y1)<e&&Math.abs(b[1]-y1)<e);
+  for(const poly of polys) for(const ring of poly){ let pen=false; for(let i=1;i<ring.length;i++){ if(edge(ring[i-1],ring[i])){ pen=false; continue; } if(!pen){ const a=p(ring[i-1]); doc.moveTo(a[0],a[1]); pen=true; } const q=p(ring[i]); doc.lineTo(q[0],q[1]); any=true; } }
+  return any; }
+function rectPath(doc,F){ doc.moveTo(F.x,F.y); doc.lineTo(F.x+F.w,F.y); doc.lineTo(F.x+F.w,F.y+F.h); doc.lineTo(F.x,F.y+F.h); doc.close(); }
+function clipRect(doc,F){ doc.saveGraphicsState(); rectPath(doc,F); doc.clip(); doc.discardPath(); }
+function clipOcean(doc,F,p){ doc.saveGraphicsState(); rectPath(doc,F); d3.geoPath(p,geoCtx(doc))(BASE.land); doc.clipEvenOdd(); doc.discardPath(); }
+function viewAspect(v){ const p=d3.geoMercator().fitSize([1000,1000],bboxGeo(VIEWS[v])), b=d3.geoPath(p).bounds(bboxGeo(VIEWS[v])); return (b[1][0]-b[0][0])/(b[1][1]-b[0][1]); }
+function fitFrame(v,x,y,w,h){ const a=viewAspect(v); let fw=w, fh=w/a; if(fh>h){ fh=h; fw=h*a; } return {x, y, w:fw, h:fh}; }
+function pdfProj(v,F){ return d3.geoMercator().fitExtent([[F.x,F.y],[F.x+F.w,F.y+F.h]],bboxGeo(VIEWS[v])).clipExtent([[F.x,F.y],[F.x+F.w,F.y+F.h]]); }
+function landOn(ll){ return d3.geoContains(BASE.land,ll); }
+
+/* base: grid, land outlines, frame, labels */
+function pdfBase(doc,F,p,v,o){ o=o||{}; const step=o.step||(v==='atl'?10:5), lab=o.labStep||step, path=d3.geoPath(p,geoCtx(doc));
+  clipRect(doc,F);
+  pw(doc,{w:0.3,c:P4}); for(let lo=-120;lo<=10;lo+=step){ path({type:'LineString',coordinates:d3.range(-10,71,2).map(la=>[lo,la])}); } for(let la=-10;la<=70;la+=step){ path({type:'LineString',coordinates:d3.range(-130,21,2).map(lo=>[lo,la])}); } doc.stroke();
+  pw(doc,{w:0.25,c:'#9a9a9a'}); path(BASE.admin1); doc.stroke();
+  pw(doc,{w:0.45,c:'#5a5a5a'}); path(BASE.admin0); doc.stroke();
+  pw(doc,{w:0.4,c:PK}); path(BASE.lakes); doc.stroke();
+  pw(doc,{w:0.65,c:PK}); path(BASE.land); doc.stroke();
+  doc.restoreGraphicsState();
+  const praw=d3.geoMercator().fitExtent([[F.x,F.y],[F.x+F.w,F.y+F.h]],bboxGeo(VIEWS[v]));
+  for(let la=-10;la<=70;la+=lab){ const q=praw([-80,la]); if(q[1]<F.y+4||q[1]>F.y+F.h-4) continue; ptext(doc,la+'°N',F.x-3,q[1]+2.6,{f:'CourierPrime',b:true,s:7.5,c:P2,a:'right'}); }
+  for(let lo=-120;lo<=10;lo+=lab){ const q=praw([lo,30]); if(q[0]<F.x+8||q[0]>F.x+F.w-8) continue; ptext(doc,(-lo)+'°W',q[0],F.y+F.h+9,{f:'CourierPrime',b:true,s:7.5,c:P2,a:'center'}); }
+  pw(doc,{w:0.8,c:PK}); doc.rect(F.x,F.y,F.w,F.h,'S'); }
+
+/* contour labels: horizontal, knocked out, on ocean points along long rings */
+function contourLabels(doc,p,F,polys,txt,o){ const done=[], minLen=o.minLen||110;
+  for(const poly of polys) for(const ring of poly){ const Q=ring.map(ll=>p(ll)); let L=0; const cum=[0]; for(let i=1;i<Q.length;i++){ L+=Math.hypot(Q[i][0]-Q[i-1][0],Q[i][1]-Q[i-1][1]); cum.push(L); }
+    if(L<minLen) continue; const n=L>520?2:1;
+    for(let k=0;k<n;k++){ const want=(k+0.35)/n*L; let best=-1;
+      for(let s=0;s<40&&best<0;s++){ for(const sign of [1,-1]){ const t=want+sign*s*L*0.02; if(t<0||t>L) continue; const i=cum.findIndex(c=>c>=t); if(i<0) continue; const q=Q[i];
+          if(q[0]<F.x+12||q[0]>F.x+F.w-12||q[1]<F.y+10||q[1]>F.y+F.h-6) continue; if(landOn(ring[i])) continue; if(done.some(d=>Math.hypot(d[0]-q[0],d[1]-q[1])<60)) continue; best=i; break; } }
+      if(best>=0){ const q=Q[best]; done.push(q); knock(doc,txt,q[0],q[1]+2.6,o); } } } }
+
+function hatchLines(doc,F,dir,space,off){ const ext=F.w+F.h; doc.setLineDashPattern([],0);
+  for(let c=-ext+(off||0);c<ext;c+=space){ if(dir>0){ doc.moveTo(F.x+c,F.y+F.h); doc.lineTo(F.x+c+F.h,F.y); } else { doc.moveTo(F.x+c,F.y); doc.lineTo(F.x+c+F.h,F.y+F.h); } } doc.stroke(); }
+function hatchLevel(doc,F,i){ pw(doc,{w:0.35,c:'#606060'}); if(i===0) hatchLines(doc,F,1,7,0); else if(i===1) hatchLines(doc,F,1,7,3.5); else hatchLines(doc,F,-1,3.5,0); }
+
+/* By month map, black & white */
+function pdfMonthMap(doc,F,v,fp,o){ o=o||{}; const M=st.month, p=pdfProj(v,F), A=fieldAt(M.layer,fp), thr=LEV[M.layer], cs=contourRings(A,thr), small=!!o.small;
+  clipOcean(doc,F,p);
+  if(o.hatch) cs.forEach((c,i)=>{ if(!c.polys.length) return; doc.saveGraphicsState(); ringsPath(doc,p,c.polys); doc.clip(); doc.discardPath(); hatchLevel(doc,F,i); doc.restoreGraphicsState(); });
+  const WID=small?[0.55,0.9,1.35]:[0.7,1.2,1.8];
+  cs.forEach((c,i)=>{ if(openRingsPdf(doc,p,c.polys)){ pw(doc,{w:WID[i],c:PK}); doc.stroke(); } });
+  let sstRings=null;
+  if(M.sst){ const d=centerDoy(fp), T=sstAt(d,true); sstRings=contourRings(T,[26.5])[0].polys; if(openRingsPdf(doc,p,sstRings)){ pw(doc,{w:small?1.2:1.7,c:PK,dash:small?[4,2.2]:[6,3]}); doc.stroke(); doc.setLineDashPattern([],0); } }
+  doc.restoreGraphicsState();
+  pdfBase(doc,F,p,v,{});
+  clipRect(doc,F);
+  if(M.regions&&!small){ pw(doc,{w:0.6,c:P3,dash:[1.5,2.5]}); for(const k of ['gulf','carib','trop']){ const poly=DATA.regions.poly[k]; poly.forEach((ll,i)=>{ const q=p(ll); if(i) doc.lineTo(q[0],q[1]); else doc.moveTo(q[0],q[1]); }); doc.close(); } doc.stroke(); doc.setLineDashPattern([],0); }
+  if(M.tracks){ for(const pts of streamlines(fp)){ const P=pts.map(ll=>p(ll)); if(P.length<3) continue;
+      const line=()=>{ P.forEach((q,i)=>{ if(i) doc.lineTo(q[0],q[1]); else doc.moveTo(q[0],q[1]); }); };
+      line(); pw(doc,{w:small?2.4:3.4,c:'#ffffff',cap:'round'}); doc.stroke(); line(); pw(doc,{w:small?0.8:1.15,c:PK}); doc.stroke();
+      const a=P[P.length-2], b=P[P.length-1], ang=Math.atan2(b[1]-a[1],b[0]-a[0]), s=small?5:7.5, ca=Math.cos(ang), sa=Math.sin(ang), tip=[b[0]+ca*2,b[1]+sa*2];
+      const pt=(dx,dy)=>[tip[0]+dx*ca-dy*sa, tip[1]+dx*sa+dy*ca]; const L1=pt(-s,-s*0.55), L2=pt(-s*0.7,0), L3=pt(-s,s*0.55);
+      doc.setFillColor(PK); doc.moveTo(tip[0],tip[1]); doc.lineTo(L1[0],L1[1]); doc.lineTo(L2[0],L2[1]); doc.lineTo(L3[0],L3[1]); doc.close(); doc.fill(); } }
+  const ls={f:'CourierPrime',b:true,s:small?6:7.5,c:PK,a:'center',minLen:small?70:110};
+  cs.forEach((c,i)=>contourLabels(doc,p,F,c.polys,String(thr[i]),ls));
+  if(sstRings) contourLabels(doc,p,F,sstRings,st.unit==='F'?'80 °F':'26.5 °C',{f:'PublicSans',b:true,s:small?6:7.5,c:PK,a:'center',minLen:small?90:140});
+  if(M.regions&&!small) for(const k of DATA.regions.order){ const q=p(REGLAB[k]); if(q[0]<F.x+30||q[0]>F.x+F.w-30) continue; knock(doc,REGNAME[k],q[0],q[1],{s:7.5,c:P2,a:'center'}); }
+  doc.restoreGraphicsState(); }
+
+/* track drawing (coastal + season), black */
+function pdfTrack(doc,p,s,tEnd,o){ o=o||{}; const wf=o.wf||((w,trop)=>!trop?0.6:w>=96?2.1:w>=64?1.3:0.6);
+  for(let i=1;i<s.N;i++){ if(tEnd!=null&&s.T[i-1]>tEnd) break; let b=[s.LO[i],s.LA[i]], w=Math.max(s.W[i-1],s.W[i]);
+    if(tEnd!=null&&s.T[i]>tEnd){ const f=(tEnd-s.T[i-1])/(s.T[i]-s.T[i-1]); b=[lerp(s.LO[i-1],s.LO[i],f),lerp(s.LA[i-1],s.LA[i],f)]; }
+    const trop=!NONTROP.has(s.SC[i-1]), a=p([s.LO[i-1],s.LA[i-1]]), q=p(b); doc.moveTo(a[0],a[1]); doc.lineTo(q[0],q[1]);
+    pw(doc,{w:wf(w,trop),c:o.c||PK,dash:trop?[]:[2.5,2],cap:'round'}); doc.stroke(); }
+  doc.setLineDashPattern([],0); }
+function shape(doc,kind,x,y,r,fill){ doc.setDrawColor(PK); doc.setLineWidth(0.6); doc.setFillColor(fill===false?'#ffffff':PK);
+  const st_=fill===false?'FD':'FD';
+  if(kind===0) doc.circle(x,y,r,st_); else if(kind===1) doc.rect(x-r*0.9,y-r*0.9,r*1.8,r*1.8,st_);
+  else if(kind===2){ doc.moveTo(x,y-r*1.15); doc.lineTo(x+r*1.05,y+r*0.75); doc.lineTo(x-r*1.05,y+r*0.75); doc.close(); doc.fillStroke(); }
+  else { doc.setFillColor('#ffffff'); doc.circle(x,y,r,'FD'); } }
+
+/* Coastal map, black & white, whole US coast with offshore numbers */
+function seaDir(c){ if(c.lo<-94) return [0.55,0.83]; if(c.la>=29&&c.lo<-84.2) return [0,1]; if(c.lo<-81.6&&c.la>25.3) return [-0.9,0.45]; if(c.la<=25.3) return [0,1];
+  if(c.la<40.3) return [1,0.1]; if(c.la<41.7&&c.lo<-69.9) return [0.15,1]; return [0.8,0.6]; }
+const COAST_PANELS=[{key:'pg',name:'Gulf coast',ext:[-97.9,-79.7,24.25,30.95],from:'South Padre Island',to:'Key Largo'},
+  {key:'pse',name:'Southeast coast',ext:[-82.1,-74.0,24.9,37.15],from:'Miami',to:'Virginia Beach'},
+  {key:'pne',name:'Northeast coast',ext:[-77.4,-66.4,36.85,45.2],from:'Wachapreague',to:'Eastport'}];
+COAST_PANELS.forEach(P=>{ VIEWS[P.key]=P.ext; });
+function pdfCoastPanel(doc,F,P){ const K=st.coast, D=DATA, p=pdfProj(P.key,F), sel=D.coast[K.pt], i0=D.coast.findIndex(c=>c.n===P.from), i1=D.coast.findIndex(c=>c.n===P.to), mine=i=>i>=i0&&i<=i1;
+  pdfBase(doc,F,p,P.key,{step:5}); clipRect(doc,F);
+  if(K.showTracks){ for(const h of coastHits()) if(h[0]!==K.sel) pdfTrack(doc,p,D.storms[h[0]],null,{c:'#a0a0a0'}); if(K.sel>=0) pdfTrack(doc,p,D.storms[K.sel],null,{}); }
+  const circ=d3.geoCircle().center([sel.lo,sel.la]).radius(50*NMI/111.195)(); d3.geoPath(p,geoCtx(doc))(circ); pw(doc,{w:0.9,c:PK,dash:[3,2]}); doc.stroke(); doc.setLineDashPattern([],0);
+  const R=6.6, placed=[], dots=D.coast.map(c=>p([c.lo,c.la])), inF=q=>q[0]>F.x&&q[0]<F.x+F.w&&q[1]>F.y&&q[1]<F.y+F.h;
+  const pos=D.coast.map((c,i)=>{ if(!mine(i)) return null; const q=dots[i], d=seaDir(c), n=Math.hypot(d[0],d[1]), u=[d[0]/n,d[1]/n];
+    for(let dist=11;dist<70;dist+=2.5){ for(const lat of [0,4,-4,8,-8,12,-12]){ const x=q[0]+u[0]*dist-u[1]*lat, y=q[1]+u[1]*dist+u[0]*lat;
+        if(x<F.x+R+1||x>F.x+F.w-R-1||y<F.y+R+1||y>F.y+F.h-R-1) continue; if(placed.some(o=>Math.hypot(o[0]-x,o[1]-y)<2*R+1)) continue; if(dots.some((o,j)=>mine(j)&&Math.hypot(o[0]-x,o[1]-y)<R+2)) continue;
+        placed.push([x,y]); return [x,y]; } }
+    for(let dist=11;dist<40;dist+=2.5) for(let a=0;a<16;a++){ const x=q[0]+Math.cos(a*Math.PI/8)*dist, y=q[1]+Math.sin(a*Math.PI/8)*dist;
+      if(x<F.x+R+1||x>F.x+F.w-R-1||y<F.y+R+1||y>F.y+F.h-R-1) continue; if(placed.some(o=>Math.hypot(o[0]-x,o[1]-y)<2*R+1)) continue; if(dots.some((o,j)=>mine(j)&&Math.hypot(o[0]-x,o[1]-y)<R+2)) continue;
+      placed.push([x,y]); return [x,y]; }
+    return null; });
+  D.coast.forEach((c,i)=>{ const q=dots[i]; if(!inF(q)) return; doc.setFillColor(mine(i)?PK:'#9a9a9a'); doc.circle(q[0],q[1],mine(i)?1.7:1.2,'F'); const L=pos[i]; if(!L) return;
+    const dx=L[0]-q[0], dy=L[1]-q[1], dd=Math.hypot(dx,dy); doc.moveTo(q[0],q[1]); doc.lineTo(L[0]-dx/dd*R,L[1]-dy/dd*R); pw(doc,{w:0.45,c:P2}); doc.stroke(); });
+  D.coast.forEach((c,i)=>{ const L=pos[i]; if(!L) return; const {rp}=coastRP(i,K.kind), isSel=i===K.pt; doc.setFillColor('#ffffff'); doc.setDrawColor(PK); doc.setLineWidth(isSel?1.8:0.65); doc.circle(L[0],L[1],R,'FD');
+    const t=rp==null?'–':String(Math.round(rp)); ptext(doc,t,L[0],L[1]+2.5,{f:'CourierPrime',b:true,s:t.length>=3?6.2:7.6,a:'center'}); });
+  if(mine(K.pt)&&pos[K.pt]){ const L=pos[K.pt], u=seaDir(sel), right=u[0]>=0; let x=L[0]+(right?R+3:-R-3), y=L[1]+3; if(u[1]>0.8&&u[0]<0.5){ x=L[0]; y=L[1]+R+9; }
+    knock(doc,sel.n+', '+sel.s,x,y,{b:true,s:8.5,a:u[1]>0.8&&u[0]<0.5?'center':right?'left':'right'}); }
+  doc.restoreGraphicsState(); ptext(doc,P.name,F.x,F.y-5,{s:9,b:true}); }
+function pdfCoastMaps(doc,W){ const x0=62, Fg=fitFrame('pg',x0,98,W-36-x0,240), rowY=Fg.y+Fg.h+34, rowH=318;
+  const Fs=fitFrame('pse',x0,rowY,400,rowH), Fn=fitFrame('pne',x0+Fs.w+34,rowY,W-36-(x0+Fs.w+34),rowH);
+  pdfCoastPanel(doc,Fg,COAST_PANELS[0]); pdfCoastPanel(doc,Fs,COAST_PANELS[1]); pdfCoastPanel(doc,Fn,COAST_PANELS[2]); return Math.max(Fs.y+Fs.h,Fn.y+Fn.h); }
+/* One season map, black & white */
+function pdfSeasonMap(doc,F,v){ const S=st.season, D=DATA, p=pdfProj(v,F), ids=seasonList(), tEnd=Date.UTC(S.year,0,1)+S.d*864e5;
+  if(S.back){ const cs=contourRings(D.formSeason,SEASON_LEV); clipOcean(doc,F,p); [['#ededed',0],['#dcdcdc',1]].forEach(([col,i])=>{ if(!cs[i].polys.length) return; ringsPath(doc,p,cs[i].polys); doc.setFillColor(col); doc.fill(); }); doc.restoreGraphicsState(); }
+  pdfBase(doc,F,p,v,{}); clipRect(doc,F);
+  const vis=ids.filter(i=>D.storms[i].T[D.storms[i].gi]<=tEnd);
+  for(const i of vis) if(i!==S.sel) pdfTrack(doc,p,D.storms[i],tEnd,{c:S.sel>=0?'#7a7a7a':PK});
+  if(S.sel>=0&&vis.includes(S.sel)) pdfTrack(doc,p,D.storms[S.sel],tEnd,{wf:(w,trop)=>!trop?0.9:w>=96?2.8:w>=64?1.9:0.9});
+  const boxes=[];
+  for(const i of vis){ const s=D.storms[i], g=p([s.LO[s.gi],s.LA[s.gi]]); shape(doc,s.grp,g[0],g[1],2.6,s.grp<3); boxes.push([g[0]-3,g[1]-3,g[0]+3,g[1]+3]); }
+  if(S.names) for(const i of vis){ const s=D.storms[i], g=p([s.LO[s.gi],s.LA[s.gi]]), w=ptw(doc,s.name,{s:7,b:true});
+    for(const [dx,dy,a] of [[4,-3,'left'],[-4,-3,'right'],[4,8,'left'],[-4,8,'right']]){ const x0=a==='left'?g[0]+dx:g[0]+dx-w, b=[x0-1,g[1]+dy-6.5,x0+w+1,g[1]+dy+1.5];
+      if(b[0]<F.x||b[2]>F.x+F.w||b[1]<F.y||b[3]>F.y+F.h) continue; if(boxes.some(o=>o[0]<b[2]&&b[0]<o[2]&&o[1]<b[3]&&b[1]<o[3])) continue; boxes.push(b); knock(doc,s.name,g[0]+dx,g[1]+dy,{s:7,b:true,a}); break; } }
+  doc.restoreGraphicsState(); }
+
+/* blank map */
+function pdfBlankMap(doc,F,v,regions){ const p=pdfProj(v,F); pdfBase(doc,F,p,v,{step:5,labStep:v==='atl'?10:5});
+  if(regions){ clipRect(doc,F); pw(doc,{w:0.6,c:P3,dash:[1.5,2.5]}); for(const k of ['gulf','carib','trop']){ DATA.regions.poly[k].forEach((ll,i)=>{ const q=p(ll); if(i) doc.lineTo(q[0],q[1]); else doc.moveTo(q[0],q[1]); }); doc.close(); } doc.stroke(); doc.setLineDashPattern([],0);
+    for(const k of DATA.regions.order){ const q=p(REGLAB[k]); if(q[0]<F.x+30||q[0]>F.x+F.w-30) continue; knock(doc,REGNAME[k],q[0],q[1],{s:7.5,c:P2,a:'center'}); } doc.restoreGraphicsState(); } }
+
+/* legends (one row under the map) */
+function pdfLegend(doc,x,y,maxW,items){ let cx=x, cy=y; const gap=14;
+  for(const it of items){ const tw=ptw(doc,it.t,{s:8}), sw=it.label?0:(it.sw||22), w=sw+(sw?5:0)+tw;
+    if(cx+w>x+maxW&&cx>x){ cx=x; cy+=13; }
+    if(it.line){ doc.moveTo(cx,cy-2.8); doc.lineTo(cx+sw,cy-2.8); pw(doc,{w:it.line,c:PK,dash:it.dash||[]}); doc.stroke(); doc.setLineDashPattern([],0); if(it.num) knock(doc,it.num,cx+sw/2,cy-0.4,{f:'CourierPrime',b:true,s:7,a:'center'}); }
+    else if(it.hatch!=null){ const B={x:cx,y:cy-8,w:sw,h:9}; doc.saveGraphicsState(); rectPath(doc,B); doc.clip(); doc.discardPath(); for(let k=0;k<=it.hatch;k++) hatchLevel(doc,B,k); doc.restoreGraphicsState(); pw(doc,{w:0.5,c:PK}); doc.rect(B.x,B.y,B.w,B.h,'S'); }
+    else if(it.arrow){ doc.moveTo(cx,cy-2.8); doc.lineTo(cx+sw-6,cy-2.8); pw(doc,{w:1.15,c:PK}); doc.stroke(); doc.setFillColor(PK); doc.moveTo(cx+sw,cy-2.8); doc.lineTo(cx+sw-7,cy-6.6); doc.lineTo(cx+sw-5,cy-2.8); doc.lineTo(cx+sw-7,cy+1); doc.close(); doc.fill(); }
+    else if(it.circle){ doc.setFillColor('#ffffff'); doc.setDrawColor(PK); doc.setLineWidth(0.6); doc.circle(cx+sw/2,cy-3,5.6,'FD'); ptext(doc,it.circle,cx+sw/2,cy-0.6,{f:'CourierPrime',b:true,s:7,a:'center'}); }
+    else if(it.shape!=null) shape(doc,it.shape,cx+sw/2,cy-3,2.8,it.shape<3);
+    else if(it.dash58){ doc.setDrawColor(PK); doc.setLineWidth(0.9); doc.setLineDashPattern([3,2],0); doc.circle(cx+sw/2,cy-3,6,'S'); doc.setLineDashPattern([],0); }
+    else if(it.fill){ doc.setFillColor(it.fill); doc.rect(cx,cy-8,sw,9,'F'); }
+    ptext(doc,it.t,cx+sw+(sw?5:0),cy,{s:8,b:!!it.label,c:it.label?PK:'#222222'}); cx+=w+gap; }
+  return cy; }
+function widthItems(){ return [{line:0.6,t:'Tropical storm'},{line:1.3,t:'Hurricane'},{line:2.1,t:'Major hurricane'},{line:0.6,dash:[2.5,2],t:'Not tropical'}]; }
+function monthLegendItems(hatch){ const M=st.month, L=LEV[M.layer], items=[{label:true,t:(M.layer==='form'?'Storms forming':'Storms passing')+' within '+R150_MI+' mi, per 100 years:'}];
+  ['Likely','More likely','Most likely'].forEach((n,i)=>items.push(hatch?{hatch:i,sw:18,t:n+' ('+L[i]+'+)'}:{line:[0.7,1.2,1.8][i],num:String(L[i]),sw:26,t:n}));
+  if(M.sst) items.push({line:1.7,dash:[6,3],t:'Water '+(st.unit==='F'?'80 °F':'26.5 °C')}); if(M.tracks) items.push({arrow:true,t:'Prevailing tracks'}); return items; }
+
+/* page frame: header + footer */
+function pdfPage(doc,W,H,sub,src){ ptext(doc,'Hurricane Climatology',36,50,{f:'ZillaSlab',b:true,s:18}); ptext(doc,sub,36,65,{s:9.5,c:P2});
+  ptext(doc,'contextclimate.io',W-36,50,{f:'CourierPrime',b:true,s:8,c:P2,a:'right'});
+  pw(doc,{w:0.6,c:PK}); doc.moveTo(36,72); doc.lineTo(W-36,72); doc.stroke();
+  if(src){ const ls=doc.setFont('PublicSans','normal').setFontSize(7.2).splitTextToSize(src,W-72); ls.forEach((l,i)=>ptext(doc,l,36,H-30+i*9-(ls.length-1)*9,{s:7.2,c:P2})); } }
+
+/* card blocks in black & white */
+function pdfTable(doc,x,y,w,head,rows,al,o){ o=o||{}; const rh=o.rh||11, fs=o.fs||7.8, cw=o.cw; let yy=y;
+  const colX=[]; let acc=0; cw.forEach(c=>{ colX.push(acc); acc+=c; }); const sc=w/acc;
+  const cell=(t,i,yb,b,f)=>{ const xl=x+colX[i]*sc, wc=cw[i]*sc, r=al[i]==='r'; let s=String(t); while(s.length>2&&ptw(doc,s,{s:fs,b,f})>wc-3) s=s.slice(0,-2)+'…';
+    ptext(doc,s,r?xl+wc-1:xl+1,yb,{s:fs,b,f,a:r?'right':'left'}); };
+  if(head){ head.forEach((h,i)=>cell(h,i,yy+fs,true)); yy+=rh+1; pw(doc,{w:0.6,c:PK}); doc.moveTo(x,yy-2.5); doc.lineTo(x+w,yy-2.5); doc.stroke(); }
+  rows.forEach(r=>{ if(r.sel){ doc.setFillColor('#e4e4e4'); doc.rect(x,yy-2,w,rh,'F'); } (r.cells||r).forEach((t,i)=>cell(t,i,yy+fs,i===0?false:false,i>0?'CourierPrime':'PublicSans')); if(r.shape!=null) shape(doc,r.shape,x-5,yy+fs-2.6,2.2,r.shape<3); yy+=rh; pw(doc,{w:0.25,c:P4}); doc.moveTo(x,yy-2); doc.lineTo(x+w,yy-2); doc.stroke(); });
+  return yy; }
+function pdfKV(doc,x,y,w,k,v){ ptext(doc,k,x,y,{s:8.6,b:true}); ptext(doc,v,x+w,y,{f:'CourierPrime',b:true,s:10,a:'right'}); pw(doc,{w:0.3,c:P4}); doc.moveTo(x,y+4.5); doc.lineTo(x+w,y+4.5); doc.stroke(); return y+15; }
+function pdfPeakChart(doc,x,y,w,h){ const P=DATA.peak, L=x+20, R=x+w-2, T=y+12, B=y+h-12, ymax=120, X=d=>L+(d-CH.d0)/(CH.d1-CH.d0)*(R-L), Y=vv=>B-vv/ymax*(B-T);
+  ptext(doc,'Storms on each date, per 100 years',x,y+6,{s:8,b:true});
+  const f=windowAt(st.month.fp); doc.setFillColor('#e2e2e2'); doc.rect(X(f.s),T,X(f.e+1)-X(f.s),B-T,'F');
+  pw(doc,{w:0.25,c:P4}); for(const vv of [0,40,80,120]){ doc.moveTo(L,Y(vv)); doc.lineTo(R,Y(vv)); } doc.stroke();
+  for(const vv of [0,40,80,120]) ptext(doc,String(vv),L-3,Y(vv)+2.2,{f:'CourierPrime',b:true,s:6.5,c:P2,a:'right'});
+  for(let m=5;m<=11;m++) ptext(doc,MON[m],X(MSTART[m]+15),B+8,{f:'CourierPrime',b:true,s:6.5,c:P2,a:'center'});
+  const line=(A,dash)=>{ for(let d=CH.d0;d<=CH.d1;d++){ const q=[X(d),Y(A[d])]; if(d===CH.d0) doc.moveTo(q[0],q[1]); else doc.lineTo(q[0],q[1]); } pw(doc,{w:1.1,c:PK,dash}); doc.stroke(); doc.setLineDashPattern([],0); };
+  line(P.named,[]); line(P.hu,[3,1.8]); const pk=d3.maxIndex(P.named); ptext(doc,'Named storms',X(pk)+4,Y(P.named[pk])+3,{s:6.8,b:true}); ptext(doc,'Hurricanes',X(296),Y(P.hu[296])-4,{s:6.8,b:true}); }
+function pdfMonthCard(doc,x,y,w,fp){ const D=DATA, f=windowAt(fp), R=regionStats(fp); let yy=y+8;
+  yy=pdfKV(doc,x,yy,w,'Window',doyLabel(f.s)+' – '+doyLabel(f.e)); yy=pdfKV(doc,x,yy,w,'Storms forming per 100 yr',String(Math.round(R.n*100/(D.years.clim[1]-D.years.clim[0]+1))));
+  yy+=8; ptext(doc,'Where storms formed',x,yy,{s:8.6,b:true}); ptext(doc,TU(),x+w,yy,{f:'CourierPrime',b:true,s:7.5,c:P2,a:'right'}); yy+=5;
+  yy=pdfTable(doc,x,yy,w,['Region','Share','Water'],D.regions.order.map((k,i)=>[REGNAME[k],Math.round(R.share[i]*100)+'%',fmtT(R.sst[i])]),'lrr',{cw:[110,40,40]});
+  yy+=10; pdfPeakChart(doc,x,yy,w,120); return yy+124; }
+function pdfSeasonCard(doc,x,y,w,maxY){ const D=DATA, S=st.season, c=D.seasons[S.year]||[0,0,0], a=D.avg.clim, n=D.avg.normal; let yy=y+8;
+  yy=pdfKV(doc,x,yy,w,'Season',String(S.year)); yy+=6; ptext(doc,'Storm counts',x,yy,{s:8.6,b:true}); yy+=5;
+  yy=pdfTable(doc,x,yy,w,['',String(S.year),D.years.clim[0]+'–'+D.years.clim[1],'1991–2020'],[['Named',c[0],a[0],n[0]],['Hurricanes',c[1],a[1],n[1]],['Major',c[2],a[2],n[2]]],'lrrr',{cw:[56,30,52,52]});
+  yy+=10; ptext(doc,'Named storms',x,yy,{s:8.6,b:true}); yy+=5;
+  const ids=seasonList().slice().sort((p,q)=>D.storms[p].gd-D.storms[q].gd), rh=10.2, fit=Math.max(1,Math.floor((maxY-yy-16)/rh)), show=ids.slice(0,fit);
+  yy=pdfTable(doc,x+8,yy,w-8,['Name','Formed','Peak'],show.map(i=>{ const s=D.storms[i]; return {cells:[s.name,doyLabel(s.gd),catOf(s.pk)],shape:s.grp,sel:i===S.sel}; }),'lll',{cw:[80,50,44],rh});
+  if(ids.length>show.length) ptext(doc,'+ '+(ids.length-show.length)+' more',x,yy+6,{s:7,c:P2}); return yy; }
+function pdfCoastTables(doc,x,y,w,h){ const D=DATA, K=st.coast, kindName=K.kind==='h'?'Hurricanes':'Major hurricanes', gap=14, cw=(w-2*gap)/3, rh=11.6, fs=8.2;
+  ptext(doc,'Return periods · '+kindName.toLowerCase()+' within '+R50_MI+' mi, '+D.years.rp[0]+'–'+D.years.rp[1],x,y+8,{s:9.5,b:true});
+  const per=Math.ceil(D.NP/3), rows=D.coast.map((c,i)=>{ const r=coastRP(i,K.kind); return {cells:[c.n+', '+c.s, r.rp?String(Math.round(r.rp)):'–', String(r.n)], sel:i===K.pt}; });
+  let yb=0; for(let k=0;k<3;k++) yb=Math.max(yb,pdfTable(doc,x+k*(cw+gap),y+18,cw,['Location','Years','Count'],rows.slice(k*per,(k+1)*per),'lrr',{cw:[122,30,30],rh,fs}));
+  const sel=D.coast[K.pt], hits=coastHits().slice().sort((a,b)=>D.storms[b[0]].y-D.storms[a[0]].y||b[0]-a[0]), y2=yb+22;
+  ptext(doc,sel.n+', '+sel.s+' · '+kindName.toLowerCase()+' within '+R50_MI+' mi',x,y2,{s:9.5,b:true});
+  const per2=Math.ceil(hits.length/3)||1, fit=Math.floor((y+h-y2-30)/rh), n2=Math.min(per2,fit);
+  for(let k=0;k<3;k++){ const part=hits.slice(k*n2,(k+1)*n2); if(!part.length) break; pdfTable(doc,x+k*(cw+gap),y2+10,cw,['Year','Name','Wind'],part.map(hh=>({cells:[String(D.storms[hh[0]].y),D.storms[hh[0]].name,catOf(hh[1])],sel:hh[0]===K.sel})),'lll',{cw:[36,90,40],rh,fs}); }
+  if(hits.length>3*n2) ptext(doc,'+ '+(hits.length-3*n2)+' more',x,y+h-8,{s:7.5,c:P2}); }
+function pdfSixTable(doc,x,y,w){ const D=DATA, rows=D.snapIdx.map(i=>{ const R=regionStats(i), f=D.frames[i]; return [MON[MSTART.filter(s=>s<=f.s).length-1], String(Math.round(R.n*100/(D.years.clim[1]-D.years.clim[0]+1))), ...D.regions.order.map((k,j)=>Math.round(R.share[j]*100)+'% · '+fmtT(R.sst[j])+'°')]; });
+  ptext(doc,'Where storms formed · share of storms · average water temperature ('+TU()+')',x,y+8,{s:8.6,b:true});
+  return pdfTable(doc,x,y+13,w,['Month','Storms per 100 yr',...D.regions.order.map(k=>REGNAME[k])],rows,'lrrrrr',{cw:[40,70,90,90,90,90],rh:10.2,fs:7.6}); }
+
+/* pages */
+const PDFSRC={month:()=>'Storms: NHC HURDAT2, named storms '+DATA.years.clim[0]+'–'+DATA.years.clim[1]+', counted within 150 n mi ('+R150_MI+' mi). Water: NOAA OISST v2.1, 1991–2020 average.',
+  coast:()=>'NHC HURDAT2, '+DATA.years.rp[0]+'–'+DATA.years.rp[1]+'. Hurricanes (tropical, 64 kt or more) whose center passed within 50 n mi ('+R50_MI+' mi). Return period = 100 years ÷ number of hurricanes. Wind = strongest within '+R50_MI+' mi.',
+  season:()=>'NHC HURDAT2, named storms. Averages: '+DATA.years.clim[0]+'–'+DATA.years.clim[1]+' and 1991–2020.'};
+function pageThis(doc,first,o){ const t=st.tab;
+  if(t==='coast'){ const W=612, H=792; if(!first) doc.addPage('letter','p'); pdfPage(doc,W,H,stampLine(),PDFSRC.coast());
+    const bottom=pdfCoastMaps(doc,W);
+    pdfLegend(doc,62,bottom+24,W-36-62,[{label:true,t:'Return period (years):'},{circle:'17',sw:12,t:'Years between '+(st.coast.kind==='h'?'hurricanes':'major hurricanes')},{circle:'–',sw:12,t:'None since '+DATA.years.rp[0]},{dash58:true,sw:18,t:R50_MI+'-mi circle'}].concat(st.coast.showTracks?widthItems():[]));
+    if(o.card){ doc.addPage('letter','p'); pdfPage(doc,W,H,stampLine(),PDFSRC.coast()); pdfCoastTables(doc,36,84,W-72,H-84-56); } return; }
+  const W=792, H=612; if(!first) doc.addPage('letter','l'); pdfPage(doc,W,H,stampLine(),PDFSRC[t]());
+  const v=tabState().view, availW=o.card?520:720, F=fitFrame(v,62,84,availW-26,H-84-80); if(!o.card) F.x=Math.round((W-F.w)/2+10);
+  if(t==='month') pdfMonthMap(doc,F,v,st.month.fp,{hatch:o.hatch}); else pdfSeasonMap(doc,F,v);
+  const items=t==='month'?monthLegendItems(o.hatch):[{label:true,t:'Formed:'},{shape:0,sw:8,t:'Jun–Jul'},{shape:1,sw:8,t:'Aug–Sep'},{shape:2,sw:8,t:'Oct–Nov'},{shape:3,sw:8,t:'Other months'}].concat(widthItems()).concat(st.season.back?[{fill:'#dcdcdc',t:'Avg. areas of origin'}]:[]);
+  pdfLegend(doc,F.x,F.y+F.h+24,o.card?F.w:Math.max(F.w,560),items);
+  if(o.card){ const cx=F.x+F.w+22, cw=W-36-cx; if(t==='month') pdfMonthCard(doc,cx,84,cw,st.month.fp); else pdfSeasonCard(doc,cx,84,cw,H-48); } }
+function pageSix(doc,first,o){ const W=792, H=612; if(!first) doc.addPage('letter','l'); const M=st.month, v=M.view;
+  pdfPage(doc,W,H,'By month · '+(M.layer==='form'?'Where they form':'Where they go')+' · Jun–Nov',PDFSRC.month());
+  const gx=60, gy=92, gap=12, tableH=o.card?92:0, cellW=(W-gx-36-2*gap)/3, availH=(H-gy-62-tableH-2*16)/2, Fz=fitFrame(v,0,0,cellW,availH);
+  DATA.snapIdx.forEach((fi,k)=>{ const col=k%3, row=Math.floor(k/3), F={x:gx+col*(cellW+gap), y:gy+row*(Fz.h+28), w:Fz.w, h:Fz.h};
+    const f=DATA.frames[fi]; ptext(doc,['June','July','August','September','October','November'][k],F.x,F.y-4,{s:9,b:true});
+    pdfMonthMap(doc,F,v,fi,{hatch:o.hatch,small:true}); });
+  const ly=gy+2*(Fz.h+28)+4; pdfLegend(doc,gx,ly,W-gx-36,monthLegendItems(o.hatch));
+  if(o.card) pdfSixTable(doc,gx,ly+10,W-gx-36); }
+function pageBlank(doc,first){ const t=st.tab, v=t==='coast'?'us':tabState().view, portrait=t==='coast';
+  const W=portrait?612:792, H=portrait?792:612; if(!first) doc.addPage('letter',portrait?'p':'l');
+  pdfPage(doc,W,H,'Blank map · '+(v==='atl'?'Atlantic':'US coast'),'Coastline: Natural Earth. Grid every 5°.');
+  const F=fitFrame(v,62,84,W-98,H-84-60); F.x=Math.round((W-F.w)/2+10); pdfBlankMap(doc,F,v,v==='atl'); }
+async function exportPDF(o){ if(capturing) return; beginCapture(); expStatus.textContent='Building PDF…';
+  try{ await pdfReady(); const t=st.tab, firstOrient=(o.pages.includes('this')&&t==='coast')||(!o.pages.includes('this')&&!o.pages.includes('six')&&t==='coast')?'p':'l';
+    const doc=pdfDoc(firstOrient); let first=true;
+    if(o.pages.includes('this')){ pageThis(doc,first,o); first=false; }
+    if(o.pages.includes('six')&&t==='month'){ pageSix(doc,first,o); first=false; }
+    if(o.pages.includes('blank')){ pageBlank(doc,first); first=false; }
+    const blob=doc.output('blob'); saveBlob(blob,slug()+'_bw.pdf'); endCapture('PDF saved · '+fmtMB(blob.size)); return blob; }
+  catch(e){ console.error(e); endCapture('PDF export failed'); } }
+const pdfPanel=$('pdfPanel');
+function syncPdfPanel(){ $('pdfSixL').hidden=st.tab!=='month'; $('pdfHatchL').hidden=st.tab!=='month'; const any=['pdfThis','pdfSix','pdfBlank'].some(id=>$(id).checked&&!$(id).closest('label').hidden); $('pdfGo').disabled=!any; }
+['pdfThis','pdfSix','pdfBlank','pdfCard','pdfHatch'].forEach(id=>$(id).addEventListener('change',syncPdfPanel));
+function openPdfPanel(){ syncPdfPanel(); pdfPanel.classList.add('open'); }
+document.addEventListener('click',e=>{ if(!pdfPanel.contains(e.target)&&!e.target.closest('[data-x="pdf"]')) pdfPanel.classList.remove('open'); });
+$('pdfGo').addEventListener('click',()=>{ const pages=[]; if($('pdfThis').checked) pages.push('this'); if($('pdfSix').checked&&st.tab==='month') pages.push('six'); if($('pdfBlank').checked) pages.push('blank');
+  pdfPanel.classList.remove('open'); exportPDF({pages, card:$('pdfCard').checked, hatch:$('pdfHatch').checked&&st.tab==='month'}); });
 
 /* ════════════════════════ BOOT ════════════════════════ */
 const P0=readURL();
@@ -851,7 +1126,7 @@ Promise.all([fetch('hurricane-climatology.json').then(r=>r.json()), fetch('basem
   .catch(e=>{ console.error(e); $('loading').textContent='Could not load the data files.'; });
 requestAnimationFrame(loop);
 if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ markDirty(); cardDue=true; });
-window.HC_T={st, get DATA(){ return DATA; }, stageCanvas, setTab, setYear, render, updateCard, cardModel, streamlines, fieldAt, regionStats, coastRP, compose, exportPlan, runPlan, B, syncVal, markDirty, drawCardCanvas,
+window.HC_T={st, get DATA(){ return DATA; }, stageCanvas, exportPDF, openPdfPanel, setTab, setYear, render, updateCard, cardModel, streamlines, fieldAt, regionStats, coastRP, compose, exportPlan, runPlan, B, syncVal, markDirty, drawCardCanvas,
   set(v){ B().set(v); syncVal(); syncPlay(); markDirty(); cardDue=true; }, view(v){ tabState().view=v; syncHead(); markDirty(); }};
 })();
 </script>
