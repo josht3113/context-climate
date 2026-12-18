@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kepler's Third Law</title>
+<link rel="stylesheet" href="core-sample-tools.css">
+<script src="kepler-core.js"></script>
+<style>
+.btime { display: flex; flex-direction: column; line-height: 1.15; min-width: 96px; }
+.btime small { font: 700 12.5px var(--font-body); color: var(--color-text-secondary); }
+.btime b { font: 700 18px var(--font-mono); color: var(--tool-accent); white-space: nowrap; }
+.kleg { font: 14px var(--font-body); color: rgba(232,228,217,.78); background: rgba(21,25,23,.7); padding: 3px 8px; border-radius: 4px; }
+.kleg i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1.6px dashed #E8E4D9; vertical-align: -1px; margin-right: 6px; }
+</style>
+</head>
+<body class="cc-app-body">
+<div class="cc-app">
+  <header class="cc-app-top">
+    <h1 class="cc-app-title">Kepler's Third Law</h1>
+    <div class="cc-segmented ktabs" id="tabs">
+      <button class="cc-segmented-btn is-active" data-tab="race">Race</button>
+      <button class="cc-segmented-btn" data-tab="graph">Graph</button>
+    </div>
+    <span class="cc-app-spacer"></span>
+    <span class="kx-status" id="xstat" aria-live="polite"></span>
+    <span id="series"></span>
+    <div class="kx-wrap" id="xwrap"></div>
+  </header>
+  <div class="cc-app-main">
+    <section class="cc-scene">
+      <div class="cc-scene-head" id="head"></div>
+      <div class="cc-scene-stage" id="stage">
+        <canvas class="kcv" id="cv" aria-label="Planets racing around the Sun"></canvas>
+        <div class="kov kov-tl" id="camBox"><span id="cam"></span></div>
+        <div class="kov kov-bl" id="legBox"></div>
+      </div>
+      <div class="cc-scene-bar" id="bar"></div>
+    </section>
+    <aside class="cc-card" id="card">
+      <div id="kv"></div>
+      <div class="cc-card-src" id="src"></div>
+    </aside>
+  </div>
+</div>
+<script>
+'use strict';
+const K = CC_KEPLER;
+K.injectCSS();
+const TAU = Math.PI * 2;
+const PLANETS = ['Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'].map(K.body);
+const RANGES = {
+  inner: ['Mercury', 'Venus', 'Earth', 'Mars'],
+  planets: ['Mercury', 'Venus', 'Earth', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'],
+  all: K.BODIES.map(b => b.name),
+};
+const SNAPS = [['Earth', 1], ['Mars', 2], ['Jupiter', 3], ['Saturn', 4]].map(([n]) => ({ n, t: K.body(n).T }));
+const TEST_COL = '#E8E4D9', LINE_COL = '#3CA3AE';
+
+const S = {
+  tab: 'race', unit: 'au',
+  t: 0, playing: false, from: 0, to: 0, tStart: 0, dur: 1,
+  view: 'inner', cam: 'above', ghosts: false, sel: 'Earth',
+  axes: 'Ta', range: 'planets', line: false, test: { a: 15, T: 40 }, gsel: 'Earth',
+};
+
+const cv = document.getElementById('cv'), stage = document.getElementById('stage');
+let ctx = cv.getContext('2d'), W = 0, H = 0, DPR = 1, capturing = false, capScale = 2;
+const fd = v => K.fmtDist(v, S.unit);
+const U = () => K.UNITS[S.unit];
+const fy = y => y >= 100 ? y.toFixed(1) : y >= 10 ? y.toFixed(2) : y.toFixed(3);
+
+/* ───────────────────────── Race ───────────────────────── */
+function raceGeom(W, H) {
+  const ky = S.cam === 'angled' ? 0.46 : 1;
+  const Rmax = Math.max(40, Math.min(W * 0.47, (H * 0.5 - 26) / ky)), Rmin = 26;
+  const list = S.view === 'inner' ? PLANETS.slice(0, 4) : PLANETS;
+  const amax = S.view === 'inner' ? 1.55 : 30.4;
+  const LMIN = Math.log10(0.3), LMAX = Math.log10(32);
+  const R = a => S.view === 'log' ? Rmin + (Math.log10(a) - LMIN) / (LMAX - LMIN) * (Rmax - Rmin) : a / amax * Rmax;
+  return { cx: W / 2, cy: H / 2 + (S.cam === 'angled' ? 8 : 0), ky, R, list, Rmax };
+}
+const angleOf = (T, t) => TAU * t / T;
+let lastRate = 1;          // years per real second, for trails
+function drawRace(g, W, H) {
+  K.drawSky(g, W, H, capturing ? capScale : DPR);
+  const G = raceGeom(W, H), L = K.labels(g, W, H);
+  const xy = (r, ang) => ({ x: G.cx + r * Math.cos(ang), y: G.cy - r * Math.sin(ang) * G.ky, back: Math.sin(ang) > 0 });
+  // start line
+  g.setLineDash([4, 5]); g.strokeStyle = 'rgba(232,228,217,.35)'; g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(G.cx + 14, G.cy); g.lineTo(G.cx + G.Rmax + 18, G.cy); g.stroke(); g.setLineDash([]);
+  // orbits
+  G.list.forEach(b => {
+    const r = G.R(b.a), sel = S.sel === b.name;
+    g.strokeStyle = sel ? b.color : 'rgba(232,228,217,.2)'; g.lineWidth = sel ? 1.8 : 1;
+    g.beginPath(); g.ellipse(G.cx, G.cy, r, r * G.ky, 0, 0, TAU); g.stroke();
+  });
+  L.put('Start', [[G.cx + G.Rmax + 10, G.cy - 14, 'right'], [G.cx + G.Rmax + 10, G.cy + 14, 'right']], { color: 'rgba(232,228,217,.8)', size: 13, bold: false });
+  // bodies, back to front
+  const items = [];
+  G.list.forEach(b => {
+    const r = G.R(b.a), ang = angleOf(b.T, S.t), p = xy(r, ang);
+    items.push({ b, r, ang, p, z: -Math.sin(ang) });
+    if (S.ghosts && b.name !== 'Earth') { const ga = angleOf(b.a, S.t), q = xy(r, ga); items.push({ b, r, ang: ga, p: q, z: -Math.sin(ga), ghost: true }); }
+  });
+  const sunDrawn = { v: false };
+  const drawSunOnce = () => { if (!sunDrawn.v) { K.drawSun(g, G.cx, G.cy, 11); L.reserveCircle(G.cx, G.cy, 13); sunDrawn.v = true; } };
+  items.sort((p, q) => q.z - p.z);
+  if (G.ky === 1) drawSunOnce();
+  const fps = 60, per = 2 * Math.PI * lastRate / fps;
+  items.forEach(it => {
+    if (G.ky < 1 && it.z < 0 && !sunDrawn.v) drawSunOnce();
+    const { b, r, ang, p } = it, rate = S.playing || capturing ? per / (it.ghost ? b.a : b.T) : 0;
+    if (it.ghost) {
+      g.setLineDash([3, 3]); g.strokeStyle = b.color; g.lineWidth = 1.8; g.beginPath(); g.arc(p.x, p.y, b.r + 3.5, 0, TAU); g.stroke(); g.setLineDash([]);
+      L.reserveCircle(p.x, p.y, b.r + 5);
+      return;
+    }
+    if (rate > 0.35) {            // faster than the eye can follow: draw it as a blur ring
+      g.strokeStyle = b.color; g.globalAlpha = 0.5; g.lineWidth = 3.2; g.beginPath(); g.ellipse(G.cx, G.cy, r, r * G.ky, 0, 0, TAU); g.stroke(); g.globalAlpha = 1;
+    } else {
+      // trail: angle covered in the last 0.5 s of playback, at most 1.1 rad
+      const span = Math.min(1.1, TAU * Math.max(lastRate, 0.15) * 0.5 / b.T);
+      for (let i = 0; i < 14; i++) {
+        const a0 = ang - span * (i + 1) / 14, a1 = ang - span * i / 14, q0 = xy(r, a0), q1 = xy(r, a1);
+        g.strokeStyle = b.color; g.globalAlpha = 0.55 * (1 - i / 14); g.lineWidth = 3; g.beginPath(); g.moveTo(q0.x, q0.y); g.lineTo(q1.x, q1.y); g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
+    K.drawPlanet(g, p.x, p.y, b.color, b.r * (S.view === 'inner' ? 1.35 : 1), S.sel === b.name);
+    L.reserveCircle(p.x, p.y, b.r + 4);
+  });
+  drawSunOnce();
+  // labels after everything
+  items.filter(it => !it.ghost).forEach(it => {
+    const { b, p } = it, sel = S.sel === b.name;
+    L.put(b.name, [[p.x, p.y - b.r - 15], [p.x + b.r + 8, p.y, 'left'], [p.x - b.r - 8, p.y, 'right'], [p.x, p.y + b.r + 15]], { color: sel ? '#fff' : b.color, size: sel ? 15 : 14 });
+  });
+  L.put('Sun', [[G.cx, G.cy + 22], [G.cx, G.cy - 22]], { color: '#ffe08a', size: 13 });
+  if (S.view === 'log') { g.font = '14px "Public Sans", sans-serif'; g.fillStyle = 'rgba(232,228,217,.75)'; g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.fillText('Distances on a log scale', W - 14, H - 14); }
+  raceHit = items.filter(i => !i.ghost).map(i => ({ n: i.b.name, x: i.p.x, y: i.p.y }));
+}
+let raceHit = [];
+
+/* ───────────────────────── Graph ───────────────────────── */
+function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
+const dU = a => S.unit === 'km' ? a * K.KM_PER_AU : a;
+function gx(a) { const d = dU(a); return S.axes === 'Ta' ? d : d * d * d; }
+function gy(T) { return S.axes === 'Ta' ? T : T * T; }
+function graphBox(W, H) {
+  const list = RANGES[S.range].map(K.body), xmax = Math.max(...list.map(b => gx(b.a))) * 1.1, ymax = Math.max(...list.map(b => gy(b.T))) * 1.1;
+  const px = { x: 96, y: 22, w: W - 96 - 30, h: H - 22 - 70 };
+  return { list, xmax, ymax, px, X: v => px.x + v / xmax * px.w, Y: v => px.y + px.h - v / ymax * px.h };
+}
+function fit(list) { let sxy = 0, sxx = 0; list.forEach(b => { const x = gx(b.a), y = gy(b.T); sxy += x * y; sxx += x * x; }); return sxy / sxx; }   // slope through the origin
+const fmtAx = v => (Math.abs(v) >= 1e6 ? K.fmtPow(v, 1) : K.fmtNum(v, v < 10 && v % 1 ? (v < 1 ? 2 : 1) : 0));
+function drawGraph(g, W, H) {
+  g.fillStyle = '#1a1e1b'; g.fillRect(0, 0, W, H);
+  const B = graphBox(W, H), px = B.px, L = K.labels(g, W, H);
+  // grid + ticks
+  g.font = '13px "Courier Prime", monospace'; g.textBaseline = 'middle';
+  const sx = niceStep(B.xmax / 6), sy = niceStep(B.ymax / 5);
+  for (let v = 0; v <= B.xmax + 1e-9; v += sx) { const x = B.X(v); g.strokeStyle = 'rgba(232,228,217,.08)'; g.beginPath(); g.moveTo(x, px.y); g.lineTo(x, px.y + px.h); g.stroke(); g.fillStyle = 'rgba(232,228,217,.72)'; g.textAlign = 'center'; g.fillText(fmtAx(v), x, px.y + px.h + 14); }
+  for (let v = 0; v <= B.ymax + 1e-9; v += sy) { const y = B.Y(v); g.strokeStyle = 'rgba(232,228,217,.08)'; g.beginPath(); g.moveTo(px.x, y); g.lineTo(px.x + px.w, y); g.stroke(); g.fillStyle = 'rgba(232,228,217,.72)'; g.textAlign = 'right'; g.fillText(fmtAx(v), px.x - 8, y); }
+  g.strokeStyle = 'rgba(232,228,217,.5)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(px.x, px.y); g.lineTo(px.x, px.y + px.h); g.lineTo(px.x + px.w, px.y + px.h); g.stroke();
+  g.font = '700 15px "Public Sans", sans-serif'; g.fillStyle = '#E8E4D9'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const u = S.unit === 'km' ? 'million km' : 'AU';
+  g.fillText(S.axes === 'Ta' ? `Distance from Sun (${u})` : `Distance³ (${u}³)`, px.x + px.w / 2, px.y + px.h + 44);
+  g.save(); g.translate(22, px.y + px.h / 2); g.rotate(-Math.PI / 2); g.fillText(S.axes === 'Ta' ? 'Period (years)' : 'Period² (years²)', 0, 0); g.restore();
+  L.reserve({ x1: 0, y1: px.y + px.h, x2: W, y2: H });
+  // best-fit line (only for Period² vs distance³)
+  if (S.line && S.axes === 'T2a3') {
+    const k = fit(B.list), xe = Math.min(B.xmax, B.ymax / k);
+    g.strokeStyle = LINE_COL; g.lineWidth = 2; g.setLineDash([7, 5]); g.beginPath(); g.moveTo(B.X(0), B.Y(0)); g.lineTo(B.X(xe), B.Y(k * xe)); g.stroke(); g.setLineDash([]);
+    L.put('Best fit', [[B.X(xe * 0.82) - 12, B.Y(k * xe * 0.82) - 4, 'right']], { color: LINE_COL, size: 14 });
+  }
+  // points
+  B.list.forEach(b => { const x = B.X(gx(b.a)), y = B.Y(gy(b.T)); K.drawPlanet(g, x, y, b.color, 5.5, S.gsel === b.name); L.reserveCircle(x, y, 8); });
+  // your planet
+  const tx = B.X(gx(S.test.a)), ty = B.Y(gy(S.test.T));
+  if (tx >= px.x - 2 && tx <= px.x + px.w + 2 && ty >= px.y - 2 && ty <= px.y + px.h + 2) {
+    g.setLineDash([3, 4]); g.strokeStyle = 'rgba(232,228,217,.45)'; g.lineWidth = 1; g.beginPath(); g.moveTo(px.x, ty); g.lineTo(tx, ty); g.lineTo(tx, px.y + px.h); g.stroke(); g.setLineDash([]);
+    g.fillStyle = 'rgba(21,25,23,.9)'; g.strokeStyle = TEST_COL; g.lineWidth = 2.2; g.beginPath(); g.arc(tx, ty, 8, 0, TAU); g.fill(); g.stroke();
+    g.fillStyle = TEST_COL; g.beginPath(); g.arc(tx, ty, 2.6, 0, TAU); g.fill();
+    L.reserveCircle(tx, ty, 10);
+  }
+  B.list.forEach(b => { const x = B.X(gx(b.a)), y = B.Y(gy(b.T)); L.put(b.name, [[x + 6, y - 20, 'left'], [x - 6, y - 20, 'right'], [x + 15, y, 'left'], [x - 15, y, 'right'], [x + 6, y + 20, 'left'], [x - 6, y + 20, 'right'], [x, y - 40], [x + 15, y - 40, 'left']], { color: b.color, size: 14 }); });
+  L.put('Your planet', [[tx + 8, ty - 22, 'left'], [tx - 8, ty - 22, 'right'], [tx + 16, ty, 'left'], [tx + 8, ty + 22, 'left'], [tx - 8, ty + 22, 'right'], [tx - 16, ty, 'right']], { color: TEST_COL, size: 14, force: true });
+  graphB = B;
+}
+let graphB = null;
+
+/* ───────────────────────── render ───────────────────────── */
+function render(g, W, H) { if (S.tab === 'race') drawRace(g, W, H); else drawGraph(g, W, H); }
+function draw() { if (capturing) return; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); render(ctx, W, H); }
+function resize() { DPR = window.devicePixelRatio || 1; W = stage.clientWidth; H = stage.clientHeight; cv.width = Math.max(1, Math.round(W * DPR)); cv.height = Math.max(1, Math.round(H * DPR)); draw(); }
+
+/* ───────────────────────── card ───────────────────────── */
+function cardModel() {
+  const it = [];
+  if (S.tab === 'race') {
+    const G = S.view === 'inner' ? PLANETS.slice(0, 4) : PLANETS;
+    it.push({ kv: 'Time (years)', v: S.t.toFixed(2) });
+    it.push({ tt: 'Orbits completed', note: '', cols: ['Planet', `Distance (${U()})`, 'Period (y)', 'Orbits'], w: '1.25fr 1.05fr .95fr .8fr', wf: [1.25, 1.05, .95, .8],
+      rows: G.map(b => [{ t: b.name, c: b.color }, fd(b.a), fy(b.T), (S.t / b.T).toFixed(2)]) });
+    const b = K.body(S.sel);
+    it.push({ head: b.name, note: '' });
+    it.push({ kv: 'Orbital speed (km/s)', v: (K.V1 / Math.sqrt(b.a)).toFixed(1) });
+    it.push({ kv: `Path per orbit (${U()})`, v: fd(TAU * b.a) });
+    if (S.ghosts) it.push({ kv: "Period at Earth's speed (y)", v: fy(b.a) });
+  } else {
+    const b = K.body(S.gsel), A = S.test.a, T = S.test.T, d = dU(A);
+    const listRows = RANGES[S.range].map(K.body).filter(q => q.name !== 'Pallas');
+    const nm = q => q.name === 'Ceres' && RANGES[S.range].includes('Pallas') ? 'Ceres · Pallas' : q.name;
+    const you = { t: 'Your planet', c: TEST_COL };
+    if (S.axes === 'Ta') it.push({ tt: 'Objects plotted', note: '', cols: ['Object', `Distance (${U()})`, 'Period (y)'], w: '1.5fr 1fr .9fr', wf: [1.5, 1, .9],
+      rows: listRows.map(q => [{ t: nm(q), c: q.color }, fd(q.a), fy(q.T)]).concat([[you, fd(A), fy(T)]]) });
+    else it.push({ tt: 'Objects plotted', note: '', cols: ['Object', `Distance³ (${S.unit === 'km' ? 'million km' : 'AU'}³)`, 'Period² (y²)'], w: '1.5fr 1.05fr .95fr', wf: [1.5, 1.05, .95],
+      rows: listRows.map(q => { const dd = dU(q.a); return [{ t: nm(q), c: q.color }, K.fmtPow(dd * dd * dd, 2), K.fmtPow(q.T * q.T, 2)]; }).concat([[you, K.fmtPow(d * d * d, 2), K.fmtPow(T * T, 2)]]) });
+    if (S.axes === 'T2a3') it.push({ kv: 'Your planet: P² ÷ D³', v: K.fmtPow(T * T / (d * d * d), 3) });
+    if (S.line && S.axes === 'T2a3') it.push({ kv: 'Best-fit slope', v: K.fmtPow(fit(listRows), 3) });
+    void b;
+  }
+  return it;
+}
+function srcText() {
+  return S.tab === 'race' ? 'ESSRT 2026, p. 2 · orbits drawn as circles at the mean distance · planet sizes not to scale'
+    : 'ESSRT 2026, p. 2 · Halley: JPL';
+}
+function updateCard() {
+  K.renderCard(document.getElementById('kv'), cardModel());
+  const src = document.getElementById('src'); if (src.textContent !== srcText()) src.textContent = srcText();
+  const bt = document.getElementById('btime'); if (bt) bt.textContent = S.t.toFixed(2);
+  bar.querySelectorAll('.ksnap[data-i]').forEach(b => b.classList.toggle('is-active', Math.abs(S.t - SNAPS[+b.dataset.i].t) < 1e-6));
+}
+
+/* ───────────────────────── controls ───────────────────────── */
+const head = document.getElementById('head'), bar = document.getElementById('bar');
+let playBtn = null;
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+function unitCtl() {
+  head.appendChild(el('span', 'kspacer')); head.appendChild(el('span', 'khead-l', 'Units'));
+  const u = el('span'); head.appendChild(u);
+  K.seg(u, [{ v: 'au', t: 'AU' }, { v: 'km', t: 'million km' }], S.unit, v => { S.unit = v; refresh(); });
+}
+function buildControls() {
+  document.body.className = 'cc-app-body tab-' + S.tab;
+  head.innerHTML = ''; bar.innerHTML = '';
+  const camBox = document.getElementById('camBox'), leg = document.getElementById('legBox');
+  if (S.tab === 'race') {
+    const v = el('span'); head.appendChild(v);
+    K.seg(v, [{ v: 'inner', t: 'Inner planets' }, { v: 'all', t: 'All planets' }, { v: 'log', t: 'Log scale' }], S.view, x => { S.view = x; if (x === 'inner' && K.body(S.sel).a > 2) S.sel = 'Earth'; refresh(); });
+    const gch = el('button', 'kchip', 'Same-speed ghosts'); gch.style.setProperty('--dot', '#E8E4D9'); K.chip(gch, S.ghosts);
+    gch.onclick = () => { S.ghosts = !S.ghosts; K.chip(gch, S.ghosts); refresh(); }; head.appendChild(gch);
+    unitCtl();
+    playBtn = el('button', 'kplay', ''); playBtn.onclick = togglePlay; bar.appendChild(playBtn);
+    bar.appendChild(el('div', 'btime', '<small>Time (years)</small><b id="btime"></b>'));
+    bar.appendChild(el('div', 'cc-scene-bar-sep'));
+    const sn = el('div', 'ksnaps'); bar.appendChild(sn);
+    SNAPS.forEach((s, i) => { const b = el('button', 'ksnap', `1 ${s.n} year<small>${fy(s.t)} y</small>`); b.dataset.i = i; b.onclick = () => goSnap(i); sn.appendChild(b); });
+    camBox.style.display = '';
+    K.seg(document.getElementById('cam'), [{ v: 'above', t: 'Above' }, { v: 'angled', t: 'Angled' }], S.cam, x => { S.cam = x; refresh(); });
+  } else {
+    const a = el('span'); head.appendChild(a);
+    K.seg(a, [{ v: 'Ta', t: 'Period vs distance' }, { v: 'T2a3', t: 'Period² vs distance³' }], S.axes, x => { S.axes = x; buildControls(); refresh(); });
+    const lc = el('button', 'kchip', 'Best-fit line'); lc.style.setProperty('--dot', LINE_COL); K.chip(lc, S.line); lc.disabled = S.axes === 'Ta'; if (lc.disabled) lc.style.opacity = '.45';
+    lc.onclick = () => { if (S.axes === 'Ta') return; S.line = !S.line; K.chip(lc, S.line); refresh(); }; head.appendChild(lc);
+    unitCtl();
+    bar.appendChild(el('span', 'khead-l', 'Objects'));
+    const r = el('span'); bar.appendChild(r);
+    K.seg(r, [{ v: 'inner', t: 'Inner planets' }, { v: 'planets', t: 'All planets' }, { v: 'all', t: 'Planets, dwarfs + Halley' }], S.range, x => { S.range = x; refresh(); });
+    bar.appendChild(el('span', 'kspacer'));
+    bar.appendChild(el('span', 'khead-l', '<b style="color:var(--color-text-primary)">Drag your planet</b> anywhere on the graph'));
+    camBox.style.display = 'none';
+  }
+  syncLegend(); syncPlay();
+}
+function syncLegend() { const leg = document.getElementById('legBox'); leg.innerHTML = S.tab === 'race' && S.ghosts ? `<span class="kleg"><i></i>Same planet moving at Earth's speed (${K.V1.toFixed(1)} km/s)</span>` : ''; }
+function syncPlay() {
+  if (!playBtn) return;
+  const last = S.t >= SNAPS[SNAPS.length - 1].t - 1e-9;
+  playBtn.innerHTML = S.playing ? '&#10073;&#10073; Pause' : last ? '&#8634; Replay' : '&#9654; Play';
+}
+function nextSnapIdx() { return SNAPS.findIndex(s => s.t > S.t + 1e-9); }
+function togglePlay() {
+  if (S.playing) { S.playing = false; syncPlay(); return; }
+  if (S.t >= SNAPS[SNAPS.length - 1].t - 1e-9) { S.t = 0; }
+  const i = nextSnapIdx(); if (i < 0) return;
+  startTween(S.t, SNAPS[i].t);
+}
+function startTween(from, to) {
+  S.from = from; S.to = to; S.tStart = null;
+  const span = to - from; S.dur = Math.max(2.2, Math.min(7, 2.4 + 1.6 * Math.log(1 + span)));
+  S.playing = true; syncPlay(); kick();
+}
+function goSnap(i) { S.playing = false; S.t = SNAPS[i].t; syncPlay(); refresh(); }
+function setTab(t) {
+  S.tab = t; S.playing = false;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('is-active', b.dataset.tab === t));
+  buildControls(); resize(); refresh();
+}
+function refresh() { syncPlay(); syncLegend(); updateCard(); draw(); }
+
+/* ───────────────────────── animation ───────────────────────── */
+let raf = null;
+const ease = x => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+function kick() { if (!raf) raf = requestAnimationFrame(tick); }
+function tick(now) {
+  raf = null;
+  if (!S.playing) return;
+  if (S.tStart == null) S.tStart = now;
+  const f = Math.min(1, (now - S.tStart) / 1000 / S.dur), prev = S.t;
+  S.t = S.from + (S.to - S.from) * ease(f);
+  lastRate = Math.max(0.05, Math.abs(S.t - prev) * 60);
+  if (f >= 1) { S.t = S.to; S.playing = false; }
+  try { refresh(); } catch (e) { console.error(e); }
+  if (S.playing) kick();
+}
+
+/* ───────────────────────── pointer ───────────────────────── */
+let drag = null;
+const local = ev => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+function testXY() { const B = graphB; return B ? { x: B.X(gx(S.test.a)), y: B.Y(gy(S.test.T)) } : { x: -99, y: -99 }; }
+function pointHit(p) { const B = graphB; if (!B) return null; return B.list.find(b => Math.hypot(B.X(gx(b.a)) - p.x, B.Y(gy(b.T)) - p.y) < 10); }
+cv.addEventListener('pointerdown', ev => {
+  const p = local(ev);
+  if (S.tab === 'race') {
+    const h = raceHit.slice().sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+    if (h && Math.hypot(h.x - p.x, h.y - p.y) < 22) { S.sel = h.n; refresh(); }
+    return;
+  }
+  const t = testXY();
+  if (Math.hypot(t.x - p.x, t.y - p.y) < 16) { drag = 'test'; cv.setPointerCapture(ev.pointerId); }
+  else { const b = pointHit(p); if (b) { S.gsel = b.name; refresh(); } else { drag = 'test'; cv.setPointerCapture(ev.pointerId); moveTest(p); refresh(); } }
+});
+function moveTest(p) {
+  const B = graphB, px = B.px;
+  const xv = Math.max(B.xmax * 0.004, Math.min(B.xmax, (p.x - px.x) / px.w * B.xmax)), yv = Math.max(B.ymax * 0.004, Math.min(B.ymax, (px.y + px.h - p.y) / px.h * B.ymax));
+  const d = S.axes === 'Ta' ? xv : Math.cbrt(xv);
+  S.test.a = S.unit === 'km' ? d / K.KM_PER_AU : d;
+  S.test.T = S.axes === 'Ta' ? yv : Math.sqrt(yv);
+}
+cv.addEventListener('pointermove', ev => {
+  const p = local(ev);
+  if (drag) { moveTest(p); refresh(); return; }
+  if (S.tab === 'race') { const h = raceHit.find(h => Math.hypot(h.x - p.x, h.y - p.y) < 22); cv.style.cursor = h ? 'pointer' : 'default'; }
+  else { const t = testXY(); cv.style.cursor = Math.hypot(t.x - p.x, t.y - p.y) < 16 ? 'grab' : pointHit(p) ? 'pointer' : 'crosshair'; }
+});
+['pointerup', 'pointercancel'].forEach(t => cv.addEventListener(t, () => { drag = null; }));
+
+/* ───────────────────────── export ───────────────────────── */
+const TITLE = "Kepler's Third Law";
+function stamp() {
+  if (S.tab === 'race') return ({ inner: 'Inner planets', all: 'All planets', log: 'All planets · log-scale distances' })[S.view] + ' · t = ' + S.t.toFixed(2) + ' years';
+  return (S.axes === 'Ta' ? 'Period vs distance' : 'Period² vs distance³') + ' · ESSRT 2026, p. 2';
+}
+function slug() { return 'keplers-third-law-' + (S.tab === 'race' ? 'race-' + S.view : 'graph-' + (S.axes === 'Ta' ? 'period-distance' : 'period2-distance3')); }
+function frameCanvas(LW, LH, s, withCard) {
+  const c = document.createElement('canvas'); c.width = LW * s; c.height = LH * s;
+  const g = c.getContext('2d', { willReadFrequently: true }), box = K.frame(g, LW, LH, s, TITLE, stamp(), srcText()), cw = withCard ? 300 : 0;
+  const sc = document.createElement('canvas'); sc.width = (box.w - cw) * s; sc.height = box.h * s;
+  return { c, g, box, cw, sc, sg: sc.getContext('2d'), s, LW, LH };
+}
+function paint(F, restamp) {
+  if (restamp) K.frame(F.g, F.LW, F.LH, F.s, TITLE, stamp(), srcText());
+  capScale = F.s; capturing = true;
+  try { F.sg.setTransform(F.s, 0, 0, F.s, 0, 0); render(F.sg, F.box.w - F.cw, F.box.h); } finally { capturing = false; }
+  F.g.setTransform(1, 0, 0, 1, 0, 0); F.g.drawImage(F.sc, F.box.x * F.s, F.box.y * F.s);
+  if (F.cw) { F.g.setTransform(F.s, 0, 0, F.s, 0, 0); F.g.fillStyle = K.SURF; F.g.fillRect(F.LW - F.cw, F.box.y, F.cw, F.box.h); K.drawCard(F.g, F.LW - F.cw + 16, F.box.y + 4, F.cw - 32, cardModel(), null); }
+  return F.g;
+}
+async function pngWhole() { const F = frameCanvas(1280, 720, 2, true); paint(F); return K.saveCanvas(F.c, slug() + '.png'); }
+async function pngScene() { const F = frameCanvas(1280, 720, 2, false); paint(F); return K.saveCanvas(F.c, slug() + '-scene.png'); }
+async function pngCard() {
+  const s = 2, LW = 380, scratch = document.createElement('canvas').getContext('2d');
+  const h = K.drawCard(scratch, 18, 58, LW - 36, cardModel(), srcText()), LH = Math.ceil(58 + h + 24);
+  const c = document.createElement('canvas'); c.width = LW * s; c.height = LH * s;
+  const g = c.getContext('2d'); K.frame(g, LW, LH, s, TITLE, '', null); g.fillStyle = K.SURF; g.fillRect(0, 54, LW, LH - 56);
+  K.drawCard(g, 18, 58, LW - 36, cardModel(), srcText()); return K.saveCanvas(c, slug() + '-readouts.png');
+}
+
+// Animated: 0 → each time snap with a hold at each one
+function timeline(N) {
+  const holds = 0.07, segs = SNAPS.length, move = (1 - holds * (segs + 1)) / segs, out = [];
+  for (let k = 0; k < N; k++) {
+    let f = k / (N - 1), t = 0, from = 0;
+    for (let i = 0; i < segs; i++) {
+      if (f < holds) { t = from; break; } f -= holds;
+      if (f < move) { t = from + (SNAPS[i].t - from) * ease(f / move); break; } f -= move;
+      from = SNAPS[i].t; t = from;
+    }
+    out.push(t);
+  }
+  return out;
+}
+async function anim(kind, status) {
+  const save = { t: S.t, playing: S.playing, lr: lastRate };
+  S.playing = false;
+  const s = kind === 'gif' ? 1 : 2, N = kind === 'gif' ? 200 : 360, F = frameCanvas(960, 540, s, false), ts = timeline(N), fps = kind === 'gif' ? 20 : 30;
+  const frameAt = k => { S.t = ts[k]; lastRate = Math.max(0.05, Math.abs(ts[k] - (ts[k - 1] || 0)) * fps); return paint(F, true); };
+  try {
+    const blob = kind === 'gif' ? await K.encodeGIF(F.c, N, 5, frameAt, status) : await K.encodeMP4(F.c, N, 30, frameAt, status);
+    K.saveBlob(blob, slug() + '.' + (kind === 'gif' ? 'gif' : 'mp4')); return blob;
+  } finally { S.t = save.t; S.playing = save.playing; lastRate = save.lr; refresh(); }
+}
+const isRace = () => S.tab === 'race';
+K.exportMenu(document.getElementById('xwrap'), [
+  { label: 'PNG · Whole tool', size: '2560×1440', run: pngWhole },
+  { label: 'PNG · Race or graph view', size: '2560×1440', run: pngScene },
+  { label: 'PNG · Readout card', size: '760 wide', run: pngCard },
+  'hr',
+  { label: 'GIF · Race to 1 Saturn year', size: '960×540', run: st => anim('gif', st), enabled: isRace },
+  { label: 'MP4 · Race to 1 Saturn year', size: '1920×1080', run: st => anim('mp4', st), enabled: isRace },
+], document.getElementById('xstat'));
+
+/* ───────────────────────── init ───────────────────────── */
+document.getElementById('tabs').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); };
+K.seriesLinks(document.getElementById('series'), 2);
+(function deepLink() {
+  const p = K.params(), b = p.get('b'), t = p.get('tab');
+  if (t && ['race', 'graph'].includes(t)) S.tab = t;
+  if (b && K.body(b)) {
+    const q = K.body(b); S.gsel = q.name;
+    if (PLANETS.includes(q)) { S.sel = q.name; if (q.a > 1.6) S.view = 'all'; }
+    else { S.tab = 'graph'; S.range = 'all'; }
+  }
+})();
+document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('is-active', b.dataset.tab === S.tab));
+buildControls();
+new ResizeObserver(() => resize()).observe(stage);
+window.addEventListener('keydown', e => { if (e.key === ' ' && S.tab === 'race' && !e.target.closest('input')) { e.preventDefault(); togglePlay(); } });
+resize(); refresh();
+if (document.fonts) document.fonts.ready.then(() => draw());
+window.__K3 = { S, refresh, setTab, goSnap, cardModel, fit, RANGES };
+</script>
+</body>
+</html>

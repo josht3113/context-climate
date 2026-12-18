@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Islip, NY | Sea Level Pressure Heatmap | ContextClimate</title>
+<link rel="stylesheet" href="core-sample-tools.css">
+<style>
+:root {
+  --tool-accent: var(--accent-hourly);
+  --tool-accent-light: #93c5fd;
+  --cc-card-width: 260px;
+}
+
+/* ── Top row ── */
+.cc-app-top .cc-segmented-btn { font-size:13px; padding:10px 18px; }
+.top-sel { font-family:var(--font-body); font-size:15px; font-weight:600; color:var(--color-text-primary); padding:8px 30px 8px 12px; }
+.station-select { min-width:230px; }
+#year-select { color:var(--tool-accent-light); min-width:96px; }
+.download-btn, .now-btn { padding:8px 14px; font-size:14px; font-weight:700; }
+
+/* ── Scene head: station + period, colour bar ── */
+.hm-heading { font-family:var(--font-display); font-weight:700; font-size:22px; line-height:1.15; color:var(--color-text-primary); white-space:nowrap; }
+.hm-period { font-family:var(--font-mono); font-size:15px; color:var(--color-text-secondary); white-space:nowrap; }
+.hm-legend { display:flex; align-items:center; gap:12px; margin-left:auto; }
+.legend-row { display:flex; align-items:center; gap:12px; }
+.auto-scale-toggle {
+  display:flex; align-items:center; gap:6px; font-family:var(--font-mono); font-size:13px;
+  font-weight:700; color:var(--color-text-primary); text-transform:uppercase; letter-spacing:0.4px;
+  cursor:pointer; user-select:none;
+}
+.auto-scale-toggle input { accent-color:var(--tool-accent-light); cursor:pointer; width:15px; height:15px; }
+.legend-scale-group { display:flex; align-items:center; gap:8px; }
+.legend-end-label { font-family:var(--font-mono); font-size:14px; font-weight:700; color:var(--color-text-secondary); white-space:nowrap; }
+#legend-canvas { border-radius:3px; border:1px solid var(--color-border); display:block; width:220px; height:14px; }
+
+/* ── Heatmap stage ── */
+.hm { position:absolute; inset:0; padding:12px 16px 8px 4px; display:flex; }
+.heatmap-inner { display:flex; flex:1; min-width:0; min-height:0; }
+.hour-labels { flex-shrink:0; width:86px; display:flex; flex-direction:column; }
+.hour-labels-spacer { height:28px; order:1; flex-shrink:0; }
+.hour-label {
+  font-family:var(--font-mono); font-size:14px; font-weight:700; color:#C4C0B4;
+  text-align:right; padding-right:10px; display:flex; align-items:center; justify-content:flex-end; flex-shrink:0;
+}
+.canvas-area { flex:1; min-width:0; display:flex; flex-direction:column; }
+.canvas-container { position:relative; flex:1; min-height:0; }
+#heatmap-canvas { position:absolute; left:0; top:0; display:block; cursor:crosshair; }
+.month-label-bar { position:relative; height:28px; flex-shrink:0; user-select:none; }
+.month-label {
+  position:absolute; font-family:var(--font-mono); font-size:15px; font-weight:700;
+  color:#C4C0B4; transform:translateX(-50%); white-space:nowrap; line-height:28px;
+}
+
+/* ── Bar: tool controls ── */
+.bar-row { display:flex; align-items:center; gap:6px 8px; flex-wrap:wrap; flex:1; min-width:0; }
+.bar-row .threshold-row, .bar-row .type-toggle, .bar-row .br-toggle { margin:0; }
+.threshold-row { display:flex; align-items:center; gap:6px 8px; flex-wrap:wrap; }
+.thresh-group-label, .thresh-unit {
+  font-family:var(--font-mono); font-size:12px; font-weight:700;
+  text-transform:uppercase; letter-spacing:0.8px; color:var(--color-text-secondary); white-space:nowrap;
+}
+.thresh-group { display:flex; gap:4px; flex-wrap:wrap; }
+.thresh-divider { color:var(--color-border-hover); font-size:0; width:1px; align-self:stretch; background:var(--color-border); margin:2px 6px; }
+.thresh-btn {
+  font-family:var(--font-mono); font-size:15px; font-weight:700;
+  padding:6px 9px; border-radius:var(--radius-md);
+  border:1px solid var(--color-border-hover); background:transparent;
+  color:var(--color-text-primary); cursor:pointer; transition:all 0.15s; white-space:nowrap;
+}
+.thresh-btn:hover:not([class*="thresh-active"]):not([class*="type-active"]) { border-color:var(--color-text-muted); background:var(--color-surface-2); }
+.bar-empty { font-family:var(--font-mono); font-size:13px; color:var(--color-text-muted); }
+
+/* ── Card: readouts ── */
+.ro { padding:9px 0 8px; border-bottom:1px solid var(--color-border); }
+.ro .cc-stat-label { display:block; font-family:var(--font-mono); font-size:12px; letter-spacing:.07em; text-transform:uppercase; color:var(--color-text-secondary); }
+.ro .cc-stat-value { display:block; font-family:var(--font-display); font-weight:700; font-size:28px; line-height:1.15; color:var(--type-glow, var(--color-text-primary)); }
+
+/* ── Loading overlay ── */
+.loading-overlay {
+  position:absolute; inset:0; background:rgba(30,35,32,0.9); display:flex;
+  flex-direction:column; align-items:center; justify-content:center;
+  gap:14px; z-index:10; backdrop-filter:blur(4px);
+}
+.loading-text { font-family:var(--font-mono); font-size:14px; font-weight:600; letter-spacing:0.4px; color:var(--color-text-secondary); }
+.progress-track { width:280px; height:5px; background:var(--color-surface-2); border-radius:3px; overflow:hidden; }
+.progress-fill { height:100%; background:linear-gradient(90deg, #1a4080, #3a8ad0); border-radius:3px; transition:width 0.4s ease; width:0%; }
+.error-text { font-family:var(--font-mono); font-size:13px; color:#ef4444; margin-top:4px; }
+
+/* ── Tooltip ── */
+#tooltip {
+  position:fixed; background:rgba(30,35,32,0.97); border:1px solid var(--color-border-hover);
+  border-radius:var(--radius-md); padding:10px 14px; pointer-events:none; z-index:200;
+  display:none; width:230px; box-shadow:0 4px 24px rgba(0,0,0,0.5);
+}
+.tt-date { font-family:var(--font-mono); font-size:13px; font-weight:700; color:var(--color-text-secondary); letter-spacing:0.3px; margin-bottom:5px; }
+.tt-value { font-family:var(--font-mono); font-size:20px; font-weight:600; color:var(--type-glow, var(--tool-accent-light)); line-height:1; margin-bottom:4px; }
+.tt-detail { font-family:var(--font-body); font-size:12px; color:var(--color-text-secondary); line-height:1.4; }
+
+/* ── Tool-specific components (unchanged) ── */
+.stat-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  letter-spacing: 0.2px;
+  margin-top: 2px;
+}
+.legend-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-bottom: 6px;
+  gap: 4px;
+  padding-bottom: 16px;
+}
+.legend-bar { position: relative; display: block; }
+.legend-ticks { position: absolute; left: 0; right: 0; top: 100%; height: 14px; }
+.legend-tick {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.tt-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* ── Bar controls: larger and brighter than static labels ── */
+.br-label { font-size:15px; font-weight:700; color:var(--color-text-primary); }
+.type-toggle { margin:0; }
+.type-btn { font-size:15px; font-weight:700; padding:6px 12px; color:var(--color-text-primary); }
+/* ── Narrower windows ── */
+@media (max-width: 1500px) {
+  .thresh-btn { padding:6px 6px; font-size:14px; }
+}
+@media (max-width: 1280px) {
+  :root { --cc-card-width: 230px; }
+  .cc-app-title { font-size:21px; }
+  .station-select { min-width:180px; }
+  .ro .cc-stat-value { font-size:26px; }
+}
+@media (max-width: 1150px) {
+  .cc-app-title { display:none; }
+}
+@media (max-height: 760px) {
+  .ro { padding:6px 0 5px; }
+}
+@media (max-width: 760px) {
+  .cc-app-title { display:block; width:100%; font-size:20px; }
+  .station-select, .finder-group { flex:1 1 100%; min-width:0; }
+  .cc-app-spacer { display:none; }
+  .hm-legend { margin-left:0; flex-wrap:wrap; }
+  .hour-labels { width:62px; }
+  .hour-label { font-size:11px; padding-right:6px; }
+  .month-label { font-size:12px; }
+}
+</style>
+</head>
+<body class="cc-app-body">
+<div class="cc-app">
+
+  <div class="cc-app-top">
+    <h1 class="cc-app-title">Sea Level Pressure</h1>
+    <div class="cc-segmented">
+      <button class="cc-segmented-btn active" id="tab-climo"  onclick="setMode('climatology')">Climatology</button>
+      <button class="cc-segmented-btn"        id="tab-single" onclick="setMode('single')">Single Year</button>
+    </div>
+    <select id="station-select" class="station-select cc-select top-sel" aria-label="Station" onchange="onStationChange()">
+      <optgroup label="Northeast">
+        <option value="KISP">Islip, NY</option>
+        <option value="KJFK">New York City, NY</option>
+        <option value="KBOS">Boston, MA</option>
+        <option value="KPHL">Philadelphia, PA</option>
+        <option value="KDCA">Washington, DC</option>
+        <option value="KBUF">Buffalo, NY</option>
+        <option value="KBGR">Bangor, ME</option>
+        <option value="KBTV">Burlington, VT</option>
+        <option value="KORD">Chicago, IL</option>
+        <option value="KDTW">Detroit, MI</option>
+        <option value="KMSP">Minneapolis, MN</option>
+      </optgroup>
+      <optgroup label="Southeast">
+        <option value="KTPA">Tampa, FL</option>
+        <option value="KMCO">Orlando, FL</option>
+        <option value="KMIA">Miami, FL</option>
+        <option value="KATL">Atlanta, GA</option>
+        <option value="KCLT">Charlotte, NC</option>
+        <option value="KMSY">New Orleans, LA</option>
+      </optgroup>
+      <optgroup label="South Central">
+        <option value="KIAH">Houston, TX</option>
+        <option value="KDFW">Dallas / Ft. Worth, TX</option>
+        <option value="KOKC">Oklahoma City, OK</option>
+      </optgroup>
+      <optgroup label="Mountain / West">
+        <option value="KDEN">Denver, CO</option>
+        <option value="KPHX">Phoenix, AZ</option>
+        <option value="KSLC">Salt Lake City, UT</option>
+        <option value="KLAX">Los Angeles, CA</option>
+        <option value="KSFO">San Francisco, CA</option>
+        <option value="KSEA">Seattle, WA</option>
+        <option value="PANC">Anchorage, AK</option>
+      </optgroup>
+    </select>
+    <span class="control-label" id="ctrl-label" style="display:none"></span>
+    <select id="year-select" class="cc-select top-sel" aria-label="Year" style="display:none" onchange="onYearChange()"></select>
+    <div class="cc-app-spacer"></div>
+    
+    <button class="cc-btn download-btn" onclick="downloadPNG()" title="Download PNG">&darr; PNG</button>
+  </div>
+
+  <div class="cc-app-main">
+
+    <div class="cc-scene">
+      <div class="cc-scene-head">
+        <span class="hm-heading" id="title-station">Islip, NY</span>
+        <span class="hm-period" id="title-period">1991–2025</span>
+        <div class="hm-legend">
+<div class="legend-wrap">
+    <div class="legend-row">
+      <span class="legend-end-label">960 mb</span>
+      <span class="legend-bar">
+        <canvas id="legend-canvas" width="280" height="13"></canvas>
+        <span class="legend-ticks">
+          <span class="legend-tick" style="left:20.8%">980</span>
+          <span class="legend-tick" style="left:41.7%">1000</span>
+          <span class="legend-tick" style="left:62.5%">1020</span>
+          <span class="legend-tick" style="left:83.3%">1040</span>
+        </span>
+      </span>
+      <span class="legend-end-label">1056 mb</span>
+    </div>
+  </div>
+        </div>
+      </div>
+      <div class="cc-scene-stage">
+        <div class="hm">
+          <div class="heatmap-inner">
+            <div class="hour-labels" id="hour-labels">
+              <div class="hour-labels-spacer"></div>
+            </div>
+            <div class="canvas-area" id="canvas-area">
+              <div class="canvas-container" id="canvas-holder">
+                <canvas id="heatmap-canvas"></canvas>
+                <div class="loading-overlay" id="loading-overlay">
+            <div class="loading-text" id="loading-text">Initializing…</div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+            <div class="error-text" id="error-text" style="display:none"></div>
+          </div>
+              </div>
+              <div class="month-label-bar" id="month-label-bar"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cc-card">
+      <div class="cc-card-eb">Summary</div>
+      <div class="ro">
+      <span class="cc-stat-label" id="sl-period">Period</span>
+      <span class="cc-stat-value" id="sv-period">–</span>
+      </div>
+      <div class="ro">
+      <span class="cc-stat-label" id="sl-mean">Mean SLP</span>
+      <span class="cc-stat-value" id="sv-mean">–</span>
+      </div>
+      <div class="ro">
+      <span class="cc-stat-label" id="sl-lo">Lowest Month</span>
+      <span class="cc-stat-value" id="sv-lo">–</span>
+      <span class="stat-sub"   id="ss-lo" style="display:none"></span>
+      </div>
+      <div class="ro">
+      <span class="cc-stat-label" id="sl-hi">Highest Month</span>
+      <span class="cc-stat-value" id="sv-hi">–</span>
+      <span class="stat-sub"   id="ss-hi" style="display:none"></span>
+      </div>
+      <div class="cc-card-src">
+        <span id="footer-tz">Eastern Local Time</span><br>
+        Data: IEM ASOS (mslp field)<br>
+        Fixed scale 960–1056 mb
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="tooltip">
+  <div class="tt-date"   id="tt-date"></div>
+  <div class="tt-value"  id="tt-value"></div>
+  <div class="tt-detail" id="tt-detail"></div>
+</div>
+
+<script src="iem-climo.js"></script>
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════════════
+const CLIMO_START   = 1991;
+let CLIMO_END = new Date(Date.now() - 2 * 86400000).getFullYear() - 1;   // last complete year (from Jan 3, so IEM has Dec 31)
+const CLIMO_TOOL  = 'slp-heatmap';   // IndexedDB cache namespace
+let TOTAL_YEARS   = CLIMO_END - CLIMO_START + 1;
+let CANVAS_HEIGHT = 504; // on screen: fills the stage; export: fixed 21px × 24 rows
+const EXPORT_W = 1400, EXPORT_H = 504;
+
+const MB_MIN = 960;
+const MB_MAX = 1056;
+
+const STATIONS = {
+  KISP: { label: 'Islip, NY',              tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KJFK: { label: 'New York City, NY',      tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KBOS: { label: 'Boston, MA',             tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KPHL: { label: 'Philadelphia, PA',       tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KDCA: { label: 'Washington, DC',         tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KBUF: { label: 'Buffalo, NY',            tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KBGR: { label: 'Bangor, ME',             tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KBTV: { label: 'Burlington, VT',         tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KORD: { label: 'Chicago, IL',            tz: 'America/Chicago',     tzLabel: 'Central' },
+  KDTW: { label: 'Detroit, MI',            tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KMSP: { label: 'Minneapolis, MN',        tz: 'America/Chicago',     tzLabel: 'Central' },
+  KTPA: { label: 'Tampa, FL',              tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KMCO: { label: 'Orlando, FL',            tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KMIA: { label: 'Miami, FL',              tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KATL: { label: 'Atlanta, GA',            tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KCLT: { label: 'Charlotte, NC',          tz: 'America/New_York',    tzLabel: 'Eastern' },
+  KMSY: { label: 'New Orleans, LA',        tz: 'America/Chicago',     tzLabel: 'Central' },
+  KIAH: { label: 'Houston, TX',            tz: 'America/Chicago',     tzLabel: 'Central' },
+  KDFW: { label: 'Dallas / Ft. Worth, TX', tz: 'America/Chicago',     tzLabel: 'Central' },
+  KOKC: { label: 'Oklahoma City, OK',      tz: 'America/Chicago',     tzLabel: 'Central' },
+  KDEN: { label: 'Denver, CO',             tz: 'America/Denver',      tzLabel: 'Mountain' },
+  KPHX: { label: 'Phoenix, AZ',            tz: 'America/Phoenix',     tzLabel: 'Arizona' },
+  KSLC: { label: 'Salt Lake City, UT',     tz: 'America/Denver',      tzLabel: 'Mountain' },
+  KLAX: { label: 'Los Angeles, CA',        tz: 'America/Los_Angeles', tzLabel: 'Pacific' },
+  KSFO: { label: 'San Francisco, CA',      tz: 'America/Los_Angeles', tzLabel: 'Pacific' },
+  KSEA: { label: 'Seattle, WA',            tz: 'America/Los_Angeles', tzLabel: 'Pacific' },
+  PANC: { label: 'Anchorage, AK',          tz: 'America/Anchorage',   tzLabel: 'Alaska' },
+};
+
+let activeStationId = 'KISP';
+function activeStation() { return STATIONS[activeStationId]; }
+
+// ═══════════════════════════════════════════════════════════════
+// COLOR SCALE  (fixed 960–1056 mb)
+// ═══════════════════════════════════════════════════════════════
+// Deep violet (low) → blue-purple → steel blue →
+// light blue-gray (normal ~1013) → sand → gold → orange → red →
+// magenta → pale pink (high)
+const COLOR_STOPS = [
+  { mb:  960, rgb: [ 28,   8,  72] },
+  { mb:  985, rgb: [ 48,  30, 155] },
+  { mb: 1000, rgb: [ 38, 105, 190] },
+  { mb: 1013, rgb: [148, 162, 178] },
+  { mb: 1019, rgb: [187, 164, 124] },
+  { mb: 1025, rgb: [224, 162,  50] },
+  { mb: 1031, rgb: [242, 122,  34] },
+  { mb: 1037, rgb: [226,  70,  62] },
+  { mb: 1043, rgb: [217,  72, 143] },
+  { mb: 1049, rgb: [242, 154, 208] },
+  { mb: 1056, rgb: [255, 230, 244] },
+];
+
+// Color for the gradient header / legend (same stops, t in 0..1)
+const COLOR_STOPS_T = COLOR_STOPS.map(s => ({
+  t: (s.mb - MB_MIN) / (MB_MAX - MB_MIN),
+  rgb: s.rgb,
+}));
+
+function lerpColor(mb) {
+  mb = Math.max(MB_MIN, Math.min(MB_MAX, mb));
+  let lo = COLOR_STOPS[0], hi = COLOR_STOPS[COLOR_STOPS.length - 1];
+  for (let i = 0; i < COLOR_STOPS.length - 1; i++) {
+    if (mb <= COLOR_STOPS[i + 1].mb) { lo = COLOR_STOPS[i]; hi = COLOR_STOPS[i + 1]; break; }
+  }
+  const span = hi.mb - lo.mb;
+  const f    = span < 1e-6 ? 0 : (mb - lo.mb) / span;
+  return [
+    Math.round(lo.rgb[0] + f * (hi.rgb[0] - lo.rgb[0])),
+    Math.round(lo.rgb[1] + f * (hi.rgb[1] - lo.rgb[1])),
+    Math.round(lo.rgb[2] + f * (hi.rgb[2] - lo.rgb[2])),
+  ];
+}
+
+function buildGradient(ctx2d, x0, x1) {
+  const grad = ctx2d.createLinearGradient(x0, 0, x1, 0);
+  for (const s of COLOR_STOPS_T) {
+    const [r, g, b] = s.rgb;
+    grad.addColorStop(s.t, `rgb(${r},${g},${b})`);
+  }
+  return grad;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+let mode        = 'climatology';
+let loadToken   = 0; // bumped each loadClimatology() call; lets a stale in-flight request detect it's superseded
+let currentYear = CLIMO_END;
+
+// Climatology: per-(doy, hour) accumulator across years
+// Each cell stores the sum of per-year hourly means (not raw obs).
+let climoSum   = null;  // Array<Float64Array[24]>, length 366
+let climoCount = null;  // Array<Int16Array[24]>,   length 366
+const climoCache = new Map(); // Map<stationId, {climoSum, climoCount}>
+
+// Single-year: mean SLP per (doy, hour)
+let singleMean = null;  // Float32Array[366*24], NaN = missing
+let singleRecLo = { mb: Infinity,  doy: -1, hour: -1 };
+let singleRecHi = { mb: -Infinity, doy: -1, hour: -1 };
+
+// ═══════════════════════════════════════════════════════════════
+// DATE UTILITIES
+// ═══════════════════════════════════════════════════════════════
+const MONTHS_SHORT    = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTHS_FULL     = ['January','February','March','April','May','June',
+                         'July','August','September','October','November','December'];
+const MONTH_DAYS_LEAP   = [31,29,31,30,31,30,31,31,30,31,30,31];
+const MONTH_DAYS_NOLEAP = [31,28,31,30,31,30,31,31,30,31,30,31];
+
+const MONTH_START_DOY = (() => {
+  const arr = [0];
+  for (let m = 0; m < 11; m++) arr.push(arr[m] + MONTH_DAYS_LEAP[m]);
+  return arr;
+})();
+
+function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+
+function getDOY0(year, month, day) {
+  const md = isLeap(year) ? MONTH_DAYS_LEAP : MONTH_DAYS_NOLEAP;
+  let d = 0;
+  for (let m = 0; m < month - 1; m++) d += md[m];
+  return d + day - 1;
+}
+
+function doyToMonthDay(doy) {
+  let rem = doy;
+  for (let m = 0; m < 12; m++) {
+    if (rem < MONTH_DAYS_LEAP[m]) return { m, day: rem + 1 };
+    rem -= MONTH_DAYS_LEAP[m];
+  }
+  return { m: 11, day: 31 };
+}
+
+function fmtHour(h) {
+  if (h === 0)  return 'Midnight';
+  if (h === 12) return 'Noon';
+  return h < 12 ? `${h} AM` : `${h - 12} PM`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// IEM FETCH + PARSE
+// ═══════════════════════════════════════════════════════════════
+function buildSLPUrl(y1, y2) {
+  const st = activeStation();
+  const tz = encodeURIComponent(st.tz);
+  return `https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?` +
+    `station=${activeStationId}&data=mslp` +
+    `&year1=${y1}&month1=1&day1=1` +
+    // IEM's end date is exclusive (data strictly before 00:00 of that day), so
+    // end on Jan 1 of y2+1 to include all of Dec 31 of y2.
+    `&year2=${y2 + 1}&month2=1&day2=1` +
+    `&tz=${tz}&format=comma&latlon=no&missing=M&trace=T&direct=no`;
+}
+
+async function fetchRangeCSV(y1, y2) {
+  const resp = await fetch(buildSLPUrl(y1, y2));
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.text();
+}
+
+// Returns Map<year, Array<{doy, hour, mb}>>
+function parseSLP(text) {
+  const lines  = text.split('\n');
+  const byYear = new Map();
+  let slpIdx   = 2;
+  let inData   = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+
+    if (line.startsWith('station,')) {
+      const h  = line.split(',');
+      const si = h.indexOf('mslp');
+      if (si >= 0) slpIdx = si;
+      inData = true;
+      continue;
+    }
+    if (!inData) continue;
+
+    const parts = line.split(',');
+    if (parts.length <= slpIdx) continue;
+
+    const valid    = parts[1]?.trim();
+    if (!valid) continue;
+    const spaceIdx = valid.indexOf(' ');
+    if (spaceIdx < 1) continue;
+
+    const dp = valid.substring(0, spaceIdx).split('-').map(Number);
+    if (dp.length < 3 || isNaN(dp[0])) continue;
+
+    const [yr, mo, dy] = dp;
+    const hour = parseInt(valid.substring(spaceIdx + 1));
+    if (isNaN(hour) || hour < 0 || hour > 23) continue;
+
+    const doy = getDOY0(yr, mo, dy);
+    if (doy < 0 || doy > 365) continue;
+
+    const slpStr = parts[slpIdx]?.trim();
+    if (!slpStr || slpStr === 'M' || slpStr === 'T') continue;
+
+    const mb = parseFloat(slpStr);
+    // Sanity-check: ignore obviously bad values
+    if (isNaN(mb) || mb < 880 || mb > 1100) continue;
+
+    if (!byYear.has(yr)) byYear.set(yr, []);
+    byYear.get(yr).push({ doy, hour, mb });
+  }
+
+  return byYear;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA AGGREGATION
+// ═══════════════════════════════════════════════════════════════
+function initClimoGrids() {
+  climoSum   = Array.from({ length: 366 }, () => new Float64Array(24));
+  climoCount = Array.from({ length: 366 }, () => new Int16Array(24));
+  return { climoSum, climoCount };
+}
+
+// Contribute one year's observations to climatology accumulators.
+// We first average within each hour of this year (so a year with
+// more sub-hourly obs doesn't outweigh one with fewer), then add
+// that hourly mean to the multi-year sum.
+function processYearClimo(obs, grids) {
+  const { climoSum, climoCount } = grids;
+  const ySum = new Float64Array(366 * 24);
+  const yCnt = new Int16Array(366 * 24);
+
+  for (const { doy, hour, mb } of obs) {
+    const idx = doy * 24 + hour;
+    ySum[idx] += mb;
+    yCnt[idx]++;
+  }
+
+  for (let d = 0; d < 366; d++) {
+    for (let h = 0; h < 24; h++) {
+      const idx = d * 24 + h;
+      if (yCnt[idx] > 0) {
+        climoSum[d][h]   += ySum[idx] / yCnt[idx];
+        climoCount[d][h] += 1;
+      }
+    }
+  }
+}
+
+// Build single-year grid: mean SLP per (doy, hour) for one year.
+function buildSingleGrid(obs) {
+  const sum = new Float64Array(366 * 24);
+  const cnt = new Int16Array(366 * 24);
+  singleRecLo = { mb: Infinity,  doy: -1, hour: -1 };
+  singleRecHi = { mb: -Infinity, doy: -1, hour: -1 };
+
+  for (const { doy, hour, mb } of obs) {
+    const idx = doy * 24 + hour;
+    sum[idx] += mb;
+    cnt[idx]++;
+  }
+
+  singleMean = new Float32Array(366 * 24).fill(NaN);
+  for (let d = 0; d < 366; d++) {
+    for (let h = 0; h < 24; h++) {
+      const idx = d * 24 + h;
+      if (cnt[idx] > 0) {
+        const mean      = sum[idx] / cnt[idx];
+        singleMean[idx] = mean;
+        if (mean < singleRecLo.mb) singleRecLo = { mb: mean, doy: d, hour: h };
+        if (mean > singleRecHi.mb) singleRecHi = { mb: mean, doy: d, hour: h };
+      }
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CANVAS / RENDER
+// ═══════════════════════════════════════════════════════════════
+const canvas = document.getElementById('heatmap-canvas');
+const ctx    = canvas.getContext('2d');
+let dpr      = window.devicePixelRatio || 1;
+
+const BG_RGB = [7, 7, 15]; // missing-data / no-data pixel color
+
+function setupCanvas(expW, expH) {
+  const holder = document.getElementById('canvas-holder');
+  const W = expW || holder.clientWidth;
+  const H = expH || Math.max(192, holder.clientHeight);
+  if (!expH) CANVAS_HEIGHT = H;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  canvas.width  = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.scale(dpr, dpr);
+}
+
+function renderHeatmap() {
+  const W     = canvas.width  / dpr;
+  const H     = canvas.height / dpr;
+  const cellW = W / 366;
+  const cellH = H / 24;
+
+  const pw      = Math.round(W * dpr);
+  const ph      = Math.round(H * dpr);
+  const imgData = ctx.createImageData(pw, ph);
+  const data    = imgData.data;
+
+  const minYears = Math.ceil(TOTAL_YEARS / 3); // require at least ~11 years
+
+  for (let doy = 0; doy < 366; doy++) {
+    const x0 = Math.round(doy       * cellW * dpr);
+    const x1 = Math.round((doy + 1) * cellW * dpr);
+
+    for (let h = 0; h < 24; h++) {
+      const y0 = Math.round(h       * cellH * dpr);
+      const y1 = Math.round((h + 1) * cellH * dpr);
+
+      let r, g, b;
+
+      if (mode === 'climatology') {
+        const cnt = climoCount[doy][h];
+        if (cnt < minYears) {
+          [r, g, b] = BG_RGB;
+        } else {
+          const meanMb = climoSum[doy][h] / cnt;
+          [r, g, b] = lerpColor(meanMb);
+        }
+      } else {
+        const idx = doy * 24 + h;
+        const mb  = singleMean ? singleMean[idx] : NaN;
+        if (isNaN(mb)) {
+          [r, g, b] = BG_RGB;
+        } else {
+          [r, g, b] = lerpColor(mb);
+        }
+      }
+
+      for (let py = y0; py < y1 && py < ph; py++) {
+        for (let px = x0; px < x1 && px < pw; px++) {
+          const i  = (py * pw + px) * 4;
+          data[i]     = r;
+          data[i + 1] = g;
+          data[i + 2] = b;
+          data[i + 3] = 255;
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+
+  // Month dividers
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+  ctx.lineWidth   = 1;
+  for (let m = 1; m < 12; m++) {
+    const x = Math.round(MONTH_START_DOY[m] * cellW) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+
+  // Noon divider
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  const noonY = Math.round(12 * cellH) + 0.5;
+  ctx.beginPath(); ctx.moveTo(0, noonY); ctx.lineTo(W, noonY); ctx.stroke();
+}
+
+// ── Legend ───────────────────────────────────────────────────
+function renderLegend() {
+  const lc = document.getElementById('legend-canvas');
+  const lx = lc.getContext('2d');
+  const W  = lc.width;
+  const H  = lc.height;
+  lx.clearRect(0, 0, W, H);
+  lx.fillStyle = buildGradient(lx, 0, W);
+  lx.fillRect(0, 0, W, H);
+}
+
+// ── Hour labels ──────────────────────────────────────────────
+function renderHourLabels() {
+  const container = document.getElementById('hour-labels');
+  while (container.children.length > 1) container.removeChild(container.lastChild);
+
+  const cellH = CANVAS_HEIGHT / 24;
+  for (let h = 0; h < 24; h++) {
+    const el      = document.createElement('div');
+    el.className  = 'hour-label';
+    el.style.height = cellH + 'px';
+    if      (h === 0)  el.textContent = 'Midnight';
+    else if (h === 12) el.textContent = 'Noon';
+    else               el.textContent = h < 12 ? h : h - 12;
+    container.appendChild(el);
+  }
+}
+
+// ── Month labels ─────────────────────────────────────────────
+function renderMonthLabels() {
+  const bar   = document.getElementById('month-label-bar');
+  bar.innerHTML = '';
+  const W     = document.getElementById('canvas-area').clientWidth;
+  const cellW = W / 366;
+
+  for (let m = 0; m < 12; m++) {
+    const startDOY = MONTH_START_DOY[m];
+    const endDOY   = m < 11 ? MONTH_START_DOY[m + 1] : 366;
+    const midDOY   = (startDOY + endDOY) / 2;
+    const el       = document.createElement('div');
+    el.className   = 'month-label';
+    el.textContent = MONTHS_SHORT[m];
+    el.style.left  = (midDOY * cellW) + 'px';
+    bar.appendChild(el);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STATS
+// ═══════════════════════════════════════════════════════════════
+function updateStats() {
+  const slPeriod = document.getElementById('sl-period');
+  const svPeriod = document.getElementById('sv-period');
+  const slMean   = document.getElementById('sl-mean');
+  const svMean   = document.getElementById('sv-mean');
+  const slLo     = document.getElementById('sl-lo');
+  const svLo     = document.getElementById('sv-lo');
+  const ssLo     = document.getElementById('ss-lo');
+  const slHi     = document.getElementById('sl-hi');
+  const svHi     = document.getElementById('sv-hi');
+  const ssHi     = document.getElementById('ss-hi');
+
+  if (mode === 'climatology' && climoSum) {
+    slPeriod.textContent = 'Period';
+    svPeriod.textContent = `${CLIMO_START}–${CLIMO_END}`;
+    slMean.textContent   = 'Mean SLP';
+
+    // Overall mean
+    let totalSum = 0, totalCnt = 0;
+    for (let d = 0; d < 366; d++)
+      for (let h = 0; h < 24; h++)
+        if (climoCount[d][h] > 0) { totalSum += climoSum[d][h]; totalCnt += climoCount[d][h]; }
+    svMean.textContent = totalCnt ? (totalSum / totalCnt).toFixed(1) + ' mb' : '–';
+
+    // Monthly means
+    const monthMean = Array.from({ length: 12 }, () => ({ sum: 0, cnt: 0 }));
+    for (let d = 0; d < 366; d++) {
+      const { m } = doyToMonthDay(d);
+      for (let h = 0; h < 24; h++) {
+        if (climoCount[d][h] > 0) {
+          monthMean[m].sum += climoSum[d][h] / climoCount[d][h];
+          monthMean[m].cnt++;
+        }
+      }
+    }
+    const monthAvg = monthMean.map(x => x.cnt ? x.sum / x.cnt : 1013);
+    const loM = monthAvg.indexOf(Math.min(...monthAvg));
+    const hiM = monthAvg.indexOf(Math.max(...monthAvg));
+
+    slLo.textContent = 'Lowest Month';
+    svLo.textContent = MONTHS_FULL[loM];
+    ssLo.style.display = 'none';
+
+    slHi.textContent = 'Highest Month';
+    svHi.textContent = MONTHS_FULL[hiM];
+    ssHi.style.display = 'none';
+
+  } else if (mode === 'single' && singleMean) {
+    slPeriod.textContent = 'Year';
+    svPeriod.textContent = currentYear;
+    slMean.textContent   = 'Year Mean SLP';
+
+    let sum = 0, cnt = 0;
+    for (let i = 0; i < 366 * 24; i++)
+      if (!isNaN(singleMean[i])) { sum += singleMean[i]; cnt++; }
+    svMean.textContent = cnt ? (sum / cnt).toFixed(1) + ' mb' : '–';
+
+    // Record low
+    slLo.textContent = 'Record Low';
+    if (singleRecLo.doy >= 0) {
+      svLo.textContent = singleRecLo.mb.toFixed(1) + ' mb';
+      const { m, day } = doyToMonthDay(singleRecLo.doy);
+      ssLo.textContent   = `${MONTHS_SHORT[m]} ${day}  ·  ${fmtHour(singleRecLo.hour)}`;
+      ssLo.style.display = 'block';
+    } else {
+      svLo.textContent = '–'; ssLo.style.display = 'none';
+    }
+
+    // Record high
+    slHi.textContent = 'Record High';
+    if (singleRecHi.doy >= 0) {
+      svHi.textContent = singleRecHi.mb.toFixed(1) + ' mb';
+      const { m, day } = doyToMonthDay(singleRecHi.doy);
+      ssHi.textContent   = `${MONTHS_SHORT[m]} ${day}  ·  ${fmtHour(singleRecHi.hour)}`;
+      ssHi.style.display = 'block';
+    } else {
+      svHi.textContent = '–'; ssHi.style.display = 'none';
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOADING UI
+// ═══════════════════════════════════════════════════════════════
+function showLoading(txt) {
+  const ov = document.getElementById('loading-overlay');
+  ov.style.display = 'flex';
+  document.getElementById('loading-text').textContent = txt;
+  document.getElementById('progress-fill').style.width = '0%';
+  document.getElementById('error-text').style.display  = 'none';
+}
+function setProgress(pct, txt) {
+  document.getElementById('progress-fill').style.width = pct + '%';
+  if (txt) document.getElementById('loading-text').textContent = txt;
+}
+function hideLoading() {
+  document.getElementById('loading-overlay').style.display = 'none';
+}
+function showError(msg) {
+  document.getElementById('loading-text').textContent = 'Failed to load data.';
+  const et = document.getElementById('error-text');
+  et.textContent  = msg;
+  et.style.display = 'block';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// TOOLTIP
+// ═══════════════════════════════════════════════════════════════
+const tooltip = document.getElementById('tooltip');
+
+canvas.addEventListener('mousemove', (e) => {
+  const hasClimo  = mode === 'climatology' && climoSum;
+  const hasSingle = mode === 'single' && singleMean;
+  if (!hasClimo && !hasSingle) { tooltip.style.display = 'none'; return; }
+
+  const rect = canvas.getBoundingClientRect();
+  const doy  = Math.min(365, Math.max(0, Math.floor((e.clientX - rect.left)  / rect.width  * 366)));
+  const h    = Math.min(23,  Math.max(0, Math.floor((e.clientY - rect.top)   / rect.height * 24)));
+
+  const { m, day } = doyToMonthDay(doy);
+  document.getElementById('tt-date').textContent = `${MONTHS_FULL[m]} ${day}  ·  ${fmtHour(h)}`;
+
+  const valEl = document.getElementById('tt-value');
+  const detEl = document.getElementById('tt-detail');
+
+  if (mode === 'climatology') {
+    const cnt = climoCount[doy][h];
+    if (cnt < Math.ceil(TOTAL_YEARS / 3)) {
+      valEl.textContent = '–';
+      detEl.textContent = 'Insufficient data';
+    } else {
+      const mean = climoSum[doy][h] / cnt;
+      const [r, g, b] = lerpColor(mean);
+      valEl.textContent = mean.toFixed(1) + ' mb';
+      detEl.innerHTML   = `<span class="tt-swatch" style="background:rgb(${r},${g},${b})"></span>` +
+                          `Mean of ${cnt} years`;
+    }
+  } else {
+    const idx = doy * 24 + h;
+    const mb  = singleMean[idx];
+    if (isNaN(mb)) {
+      valEl.textContent = 'No data';
+      detEl.textContent = 'No observation this hour';
+    } else {
+      const [r, g, b] = lerpColor(mb);
+      valEl.textContent = mb.toFixed(1) + ' mb';
+      detEl.innerHTML   = `<span class="tt-swatch" style="background:rgb(${r},${g},${b})"></span>` +
+                          `Hourly mean · ${currentYear}`;
+    }
+  }
+
+  tooltip.style.display = 'block';
+  const TW = 228, TH = 95;
+  let tx = e.clientX + 16;
+  let ty = e.clientY - 10;
+  if (tx + TW > window.innerWidth  - 10) tx = e.clientX - TW - 12;
+  if (ty + TH > window.innerHeight - 10) ty = window.innerHeight - TH - 10;
+  tooltip.style.left = tx + 'px';
+  tooltip.style.top  = ty + 'px';
+});
+canvas.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+
+// ═══════════════════════════════════════════════════════════════
+// LOAD – CLIMATOLOGY
+// ═══════════════════════════════════════════════════════════════
+async function loadClimatology() {
+  const st = activeStation();
+  const requestStationId = activeStationId;
+  const myToken = ++loadToken;
+
+  document.getElementById('title-station').textContent = st.label;
+  document.getElementById('title-period').textContent  = `${CLIMO_START}–${CLIMO_END}`;
+  document.getElementById('footer-tz').textContent     = `${st.tzLabel} Local Time`;
+
+  // Return cached data immediately if available
+  if (!climoCache.has(requestStationId)) {
+    const saved = await IEMClimo.cacheGet(CLIMO_TOOL, requestStationId, CLIMO_START, CLIMO_END);
+    if (myToken !== loadToken) return;
+    if (saved) { climoCache.set(requestStationId, saved); hideLoading(); }
+  }
+  if (climoCache.has(requestStationId)) {
+    const c = climoCache.get(requestStationId);
+    climoSum   = c.climoSum;
+    climoCount = c.climoCount;
+    renderHeatmap(); renderLegend(); updateStats();
+    return;
+  }
+
+  // Request-local grids so a slower/older request can't clobber a newer one.
+  const reqGrids = initClimoGrids();
+  showLoading(`Fetching ${CLIMO_START}–${CLIMO_END} from IEM…`);
+
+  try {
+    const csv = await IEMClimo.fetchRangeChunked(fetchRangeCSV, CLIMO_START, CLIMO_END, {
+      isStale: () => myToken !== loadToken,
+      onProgress: (done, total) => setProgress(Math.round(55 * done / total),
+        `Fetching ${CLIMO_START}–${CLIMO_END} from IEM… ${done} of ${total} years`),
+    });
+    if (csv === null) return; // superseded while fetching
+    if (myToken !== loadToken) return; // superseded by a later station switch
+    setProgress(60, 'Parsing observations…');
+    await sleep(30);
+    if (myToken !== loadToken) return;
+    const byYear = parseSLP(csv);
+    setProgress(80, 'Aggregating by year…');
+    await sleep(30);
+    if (myToken !== loadToken) return;
+    for (const obs of byYear.values()) processYearClimo(obs, reqGrids);
+    await sleep(80);
+    if (myToken !== loadToken) return;
+
+    // Cache under the station this request was actually for.
+    climoCache.set(requestStationId, {
+      climoSum:   reqGrids.climoSum.map(r => new Float64Array(r)),
+      climoCount: reqGrids.climoCount.map(r => new Int16Array(r)),
+    });
+    IEMClimo.cacheSet(CLIMO_TOOL, requestStationId, CLIMO_START, CLIMO_END, climoCache.get(requestStationId));
+
+    climoSum = reqGrids.climoSum; climoCount = reqGrids.climoCount;
+    setProgress(100);
+    hideLoading();
+  } catch (e) {
+    if (myToken !== loadToken) return; // ignore errors from abandoned requests
+    showError(e.message);
+    console.error('Climatology load failed:', e);
+    return;
+  }
+
+  renderHeatmap(); renderLegend(); updateStats();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOAD – SINGLE YEAR
+// ═══════════════════════════════════════════════════════════════
+async function loadSingleYear(year) {
+  const st = activeStation();
+  document.getElementById('title-station').textContent = st.label;
+  document.getElementById('title-period').textContent  = year;
+  document.getElementById('footer-tz').textContent     = `${st.tzLabel} Local Time`;
+  showLoading(`Loading ${year} pressure data…`);
+
+  try {
+    const csv    = await IEMClimo.fetchRangeChunked(fetchRangeCSV, year, year);
+    const byYear = parseSLP(csv);
+    const obs    = byYear.get(year) || [];
+
+    buildSingleGrid(obs);
+    hideLoading();
+    renderHeatmap();
+    renderLegend();
+    updateStats();
+  } catch (err) {
+    showError(err.message);
+    console.error(err);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MODE / NAV
+// ═══════════════════════════════════════════════════════════════
+function setMode(m) {
+  mode = m;
+  document.getElementById('tab-climo') .classList.toggle('active', m === 'climatology');
+  document.getElementById('tab-single').classList.toggle('active', m === 'single');
+
+  const showYear = m === 'single';
+  document.getElementById('ctrl-label').style.display  = showYear ? 'inline' : 'none';
+  document.getElementById('year-select').style.display = showYear ? 'inline' : 'none';
+
+  if (m === 'climatology') {
+    loadClimatology();
+  } else {
+    currentYear = parseInt(document.getElementById('year-select').value);
+    loadSingleYear(currentYear);
+  }
+}
+
+function onYearChange() {
+  currentYear = parseInt(document.getElementById('year-select').value);
+  singleMean  = null;
+  loadSingleYear(currentYear);
+}
+
+function onStationChange() {
+  activeStationId = document.getElementById('station-select').value;
+  singleMean  = null;
+  climoSum    = null;
+  climoCount  = null;
+  if (mode === 'climatology') loadClimatology();
+  else loadSingleYear(currentYear);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOWNLOAD PNG
+// ═══════════════════════════════════════════════════════════════
+function downloadPNG() {
+  const st       = activeStation();
+  const period   = mode === 'single' ? String(currentYear) : `${CLIMO_START}–${CLIMO_END}`;
+  const subtitle = mode === 'climatology'
+    ? `Mean sea level pressure by hour and day of year  ·  ${CLIMO_START}–${CLIMO_END}`
+    : `Observed sea level pressure (hourly mean)  ·  ${currentYear}`;
+
+  const EXPORT_SCALE = 3;
+  const origDpr = dpr;
+  dpr = EXPORT_SCALE;
+  setupCanvas(EXPORT_W, EXPORT_H);
+  renderHeatmap();
+
+  const cw = canvas.width  / dpr;
+  const ch = canvas.height / dpr;
+
+  const PAD = 24, HDR = 86, FTR = 28, MONTH_H = 22;
+  const ow  = cw + PAD * 2;
+  const oh  = HDR + MONTH_H + ch + FTR;
+
+  const off = document.createElement('canvas');
+  off.width  = ow * EXPORT_SCALE;
+  off.height = oh * EXPORT_SCALE;
+  const oc   = off.getContext('2d');
+  oc.scale(EXPORT_SCALE, EXPORT_SCALE);
+
+  // Background
+  oc.fillStyle = '#1E2320';
+  oc.fillRect(0, 0, ow, oh);
+
+  // Header accent bar (gradient)
+  oc.fillStyle = buildGradient(oc, 0, ow);
+  oc.fillRect(0, 0, ow, 3);
+
+  // Station + title
+  oc.fillStyle = '#E8E4D9';
+  oc.font = 'bold 20px "Zilla Slab", serif';
+  oc.fillText(`${st.label}  ·  Sea Level Pressure Heatmap  ·  ${period}`, PAD, 28);
+
+  // Subtitle
+  oc.fillStyle = '#A6A499';
+  oc.font = '14px "Public Sans", sans-serif';
+  oc.fillText(subtitle, PAD, 48);
+
+  // Stats row
+  const meanTxt = document.getElementById('sv-mean').textContent;
+  const loTxt   = document.getElementById('sv-lo').textContent;
+  const hiTxt   = document.getElementById('sv-hi').textContent;
+  oc.fillStyle = '#93c5fd';
+  oc.font = 'bold 13px "Courier Prime", monospace';
+  oc.fillText(`Mean: ${meanTxt}   ${mode === 'climatology' ? 'Lowest month' : 'Record Low'}: ${loTxt}   ${mode === 'climatology' ? 'Highest month' : 'Record High'}: ${hiTxt}`, PAD, 68);
+
+  // Branding
+  oc.fillStyle = '#948F82';
+  oc.font = '13px "Courier Prime", monospace';
+  oc.textAlign = 'right';
+  oc.fillText('contextclimate.io', ow - PAD, 28);
+  oc.textAlign = 'left';
+
+  // Month label strip
+  oc.fillStyle = '#948F82';
+  oc.font = '12px "Courier Prime", monospace';
+  oc.textAlign = 'center';
+  const cellW = cw / 366;
+  for (let m = 0; m < 12; m++) {
+    const s   = MONTH_START_DOY[m];
+    const e   = m < 11 ? MONTH_START_DOY[m + 1] : 366;
+    const mid = (s + e - 1) / 2;
+    oc.fillText(MONTHS_SHORT[m], PAD + mid * cellW, HDR + MONTH_H - 6);
+  }
+  oc.textAlign = 'left';
+
+  // Heatmap
+  oc.drawImage(canvas, PAD, HDR + MONTH_H, cw, ch);
+
+  dpr = origDpr;
+  setupCanvas();
+  renderHeatmap();
+
+  // Footer
+  oc.fillStyle = '#948F82';
+  oc.font = '12px "Courier Prime", monospace';
+  oc.fillText(`${st.tzLabel} Local Time  ·  Data: IEM ASOS (mslp)  ·  Fixed scale 960–1056 mb  ·  contextclimate.io`, PAD, HDR + MONTH_H + ch + 18);
+
+  // Bottom accent line
+  oc.fillStyle = buildGradient(oc, 0, ow);
+  oc.fillRect(0, oh - 2, ow, 2);
+
+  const link = document.createElement('a');
+  link.download = `slp-heatmap-${activeStationId}-${period}.png`;
+  link.href     = off.toDataURL('image/png');
+  link.click();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UTIL
+// ═══════════════════════════════════════════════════════════════
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ═══════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════
+function init() {
+  // Populate year selector
+  const sel = document.getElementById('year-select');
+  for (let y = CLIMO_END; y >= CLIMO_START; y--) {
+    const opt = document.createElement('option');
+    opt.value = y; opt.textContent = y;
+    sel.appendChild(opt);
+  }
+  sel.value = currentYear;
+
+  requestAnimationFrame(() => {
+    setupCanvas();
+    renderHourLabels();
+    renderMonthLabels();
+    renderLegend();
+    loadClimatology();
+  });
+
+  const relayout = () => {
+    dpr = window.devicePixelRatio || 1;
+    setupCanvas();
+    renderHourLabels();
+    renderMonthLabels();
+    const hasData = (mode === 'climatology' && climoSum) ||
+                    (mode === 'single' && singleMean);
+    if (hasData) renderHeatmap();
+  };
+  window.addEventListener('resize', relayout);
+  if (window.ResizeObserver) new ResizeObserver(relayout).observe(document.getElementById('canvas-holder'));
+}
+
+init();
+</script>
+</body>
+</html>

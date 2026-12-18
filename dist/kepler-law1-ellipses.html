@@ -1,0 +1,625 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kepler's First Law</title>
+<link rel="stylesheet" href="core-sample-tools.css">
+<script src="kepler-core.js"></script>
+<style>
+#bar .kslider { max-width: 520px; }
+.tab-draw #pre { display: none; }
+.kpre { padding-top: 0; }
+</style>
+</head>
+<body class="cc-app-body">
+<div class="cc-app">
+  <header class="cc-app-top">
+    <h1 class="cc-app-title">Kepler's First Law</h1>
+    <div class="cc-segmented ktabs" id="tabs">
+      <button class="cc-segmented-btn is-active" data-tab="shape">Shape</button>
+      <button class="cc-segmented-btn" data-tab="draw">Draw</button>
+      <button class="cc-segmented-btn" data-tab="all">All orbits</button>
+    </div>
+    <span class="cc-app-spacer"></span>
+    <span class="kx-status" id="xstat" aria-live="polite"></span>
+    <span id="series"></span>
+    <div class="kx-wrap" id="xwrap"></div>
+  </header>
+  <div class="cc-app-main">
+    <section class="cc-scene">
+      <div class="cc-scene-head" id="head"></div>
+      <div class="cc-scene-stage" id="stage">
+        <canvas class="kcv" id="cv" aria-label="Orbit view"></canvas>
+        <div class="kov kov-bl" id="hintBox"><span class="khint" id="hint"></span></div>
+      </div>
+      <div class="cc-scene-bar" id="bar"></div>
+    </section>
+    <aside class="cc-card" id="card">
+      <div class="kpre" id="pre"></div>
+      <div id="kv"></div>
+      <div class="cc-card-src" id="src"></div>
+    </aside>
+  </div>
+</div>
+<script>
+'use strict';
+const K = CC_KEPLER;
+K.injectCSS();
+const TAU = Math.PI * 2;
+const PRESETS = K.BODIES;
+const CUSTOM_COLOR = '#8fa8c8';
+const EMAX = 0.97;                                   // slider: e = EMAX·t², expanded near zero
+const t2e = t => EMAX * t * t, e2t = e => Math.sqrt(Math.max(0, e) / EMAX);
+const LOOP_CM = 18;                                  // string loop for the Draw tab
+const INK = ['#3b4046', '#c0392b', '#2563c9', '#23864a'];
+const C = { foci: '#b79cf5', center: '#58d68d', axis: '#f0b35a', peri: '#ff9a4d', aph: '#7cc4ff', let: '#E8E4D9' };
+
+const S = {
+  tab: 'shape', unit: 'au',
+  name: null, a: 1, e: 0.6, eT: 0.6, M: 2.3, playing: false, speed: 1,
+  ov: { foci: false, center: false, axis: false, dist: false, letters: false },
+  draw: { d: 6, traces: [], cov: new Uint8Array(720), ink: 0, ruler: true, show: false, rx: 3.97, ry: 18.1, auto: null },
+  all: { view: 'grid', sort: 'e', sel: 'Earth', hover: null },
+};
+
+const cv = document.getElementById('cv'), stage = document.getElementById('stage');
+let ctx = cv.getContext('2d'), W = 0, H = 0, DPR = 1, capturing = false;
+
+/* ───────────────────────── geometry ───────────────────────── */
+function shapeGeom(W, H, e) {
+  const A = Math.max(40, Math.min(W * 0.43, (H * 0.5 - 58) / Math.sqrt(1 - e * e)));
+  const B = A * Math.sqrt(1 - e * e);
+  return { A, B, cx: W / 2, cy: H / 2 - 4 };
+}
+const posE = (G, E) => ({ x: G.cx + G.A * Math.cos(E), y: G.cy - G.B * Math.sin(E) });
+const fd = v => K.fmtDist(v, S.unit, S.unit === 'au' && v < 1 ? 4 : null);
+const U = () => K.UNITS[S.unit];
+const bodyColor = () => (S.name ? K.body(S.name).color : CUSTOM_COLOR);
+
+/* ───────────────────────── Shape tab ───────────────────────── */
+function drawShape(g, W, H) {
+  K.drawSky(g, W, H, capturing ? capScale : DPR);
+  const e = S.e, G = shapeGeom(W, H, e), c = G.A * e;
+  const F1 = { x: G.cx + c, y: G.cy }, F2 = { x: G.cx - c, y: G.cy };
+  const L = K.labels(g, W, H);
+  const gap = G.A * (1 - e), sunR = Math.max(3, Math.min(12, gap * 0.45));
+  const E = K.keplerU(S.M, e), P = posE(G, E);
+  const yDist = G.cy - 16, yFoci = G.cy + 38, yAxis = G.cy + G.B + (S.ov.letters ? 46 : 26);
+
+  if (S.ov.axis) {
+    g.setLineDash([6, 6]); g.strokeStyle = 'rgba(240,179,90,.55)'; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(G.cx - G.A - 14, G.cy); g.lineTo(G.cx + G.A + 14, G.cy); g.stroke(); g.setLineDash([]);
+  }
+  g.strokeStyle = 'rgba(60,163,174,.95)'; g.lineWidth = 2.2;
+  g.beginPath(); g.ellipse(G.cx, G.cy, G.A, Math.max(G.B, 0.5), 0, 0, TAU); g.stroke();
+
+  // trail: last 0.9 rad of mean anomaly (equal time)
+  const steps = 36;
+  for (let i = 0; i < steps; i++) {
+    const p1 = posE(G, K.keplerU(S.M - 0.9 + 0.9 * i / steps, e)), p2 = posE(G, K.keplerU(S.M - 0.9 + 0.9 * (i + 1) / steps, e));
+    g.strokeStyle = `rgba(232,228,217,${0.6 * (i + 1) / steps})`; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(p1.x, p1.y); g.lineTo(p2.x, p2.y); g.stroke();
+  }
+  const bracket = (x1, x2, y, col) => {
+    g.strokeStyle = col; g.lineWidth = 1.8;
+    g.beginPath(); g.moveTo(x1, y); g.lineTo(x2, y); g.moveTo(x1, y - 6); g.lineTo(x1, y + 6); g.moveTo(x2, y - 6); g.lineTo(x2, y + 6); g.stroke();
+    L.reserve({ x1: Math.min(x1, x2), y1: y - 6, x2: Math.max(x1, x2), y2: y + 6 });
+  };
+  if (S.ov.axis) {
+    g.setLineDash([3, 4]); g.strokeStyle = 'rgba(240,179,90,.35)'; g.lineWidth = 1;
+    g.beginPath(); g.moveTo(G.cx - G.A, G.cy); g.lineTo(G.cx - G.A, yAxis); g.moveTo(G.cx + G.A, G.cy); g.lineTo(G.cx + G.A, yAxis); g.stroke(); g.setLineDash([]);
+    bracket(G.cx - G.A, G.cx + G.A, yAxis, C.axis);
+  }
+  if (S.ov.foci && c > 8) bracket(F2.x, F1.x, yFoci, C.foci);
+  if (S.ov.dist) {
+    g.lineWidth = 3; g.lineCap = 'round';
+    g.strokeStyle = C.peri; g.beginPath(); g.moveTo(F1.x, yDist); g.lineTo(G.cx + G.A, yDist); g.stroke();
+    g.strokeStyle = C.aph; g.beginPath(); g.moveTo(F1.x, yDist); g.lineTo(G.cx - G.A, yDist); g.stroke();
+    g.lineWidth = 1.5;
+    [[F1.x, '#E8E4D9'], [G.cx + G.A, C.peri], [G.cx - G.A, C.aph]].forEach(([x, col]) => { g.strokeStyle = col; g.beginPath(); g.moveTo(x, yDist - 6); g.lineTo(x, yDist + 6); g.stroke(); });
+    L.reserve({ x1: G.cx - G.A, y1: yDist - 6, x2: G.cx + G.A, y2: yDist + 6 });
+    g.setLineDash([5, 5]); g.strokeStyle = 'rgba(232,228,217,.6)'; g.lineWidth = 1.3;
+    g.beginPath(); g.moveTo(F1.x, F1.y); g.lineTo(P.x, P.y); g.stroke(); g.setLineDash([]);
+  }
+  if (S.ov.center) { g.fillStyle = C.center; g.beginPath(); g.arc(G.cx, G.cy, 4.5, 0, TAU); g.fill(); L.reserveCircle(G.cx, G.cy, 6); }
+  if (S.ov.letters) {
+    [[0, 'A', 1, 0], [Math.PI / 2, 'B', 0, -1], [Math.PI, 'C', -1, 0], [Math.PI * 1.5, 'D', 0, 1]].forEach(([Ek, t, dx, dy]) => {
+      const p = posE(G, Ek), x = p.x + dx * 22, y = p.y + dy * 22;
+      g.fillStyle = 'rgba(21,25,23,.85)'; g.strokeStyle = C.let; g.lineWidth = 1.6;
+      g.beginPath(); g.arc(x, y, 12, 0, TAU); g.fill(); g.stroke();
+      g.fillStyle = C.let; g.font = '700 15px "Public Sans", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y + 1);
+      L.reserveCircle(x, y, 13);
+    });
+  }
+  // Sun + planet
+  K.drawSun(g, F1.x, F1.y, sunR);
+  L.reserveCircle(F1.x, F1.y, sunR + 2);
+  if (S.ov.foci) {                       // empty focus drawn after the Sun so it stays visible when they nearly coincide
+    const fx = c > 0.5 ? F2.x : G.cx;
+    g.fillStyle = 'rgba(21,25,23,.7)'; g.beginPath(); g.arc(fx, G.cy, 7, 0, TAU); g.fill();
+    g.strokeStyle = C.foci; g.lineWidth = 2.2;
+    g.beginPath(); g.moveTo(fx - 5, G.cy - 5); g.lineTo(fx + 5, G.cy + 5); g.moveTo(fx + 5, G.cy - 5); g.lineTo(fx - 5, G.cy + 5); g.stroke();
+    L.reserveCircle(fx, G.cy, 7);
+  }
+  const pr = Math.max(3.5, Math.min(6.5, gap * 0.5));
+  K.drawPlanet(g, P.x, P.y, bodyColor(), pr);
+  L.reserveCircle(P.x, P.y, pr + 3);
+
+  // labels, most important first
+  L.put('Sun', [[F1.x, F1.y + sunR + 15], [F1.x + sunR + 8, F1.y + 15, 'left'], [F1.x + sunR + 8, F1.y - 15, 'left'], [F1.x, F1.y - sunR - 16]], { color: '#ffe08a', force: true });
+  if (S.ov.axis) L.put('L = ' + fd(2 * S.a) + ' ' + U(), [[G.cx, yAxis, 'center', true]], { color: C.axis });
+  if (S.ov.dist) {
+    const ax = (G.cx - G.A + F1.x) / 2;
+    L.put('Perihelion ' + fd(S.a * (1 - e)) + ' ' + U(), [[G.cx + G.A + 8, yDist - 17, 'left'], [G.cx + G.A, yDist - 40, 'right'], [W - 10, yDist - 40, 'right'], [G.cx + G.A, yDist - 64, 'right']], { color: C.peri, force: true });
+    L.put('Aphelion ' + fd(S.a * (1 + e)) + ' ' + U(), [[ax, yDist - 17], [ax, yDist - 40], [G.cx - G.A + 8, yDist - 17, 'left'], [G.cx - G.A - 8, yDist - 17, 'right'], [ax, yDist - 64]], { color: C.aph, force: true });
+  }
+  if (S.ov.foci && c > 0.5) L.put('d = ' + fd(2 * S.a * e) + ' ' + U(), [[G.cx, c > 8 ? yFoci + 17 : yFoci + 6], [Math.min(F2.x, G.cx - 40) - 10, yFoci, 'right'], [Math.max(F1.x, G.cx + 40) + 10, yFoci, 'left'], [G.cx, yFoci, 'center', true]], { color: C.foci, leader: c > 8 ? null : [G.cx, G.cy] });
+  if (S.ov.center) L.put('Center', [[G.cx, G.cy + 18], [G.cx - 10, G.cy + 15, 'right'], [G.cx + 10, G.cy + 15, 'left'], [G.cx - 12, G.cy + 38, 'right'], [G.cx - 20, yFoci + 40, 'right'], [G.cx, yFoci + 40], [G.cx - 20, yFoci + 63, 'right'], [G.cx, yFoci + 86]], { color: C.center, force: true, leader: [G.cx, G.cy] });
+  if (S.ov.foci) {
+    const fx = c > 0.5 ? F2.x : G.cx;
+    L.put(c > 0.5 ? 'Empty focus' : 'Both foci', [[fx, G.cy + 19], [fx - 10, G.cy + 19, 'right'], [fx - 12, G.cy + 40, 'right'], [fx - 20, yFoci + 40, 'right'], [fx - 20, yFoci + 63, 'right'], [fx, yFoci + 63], [fx - 20, yFoci + 86, 'right'], [fx, G.cy - 44]], { color: C.foci, force: true, leader: [fx, G.cy] });
+  }
+  L.put(S.name || 'Planet', [[P.x, P.y - pr - 14], [P.x + pr + 8, P.y, 'left'], [P.x - pr - 8, P.y, 'right'], [P.x, P.y + pr + 14]], { color: '#E8E4D9', size: 14 });
+}
+
+/* ───────────────────────── Draw tab ───────────────────────── */
+function paperGeom(W, H) {
+  const k = Math.min((W - 40) / 27.94, (H - 28) / 21.59);
+  const pw = 27.94 * k, ph = 21.59 * k;
+  return { k, x: (W - pw) / 2, y: (H - ph) / 2, w: pw, h: ph, cx: W / 2, cy: H / 2 };
+}
+function drawEll(d) { const L = LOOP_CM - d, a = L / 2, c = d / 2; return { d, L, a, b: Math.sqrt(Math.max(0, a * a - c * c)) }; }
+const pencilXY = (P, el, E) => ({ x: P.cx + el.a * P.k * Math.cos(E), y: P.cy - el.b * P.k * Math.sin(E) });
+function drawCoverage(g, P, el, cov, col, w) {
+  g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round';
+  const n = cov.length; let on = false;
+  g.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const has = cov[i % n] && (i < n || cov[0]);
+    if (has) {
+      const p = pencilXY(P, el, (i / n) * TAU);
+      if (!on) { const p0 = pencilXY(P, el, ((i - 0.5) / n) * TAU); g.moveTo(p0.x, p0.y); }
+      g.lineTo(p.x, p.y); on = true;
+    } else on = false;
+  }
+  g.stroke();
+}
+function drawDraw(g, W, H) {
+  g.fillStyle = '#1b1f1c'; g.fillRect(0, 0, W, H);
+  const P = paperGeom(W, H), D = S.draw, el = drawEll(D.d);
+  // desk + paper
+  g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 18; g.shadowOffsetY = 6;
+  g.fillStyle = '#f4f1e8'; g.fillRect(P.x, P.y, P.w, P.h); g.restore();
+  // printed center line + center tick
+  g.strokeStyle = 'rgba(70,90,110,.35)'; g.lineWidth = 1; g.setLineDash([2, 4]);
+  g.beginPath(); g.moveTo(P.x + 10, P.cy); g.lineTo(P.x + P.w - 10, P.cy); g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.moveTo(P.cx, P.cy - 7); g.lineTo(P.cx, P.cy + 7); g.stroke();
+  // finished ellipses
+  D.traces.forEach(t => drawCoverage(g, P, drawEll(t.d), t.cov, INK[t.ink], 2.2));
+  drawCoverage(g, P, el, D.cov, INK[D.ink], 2.4);
+  // values (only when shown)
+  const pinX1 = P.cx + el.d / 2 * P.k, pinX2 = P.cx - el.d / 2 * P.k;
+  if (D.show) {
+    const lab = (t, x, y, col) => { g.font = '700 15px "Public Sans", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const w = g.measureText(t).width + 10; g.fillStyle = 'rgba(244,241,232,.92)'; g.fillRect(x - w / 2, y - 10, w, 20); g.fillStyle = col; g.fillText(t, x, y); };
+    const br = (x1, x2, y, col) => { g.strokeStyle = col; g.lineWidth = 1.8; g.beginPath(); g.moveTo(x1, y); g.lineTo(x2, y); g.moveTo(x1, y - 5); g.lineTo(x1, y + 5); g.moveTo(x2, y - 5); g.lineTo(x2, y + 5); g.stroke(); };
+    if (el.d > 0) { br(pinX2, pinX1, P.cy + 20, '#7a4fd0'); lab('d = ' + el.d.toFixed(1) + ' cm', P.cx, P.cy + 36, '#7a4fd0'); }
+    const yL = P.cy - el.b * P.k - 16;
+    br(P.cx - el.a * P.k, P.cx + el.a * P.k, yL, '#b4630c'); lab('L = ' + el.L.toFixed(1) + ' cm', P.cx, yL - 15, '#b4630c');
+  }
+  // pencil + string
+  const Ep = D.auto ? D.auto.E : (D.penE == null ? 0.9 : D.penE), pp = pencilXY(P, el, Ep);
+  g.strokeStyle = 'rgba(120,96,60,.95)'; g.lineWidth = 1.6;
+  g.beginPath(); g.moveTo(pinX2, P.cy); g.lineTo(pp.x, pp.y); g.lineTo(pinX1, P.cy);
+  if (el.d > 0) g.lineTo(pinX2, P.cy); g.stroke();
+  // pencil
+  g.save(); g.translate(pp.x, pp.y); g.rotate(-0.6);
+  g.fillStyle = '#e8b730'; g.fillRect(-4, -58, 8, 48);
+  g.fillStyle = '#e7c9a0'; g.beginPath(); g.moveTo(-4, -10); g.lineTo(4, -10); g.lineTo(0, 0); g.closePath(); g.fill();
+  g.fillStyle = INK[D.ink]; g.beginPath(); g.moveTo(-1.4, -3.5); g.lineTo(1.4, -3.5); g.lineTo(0, 0); g.closePath(); g.fill();
+  g.fillStyle = '#d98c9a'; g.fillRect(-4, -66, 8, 8); g.restore();
+  // pins
+  const pin = x => {
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.arc(x + 3, P.cy + 3, 7, 0, TAU); g.fill();
+    const gr = g.createRadialGradient(x - 2, P.cy - 2, 0, x, P.cy, 7); gr.addColorStop(0, '#ff8a80'); gr.addColorStop(1, '#b3261e');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, P.cy, 7, 0, TAU); g.fill();
+  };
+  pin(pinX2); if (el.d > 0) pin(pinX1);
+  // ruler
+  if (D.ruler) {
+    const rx = P.x + D.rx * P.k, ry = P.y + D.ry * P.k, rw = 20 * P.k, rh = 1.9 * P.k;
+    g.fillStyle = 'rgba(215,232,240,.55)'; g.strokeStyle = 'rgba(60,90,110,.7)'; g.lineWidth = 1;
+    g.fillRect(rx - 0.4 * P.k, ry, rw + 0.8 * P.k, rh); g.strokeRect(rx - 0.4 * P.k, ry, rw + 0.8 * P.k, rh);
+    g.strokeStyle = 'rgba(20,30,40,.9)';
+    for (let mm = 0; mm <= 200; mm++) {
+      const x = rx + mm / 10 * P.k, len = mm % 10 === 0 ? 0.55 : mm % 5 === 0 ? 0.38 : 0.22;
+      if (P.k / 10 < 1.6 && mm % 5 !== 0 && mm % 10 !== 0) continue;
+      g.lineWidth = mm % 10 === 0 ? 1.1 : 0.7;
+      g.beginPath(); g.moveTo(x, ry); g.lineTo(x, ry + len * P.k); g.stroke();
+    }
+    g.fillStyle = 'rgba(20,30,40,.95)'; g.font = `700 ${Math.max(12, Math.min(14, P.k * 0.5))}px "Courier Prime", monospace`; g.textAlign = 'center'; g.textBaseline = 'top';
+    for (let cm = 0; cm <= 20; cm++) g.fillText(String(cm), rx + cm * P.k, ry + 0.62 * P.k);
+    g.textAlign = 'right'; g.fillText('cm', rx + rw - 0.15 * P.k, ry + 1.2 * P.k);
+  }
+}
+
+/* ───────────────────────── All orbits tab ───────────────────────── */
+function sortedBodies() {
+  const list = PRESETS.slice();
+  return S.all.sort === 'e' ? list.sort((p, q) => p.e - q.e) : list.sort((p, q) => p.a - q.a);
+}
+let cells = [];
+function drawAll(g, W, H) {
+  K.drawSky(g, W, H, capturing ? capScale : DPR);
+  cells = [];
+  const list = sortedBodies();
+  if (S.all.view === 'grid') {
+    const n = list.length; let best = null;
+    for (let cols = 3; cols <= 7; cols++) {
+      const rows = Math.ceil(n / cols), cw = (W - 20) / cols, ch = (H - 16) / rows;
+      const A = Math.min(cw * 0.40, (ch - 40) * 0.5);
+      if (!best || A > best.A) best = { cols, rows, cw, ch, A };
+    }
+    const { cols, cw, ch, A } = best;
+    list.forEach((b, i) => {
+      const col = i % cols, row = Math.floor(i / cols), x = 10 + col * cw, y = 8 + row * ch;
+      const sel = S.all.sel === b.name, hov = S.all.hover === b.name;
+      g.fillStyle = sel ? 'rgba(60,163,174,.14)' : hov ? 'rgba(232,228,217,.06)' : 'rgba(21,25,23,.45)';
+      K.rRect(g, x + 3, y + 3, cw - 6, ch - 6, 6); g.fill();
+      g.strokeStyle = sel ? 'rgba(60,163,174,.9)' : 'rgba(232,228,217,.13)'; g.lineWidth = sel ? 1.6 : 1; g.stroke();
+      g.textBaseline = 'alphabetic';
+      g.font = '700 15px "Public Sans", sans-serif'; g.fillStyle = '#E8E4D9'; g.textAlign = 'left'; g.fillText(b.name, x + 12, y + 24);
+      g.font = '700 15px "Courier Prime", monospace'; g.fillStyle = '#A6A499'; g.textAlign = 'right'; g.fillText('e = ' + b.e.toFixed(3), x + cw - 12, y + 24);
+      const cx = x + cw / 2, cy = y + 30 + (ch - 30) / 2, Bm = A * Math.sqrt(1 - b.e * b.e);
+      g.strokeStyle = b.color; g.lineWidth = 2; g.beginPath(); g.ellipse(cx, cy, A, Math.max(Bm, 0.6), 0, 0, TAU); g.stroke();
+      g.setLineDash([4, 4]); g.strokeStyle = 'rgba(232,228,217,.55)'; g.lineWidth = 1.2; g.beginPath(); g.arc(cx, cy, A, 0, TAU); g.stroke(); g.setLineDash([]);
+      K.drawSun(g, cx + A * b.e, cy, Math.max(2.2, Math.min(4.5, A * (1 - b.e) * 0.5)));
+      cells.push({ b, x, y, w: cw, h: ch });
+    });
+  } else {
+    // Overlay: every orbit at the same size, Suns at one point
+    const A = Math.min(W * 0.36, (H * 0.5 - 30)), sx = W / 2 + A * 0.62, sy = H / 2 + 6;
+    const L = K.labels(g, W, H);
+    list.slice().sort((p, q) => q.e - p.e).forEach(b => {
+      const cx = sx - A * b.e, Bm = A * Math.sqrt(1 - b.e * b.e), sel = S.all.sel === b.name;
+      g.strokeStyle = b.color; g.globalAlpha = sel ? 1 : 0.75; g.lineWidth = sel ? 3 : 1.6;
+      g.beginPath(); g.ellipse(cx, sy, A, Math.max(Bm, 0.6), 0, 0, TAU); g.stroke(); g.globalAlpha = 1;
+      cells.push({ b, ell: { cx, cy: sy, A, B: Bm } });
+    });
+    g.setLineDash([4, 4]); g.strokeStyle = 'rgba(232,228,217,.75)'; g.lineWidth = 1.3; g.beginPath(); g.arc(sx, sy, A, 0, TAU); g.stroke(); g.setLineDash([]);
+    K.drawSun(g, sx, sy, 6); L.reserveCircle(sx, sy, 10);
+    const sb = K.body(S.all.sel);
+    if (sb) {
+      const cx = sx - A * sb.e, Bm = A * Math.sqrt(1 - sb.e * sb.e);
+      L.put(sb.name + '  e = ' + sb.e.toFixed(3), [[cx, sy - Bm - 16], [cx, sy + Bm + 18]], { color: sb.color });
+    }
+  }
+}
+
+/* ───────────────────────── render ───────────────────────── */
+function render(g, W, H) {
+  if (S.tab === 'shape') drawShape(g, W, H);
+  else if (S.tab === 'draw') drawDraw(g, W, H);
+  else drawAll(g, W, H);
+}
+function draw() {
+  if (capturing) return;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  render(ctx, W, H);
+}
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = stage.clientWidth; H = stage.clientHeight;
+  cv.width = Math.max(1, Math.round(W * DPR)); cv.height = Math.max(1, Math.round(H * DPR));
+  draw();
+}
+
+/* ───────────────────────── card ───────────────────────── */
+function cardModel() {
+  const items = [];
+  if (S.tab === 'shape') {
+    const e = S.e, a = S.a, E = K.keplerU(S.M, e), r = K.rAU(a, e, E);
+    items.push({ kv: 'Object', v: S.name || 'Custom' });
+    items.push({ kv: 'Eccentricity (d ÷ L)', v: e.toFixed(3), s: fd(2 * a * e) + ' ÷ ' + fd(2 * a) });
+    items.push({ head: 'Distances', note: U() });
+    items.push({ kv: 'Distance between foci, d', v: fd(2 * a * e) });
+    items.push({ kv: 'Major axis length, L', v: fd(2 * a) });
+    const lt = S.ov.letters;
+    items.push({ kv: 'Perihelion distance' + (lt ? ' (A)' : ''), v: fd(a * (1 - e)) });
+    items.push({ kv: 'Aphelion distance' + (lt ? ' (C)' : ''), v: fd(a * (1 + e)) });
+    if (lt) items.push({ kv: 'Distance at B and D', v: fd(a) });
+    items.push({ kv: 'Distance from Sun', v: fd(r) });
+  } else if (S.tab === 'draw') {
+    const D = S.draw, el = drawEll(D.d), sh = D.show;
+    items.push({ kv: 'String loop (cm)', v: LOOP_CM.toFixed(1) });
+    items.push({ kv: 'Distance between foci, d (cm)', v: sh ? el.d.toFixed(1) : '—' });
+    items.push({ kv: 'Major axis length, L (cm)', v: sh ? el.L.toFixed(1) : '—' });
+    items.push({ kv: 'Eccentricity (d ÷ L)', v: sh ? (el.d / el.L).toFixed(3) : '—', s: sh ? el.d.toFixed(1) + ' ÷ ' + el.L.toFixed(1) : '' });
+    const all = D.traces.slice(); if (D.cov.some(Boolean)) all.push({ d: D.d, ink: D.ink });
+    if (all.length) items.push({ tt: 'Ellipses drawn', cols: ['Ellipse', 'd (cm)', 'L (cm)', 'e'], w: '1.1fr .8fr .8fr .9fr', wf: [1.1, .8, .8, .9],
+      rows: all.map((t, i) => { const q = drawEll(t.d); return [{ t: String(i + 1), c: INK[t.ink] }, sh ? q.d.toFixed(1) : '—', sh ? q.L.toFixed(1) : '—', sh ? (q.d / q.L).toFixed(3) : '—']; }) });
+  } else {
+    const b = K.body(S.all.sel);
+    if (b) {
+      items.push({ kv: 'Object', v: b.name });
+      items.push({ kv: 'Eccentricity', v: b.e.toFixed(3) });
+      items.push({ head: 'Distances', note: U() });
+      items.push({ kv: 'Mean distance from Sun', v: fd(b.a) });
+      items.push({ kv: 'Perihelion distance', v: fd(b.a * (1 - b.e)) });
+      items.push({ kv: 'Aphelion distance', v: fd(b.a * (1 + b.e)) });
+      items.push({ html: '<div style="padding-top:10px"><button class="kmini" id="openShape">Open ' + b.name + ' in Shape &rarr;</button></div>' });
+    }
+  }
+  return items;
+}
+function srcText() {
+  if (S.tab === 'draw') return 'Paper drawn at 27.9 × 21.6 cm (letter size).';
+  return 'ESSRT 2026, p. 2 · Halley: JPL Small-Body Database · Sun and planet not to scale';
+}
+function updateCard() {
+  K.renderCard(document.getElementById('kv'), cardModel());
+  const src = document.getElementById('src'); if (src.textContent !== srcText()) src.textContent = srcText();
+  const ob = document.getElementById('openShape');
+  if (ob) ob.onclick = () => { const b = K.body(S.all.sel); setTab('shape'); pickBody(b.name); };
+  document.querySelectorAll('#pre button').forEach(btn => btn.classList.toggle('is-active',
+    S.tab === 'all' ? btn.dataset.n === S.all.sel : btn.dataset.n === S.name));
+}
+
+/* ───────────────────────── controls ───────────────────────── */
+const head = document.getElementById('head'), bar = document.getElementById('bar'), hint = document.getElementById('hint');
+let eSlider = null, eVal = null, playBtn = null;
+function buildControls() {
+  document.body.className = 'cc-app-body tab-' + S.tab;
+  head.innerHTML = ''; bar.innerHTML = '';
+  const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+  if (S.tab === 'shape') {
+    const defs = [['foci', 'Foci', C.foci], ['center', 'Center', C.center], ['axis', 'Major axis', C.axis], ['dist', 'Distances', C.peri], ['letters', 'A–D', C.let]];
+    defs.forEach(([k, t, col]) => {
+      const b = el('button', 'kchip', t); b.style.setProperty('--dot', col); K.chip(b, S.ov[k]);
+      b.onclick = () => { S.ov[k] = !S.ov[k]; K.chip(b, S.ov[k]); refresh(); }; head.appendChild(b);
+    });
+    playBtn = el('button', 'kplay', ''); playBtn.onclick = () => setPlaying(!S.playing); bar.appendChild(playBtn);
+    const sp = el('span'); bar.appendChild(sp);
+    K.seg(sp, [{ v: '0.5', t: '½×' }, { v: '1', t: '1×' }, { v: '2', t: '2×' }, { v: '4', t: '4×' }], String(S.speed), v => { S.speed = +v; });
+    bar.appendChild(el('div', 'cc-scene-bar-sep'));
+    const sl = el('div', 'kslider', '<label for="ecc">Eccentricity</label><input type="range" id="ecc" min="0" max="1000" step="1"><b id="eccV"></b>');
+    bar.appendChild(sl);
+    eSlider = sl.querySelector('input'); eVal = sl.querySelector('b');
+    eSlider.value = Math.round(e2t(S.eT) * 1000);
+    eSlider.oninput = () => { S.eT = S.e = Math.round(t2e(eSlider.value / 1000) * 1000) / 1000; S.name = null; refresh(); };
+    const circ = el('button', 'kmini', 'Circle (e = 0)'); circ.onclick = () => { S.name = null; setE(0); }; bar.appendChild(circ);
+    unitCtl();
+    hint.innerHTML = '<b>Drag the planet</b> along its orbit';
+    syncPlay();
+  } else if (S.tab === 'draw') {
+    const defs = [['ruler', 'Ruler', '#9cc9dc'], ['show', 'Show d and L', '#b79cf5']];
+    defs.forEach(([k, t, col]) => {
+      const b = el('button', 'kchip', t); b.style.setProperty('--dot', col); K.chip(b, S.draw[k]);
+      b.onclick = () => { S.draw[k] = !S.draw[k]; K.chip(b, S.draw[k]); refresh(); }; head.appendChild(b);
+    });
+    head.appendChild(el('span', 'khead-l', '&nbsp;<b style="color:var(--color-text-primary)">Drag the pencil</b> around the pins'));
+    head.appendChild(el('span', 'kspacer'));
+    const clr = el('button', 'kmini', 'Clear paper'); clr.onclick = () => { S.draw.traces = []; S.draw.cov = new Uint8Array(720); S.draw.ink = 0; refresh(); }; head.appendChild(clr);
+    playBtn = el('button', 'kplay', '&#9998; Draw'); playBtn.onclick = autoDraw; bar.appendChild(playBtn);
+    bar.appendChild(el('span', 'khead-l', 'Pins apart'));
+    const sn = el('div', 'ksnaps'); bar.appendChild(sn);
+    [0, 2, 4, 6, 8].forEach(d => {
+      const b = el('button', 'ksnap', (d === 0 ? 'One pin' : d + ' cm') + `<small>${d === 0 ? '0 cm' : 'pins'}</small>`);
+      b.dataset.d = d; b.onclick = () => setPins(d); sn.appendChild(b);
+    });
+    hint.innerHTML = '';
+  } else {
+    const v = el('span'); head.appendChild(el('span', 'khead-l', 'View')); head.appendChild(v);
+    K.seg(v, [{ v: 'grid', t: 'Side by side' }, { v: 'overlay', t: 'Overlay' }], S.all.view, x => { S.all.view = x; refresh(); });
+    head.appendChild(el('span', 'khead-l', '&nbsp;&nbsp;<b style="color:var(--color-text-primary)">Click an orbit</b> to read its values'));
+    unitCtl();
+    const s = el('span'); bar.appendChild(el('span', 'khead-l', 'Sort by')); bar.appendChild(s);
+    K.seg(s, [{ v: 'e', t: 'Eccentricity' }, { v: 'a', t: 'Distance from Sun' }], S.all.sort, x => { S.all.sort = x; refresh(); });
+    bar.appendChild(el('span', 'kspacer'));
+    const legend = el('span', 'khead-l', '<span style="display:inline-block;width:26px;border-top:2px dashed rgba(232,228,217,.6);vertical-align:4px;margin-right:6px"></span>Circle of the same size');
+    bar.appendChild(legend);
+    hint.innerHTML = '';
+  }
+  syncSnaps();
+}
+function unitCtl() {
+  head.appendChild(Object.assign(document.createElement('span'), { className: 'kspacer' }));
+  head.appendChild(Object.assign(document.createElement('span'), { className: 'khead-l', textContent: 'Units' }));
+  const u = document.createElement('span'); head.appendChild(u);
+  K.seg(u, [{ v: 'au', t: 'AU' }, { v: 'km', t: 'million km' }], S.unit, v => { S.unit = v; refresh(); });
+}
+let touched = false;
+function syncHint() { document.getElementById('hintBox').style.display = hint.innerHTML && !touched ? '' : 'none'; }
+function syncSnaps() { bar.querySelectorAll('.ksnap[data-d]').forEach(b => b.classList.toggle('is-active', +b.dataset.d === S.draw.d)); }
+function syncPlay() { if (playBtn && S.tab === 'shape') playBtn.innerHTML = S.playing ? '&#10073;&#10073; Pause' : '&#9654; Play'; }
+
+function buildPresets() {
+  const pre = document.getElementById('pre'); pre.innerHTML = '';
+  PRESETS.forEach(b => {
+    const btn = document.createElement('button'); btn.dataset.n = b.name; if (b.ext) btn.className = 'ext';
+    btn.innerHTML = `<span><i style="background:${b.color}"></i>${b.name}</span><small>${b.e.toFixed(3)}</small>`;
+    btn.title = b.ext ? 'Not on the ESSRT · JPL' : 'ESSRT 2026: e = ' + b.e + ', ' + b.d + ' million km';
+    btn.onclick = () => { if (S.tab === 'all') { S.all.sel = b.name; refresh(); } else pickBody(b.name); };
+    pre.appendChild(btn);
+  });
+}
+function pickBody(n) { const b = K.body(n); if (!b) return; S.name = b.name; S.a = b.a; setE(b.e); }
+function setE(e) { S.eT = e; if (eSlider) eSlider.value = Math.round(e2t(e) * 1000); kick(); refresh(); }
+function setPins(d) {
+  const D = S.draw; d = Math.max(0, Math.min(8.6, Math.round(d * 10) / 10));
+  if (d === D.d) return;
+  if (D.cov.some(Boolean)) { D.traces.push({ d: D.d, cov: D.cov, ink: D.ink }); if (D.traces.length > 4) D.traces.shift(); D.ink = (D.ink + 1) % INK.length; }
+  D.cov = new Uint8Array(720); D.d = d; D.auto = null; syncSnaps(); refresh();
+}
+function autoDraw() {
+  const D = S.draw; D.auto = { E: D.penE || 0, start: D.penE || 0, t0: null }; kick();
+}
+function setTab(t) {
+  S.tab = t; S.playing = false;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('is-active', b.dataset.tab === t));
+  buildControls(); resize(); refresh();
+}
+function refresh() {
+  if (eVal) eVal.textContent = S.e.toFixed(3);
+  syncPlay(); updateCard(); draw();
+}
+
+/* ───────────────────────── animation ───────────────────────── */
+let raf = null, lastT = null;
+function kick() { if (!raf) raf = requestAnimationFrame(tick); }
+function tick(t) {
+  raf = null;
+  const dt = lastT == null ? 0 : Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  let more = false;
+  if (Math.abs(S.e - S.eT) > 1e-4) { S.e += (S.eT - S.e) * Math.min(1, dt * 7); if (Math.abs(S.e - S.eT) < 1e-4) S.e = S.eT; more = true; }
+  if (S.tab === 'shape' && S.playing) { S.M += TAU * dt * S.speed / 8; more = true; }
+  const A = S.draw.auto;
+  if (S.tab === 'draw' && A) {
+    const nE = Math.min(A.start + TAU, A.E + dt * TAU / 3.2);
+    markCov(A.E, nE); A.E = nE; S.draw.penE = nE % TAU;
+    if (nE >= A.start + TAU - 1e-9) S.draw.auto = null; else more = true;
+  }
+  try { refresh(); } catch (e) { console.error(e); }
+  if (more) kick(); else lastT = null;
+}
+function setPlaying(on) { S.playing = on; syncPlay(); if (on) { kick(); touched = true; syncHint(); } }
+function markCov(E0, E1) {
+  const n = 720, cov = S.draw.cov;
+  if (E1 < E0) { const t = E0; E0 = E1; E1 = t; }
+  if (E1 - E0 > Math.PI) { const t = E0 + TAU; E0 = E1; E1 = t; }
+  for (let x = E0; x <= E1 + 1e-9; x += TAU / n / 2) cov[((Math.floor(x / TAU * n) % n) + n) % n] = 1;
+}
+
+/* ───────────────────────── pointer ───────────────────────── */
+let drag = null;
+function local(ev) { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+cv.addEventListener('pointerdown', ev => {
+  const p = local(ev);
+  if (S.tab === 'shape') {
+    const G = shapeGeom(W, H, S.e), E = Math.atan2((G.cy - p.y) / Math.max(G.B, 1), (p.x - G.cx) / G.A), q = posE(G, E);
+    if (Math.hypot(q.x - p.x, q.y - p.y) < 34) { drag = 'planet'; S.playing = false; moveShape(p); touched = true; syncHint(); }
+  } else if (S.tab === 'draw') {
+    const P = paperGeom(W, H), el = drawEll(S.draw.d), x1 = P.cx + el.d / 2 * P.k, x2 = P.cx - el.d / 2 * P.k;
+    const rx = P.x + S.draw.rx * P.k, ry = P.y + S.draw.ry * P.k;
+    if (Math.abs(p.y - P.cy) < 14 && (Math.abs(p.x - x1) < 14 || Math.abs(p.x - x2) < 14)) drag = 'pin';
+    else if (S.draw.ruler && p.x > rx - 6 && p.x < rx + 20.4 * P.k && p.y > ry && p.y < ry + 1.9 * P.k) drag = { ruler: true, ox: p.x - rx, oy: p.y - ry };
+    else { drag = 'pen'; S.draw.auto = null; const E = penE(p); S.draw.penE = E; markCov(E, E); }
+  } else {
+    const hitB = hitCell(p); if (hitB) { S.all.sel = hitB.name; }
+  }
+  if (drag) cv.setPointerCapture(ev.pointerId);
+  refresh();
+});
+cv.addEventListener('pointermove', ev => {
+  const p = local(ev);
+  if (!drag) {
+    if (S.tab === 'all') { const b = hitCell(p), n = b ? b.name : null; if (n !== S.all.hover) { S.all.hover = n; draw(); } cv.style.cursor = b ? 'pointer' : 'default'; }
+    else if (S.tab === 'draw') { const P = paperGeom(W, H), el = drawEll(S.draw.d); const onPin = Math.abs(p.y - P.cy) < 14 && Math.abs(Math.abs(p.x - P.cx) - el.d / 2 * P.k) < 14; cv.style.cursor = onPin ? 'ew-resize' : 'crosshair'; }
+    else { const G = shapeGeom(W, H, S.e), E = Math.atan2((G.cy - p.y) / Math.max(G.B, 1), (p.x - G.cx) / G.A), q = posE(G, E); cv.style.cursor = Math.hypot(q.x - p.x, q.y - p.y) < 34 ? 'grab' : 'default'; }
+    return;
+  }
+  if (drag === 'planet') moveShape(p);
+  else if (drag === 'pin') { const P = paperGeom(W, H); setPins(2 * Math.abs(p.x - P.cx) / P.k); }
+  else if (drag === 'pen') { const E = penE(p), prev = S.draw.penE; markCov(prev, E); S.draw.penE = E; }
+  else if (drag.ruler) { const P = paperGeom(W, H); S.draw.rx = Math.max(-2, Math.min(26, (p.x - drag.ox - P.x) / P.k)); S.draw.ry = Math.max(0, Math.min(20, (p.y - drag.oy - P.y) / P.k)); }
+  refresh();
+});
+['pointerup', 'pointercancel'].forEach(t => cv.addEventListener(t, () => { drag = null; }));
+function moveShape(p) {
+  const G = shapeGeom(W, H, S.e), E = Math.atan2((G.cy - p.y) / Math.max(G.B, 1), (p.x - G.cx) / G.A);
+  const M = K.MfromE(E, S.e), base = Math.floor(S.M / TAU) * TAU; let m = base + ((M % TAU) + TAU) % TAU;
+  if (m - S.M > Math.PI) m -= TAU; if (S.M - m > Math.PI) m += TAU; S.M = m;
+}
+function penE(p) { const P = paperGeom(W, H), el = drawEll(S.draw.d); let E = Math.atan2((P.cy - p.y) / Math.max(el.b * P.k, 1), (p.x - P.cx) / (el.a * P.k)); return (E + TAU) % TAU; }
+function hitCell(p) {
+  if (S.all.view === 'grid') { const c = cells.find(c => p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h); return c ? c.b : null; }
+  let best = null, bd = 12;
+  cells.forEach(c => { const q = c.ell; const E = Math.atan2((q.cy - p.y) / Math.max(q.B, 1), (p.x - q.cx) / q.A); const d = Math.hypot(q.cx + q.A * Math.cos(E) - p.x, q.cy - q.B * Math.sin(E) - p.y); if (d < bd) { bd = d; best = c.b; } });
+  return best;
+}
+
+/* ───────────────────────── export ───────────────────────── */
+let capScale = 2;
+const TITLE = "Kepler's First Law";
+function stamp() {
+  if (S.tab === 'draw') { const el = drawEll(S.draw.d); return 'Pins and string · string loop ' + LOOP_CM + ' cm' + (S.draw.show ? ' · d = ' + el.d.toFixed(1) + ' cm · L = ' + el.L.toFixed(1) + ' cm' : ''); }
+  if (S.tab === 'all') return 'All orbits drawn the same size · ' + (S.all.view === 'grid' ? 'side by side' : 'overlay') + ' · ESSRT 2026, p. 2';
+  return (S.name || 'Custom orbit') + ' · e = ' + S.e.toFixed(3) + ' · L = ' + fd(2 * S.a) + ' ' + U();
+}
+function slug() { return 'keplers-first-law-' + S.tab + (S.tab === 'shape' ? '-' + (S.name ? S.name.toLowerCase() : 'e' + S.e.toFixed(3)) : ''); }
+function sceneCanvas(LW, LH, s, withCard) {
+  const c = document.createElement('canvas'); c.width = LW * s; c.height = LH * s;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const box = K.frame(g, LW, LH, s, TITLE, stamp(), srcText());
+  const cw = withCard ? 300 : 0;
+  const sc = document.createElement('canvas'); sc.width = (box.w - cw) * s; sc.height = box.h * s;
+  const sg = sc.getContext('2d');
+  return { c, g, box, cw, sc, sg, s, LW, LH };
+}
+function paint(F) {
+  S.e = S.eT; capScale = F.s; capturing = true;
+  try { F.sg.setTransform(F.s, 0, 0, F.s, 0, 0); render(F.sg, F.box.w - F.cw, F.box.h); }
+  finally { capturing = false; }
+  F.g.setTransform(1, 0, 0, 1, 0, 0);
+  F.g.drawImage(F.sc, F.box.x * F.s, F.box.y * F.s);
+  if (F.cw) { F.g.setTransform(F.s, 0, 0, F.s, 0, 0); F.g.fillStyle = K.SURF; F.g.fillRect(F.LW - F.cw, F.box.y, F.cw, F.box.h); K.drawCard(F.g, F.LW - F.cw + 16, F.box.y + 4, F.cw - 32, cardModel(), null); }
+  return F.g;
+}
+async function pngWhole() { const F = sceneCanvas(1280, 720, 2, true); paint(F); return K.saveCanvas(F.c, slug() + '.png'); }
+async function pngScene() { const F = sceneCanvas(1280, 720, 2, false); paint(F); return K.saveCanvas(F.c, slug() + '-scene.png'); }
+async function pngCard() {
+  const s = 2, LW = 380, scratch = document.createElement('canvas').getContext('2d');
+  const h = K.drawCard(scratch, 18, 58, LW - 36, cardModel(), srcText()), LH = Math.ceil(58 + h + 24);
+  const c = document.createElement('canvas'); c.width = LW * s; c.height = LH * s;
+  const g = c.getContext('2d'); K.frame(g, LW, LH, s, TITLE, '', null); g.fillStyle = K.SURF; g.fillRect(0, 54, LW, LH - 56);
+  K.drawCard(g, 18, 58, LW - 36, cardModel(), srcText()); return K.saveCanvas(c, slug() + '-readouts.png');
+}
+
+async function anim(kind, status) {
+  const save = { M: S.M, playing: S.playing, auto: S.draw.auto, cov: S.draw.cov, penE: S.draw.penE };
+  S.playing = false; S.e = S.eT;
+  const s = kind === 'gif' ? 1 : 2, N = kind === 'gif' ? 160 : 240;
+  const F = sceneCanvas(960, 540, s, false);
+  const frameAt = k => {
+    if (S.tab === 'shape') S.M = save.M + TAU * k / N;
+    else { const p = Math.min(1, k / (N * 0.8)); S.draw.cov = new Uint8Array(720); if (p > 0) { for (let x = 0; x <= p * TAU; x += TAU / 1440) S.draw.cov[Math.floor(x / TAU * 720) % 720] = 1; } S.draw.auto = { E: p * TAU }; }
+    return paint(F);
+  };
+  try {
+    const blob = kind === 'gif' ? await K.encodeGIF(F.c, N, 5, frameAt, status) : await K.encodeMP4(F.c, N, 30, frameAt, status);
+    K.saveBlob(blob, slug() + '.' + (kind === 'gif' ? 'gif' : 'mp4')); return blob;
+  } finally { Object.assign(S, { M: save.M, playing: save.playing }); Object.assign(S.draw, { auto: save.auto, cov: save.cov, penE: save.penE }); refresh(); }
+}
+const animOK = () => S.tab !== 'all';
+K.exportMenu(document.getElementById('xwrap'), [
+  { label: 'PNG · Whole tool', size: '2560×1440', run: pngWhole },
+  { label: 'PNG · Orbit view', size: '2560×1440', run: pngScene },
+  { label: 'PNG · Readout card', size: '760 wide', run: pngCard },
+  'hr',
+  { label: 'GIF · One orbit', size: '960×540', run: st => anim('gif', st), enabled: animOK },
+  { label: 'MP4 · One orbit', size: '1920×1080', run: st => anim('mp4', st), enabled: animOK },
+], document.getElementById('xstat'));
+
+/* ───────────────────────── init ───────────────────────── */
+document.getElementById('tabs').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); };
+K.seriesLinks(document.getElementById('series'), 0);
+buildPresets();
+(function deepLink() {
+  const p = K.params(), b = p.get('b'), t = p.get('tab');
+  if (t && ['shape', 'draw', 'all'].includes(t)) S.tab = t;
+  if (b && K.body(b)) { const q = K.body(b); S.name = q.name; S.a = q.a; S.e = S.eT = q.e; S.all.sel = q.name; }
+})();
+document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('is-active', b.dataset.tab === S.tab));
+buildControls();
+new ResizeObserver(() => resize()).observe(stage);
+window.addEventListener('keydown', e => {
+  if (e.target.closest('input,button') && e.key !== ' ') return;
+  if (e.key === ' ' && S.tab === 'shape') { e.preventDefault(); setPlaying(!S.playing); }
+});
+resize(); refresh();
+if (document.fonts) document.fonts.ready.then(() => draw());
+window.__K1 = { S, refresh, setTab, pickBody, setPins, cardModel, render };
+</script>
+</body>
+</html>
