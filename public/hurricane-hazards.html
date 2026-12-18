@@ -56,6 +56,18 @@
 .bar-in { display: contents; }
 .bar { row-gap: 8px; }
 .cc-app { position: relative; }
+.xstat { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.xwrap { position: relative; }
+.xbtn { display: inline-flex; align-items: center; gap: 6px; background: var(--color-surface-2); border: 1px solid var(--color-border-hover); color: var(--color-text-primary); font-family: var(--font-mono); font-size: 13px; padding: 8px 11px; border-radius: var(--radius-md); cursor: pointer; white-space: nowrap; }
+.xbtn:hover:not(:disabled) { border-color: var(--tool-accent); }
+.xbtn:disabled { opacity: .6; cursor: default; }
+.xmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 290px; background: var(--color-surface-2); border: 1px solid var(--color-border-hover); border-radius: var(--radius-md); padding: 5px; display: none; box-shadow: 0 10px 28px rgba(0,0,0,.45); }
+.xmenu.open { display: block; }
+.xmenu button { display: flex; justify-content: space-between; gap: 12px; width: 100%; background: transparent; border: 0; color: var(--color-text-primary); font-size: 13.5px; text-align: left; padding: 7px 9px; border-radius: var(--radius-sm); cursor: pointer; }
+.xmenu button span { font-family: var(--font-mono); font-size: 13px; color: #A6A499; }
+.xmenu button:hover { background: rgba(60,163,174,0.16); }
+.xmenu hr { border: 0; border-top: 1px solid var(--color-border); margin: 4px 2px; }
+body.capturing .cc-app { pointer-events: none; }
 .src-panel { position: absolute; right: 12px; top: 54px; z-index: 20; width: min(460px, calc(100% - 24px)); max-height: 72%; overflow: auto; background: var(--color-surface); border: 1px solid var(--color-border-hover); border-radius: var(--radius-lg); padding: 12px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
 .src-panel .cc-card-src { margin: 0; border: 0; padding: 0; font-size: 14px; line-height: 1.45; color: var(--color-text-primary); }
 .cc-app-main { --cc-card-width: 324px; }
@@ -76,7 +88,12 @@
     <h1 class="cc-app-title">Hurricane Hazards</h1>
     <div class="cc-segmented top-tabs" id="tabSeg"><button class="cc-segmented-btn is-active" data-tab="wind">Wind</button><button class="cc-segmented-btn" data-tab="surge">Storm surge</button><button class="cc-segmented-btn" data-tab="rain">Rain</button></div>
     <div class="cc-app-spacer"></div>
+    <span class="xstat" id="expStatus" aria-live="polite"></span>
     <button class="cc-btn" id="bSrc" aria-expanded="false">Method and sources</button>
+    <div class="xwrap">
+      <button class="xbtn" id="xbtn" aria-haspopup="true" aria-expanded="false">&#8681; Export</button>
+      <div class="xmenu" id="xmenu"></div>
+    </div>
   </div>
   <div class="src-panel" id="srcPanel" hidden>
     <div class="cc-card-src" id="srcWind">Sustained wind is the storm's 1-minute wind over open water, as in the Saffir-Simpson scale. Peak gust on land = 1.1 × that (ASCE 7 Table C26.5-2). Forces: wind pressure at the peak gust, 15 ft up over open ground, with ASCE 7 building coefficients: upwind wall +0.8, roof −0.9 to −0.3 from the upwind edge back, inside air +0.18 closed and +0.55 after a window or door fails. House 52 × 28 ft, roof 12 lb/ft². Damage: gust speeds for each degree of damage (roof covering and gutters, glass, roof deck with garage door, porch and chimney, roof frame, walls) in the Enhanced Fujita scale indicators for wood-frame houses, hardwood and softwood trees and wood utility poles (Texas Tech, 2006). Each home falls somewhere in the published range; the single house sits toward the sturdy end. Real damage also depends on how long the wind lasts, flying debris and how a house was built.</div>
@@ -258,6 +275,7 @@ const classOf = p => p < 1 ? 0 : p < 3 ? 1 : p < 5 ? 2 : p < 6 ? 3 : p < 8 ? 4 :
 
 /* ───────── state ───────── */
 const VMIN = 40, VMAX = 200, NH = 15;
+const BARE = new URLSearchParams(location.search).get('bare') === '1';   // scene without labels, for thumbnails
 const S = { v: 60, view: 'house', mode: 'steady', arrows: true, cut: false, curve: false, seed: 7,
   tt: 0, playing: false, pts: {}, cols: {}, time: 0, tab: 'wind' };
 let objs = [], street = [], pass = null, parts = [];
@@ -327,7 +345,8 @@ function windNow() {            // sustained wind, direction, damaging gust
 }
 
 /* ───────── canvases ───────── */
-const cvS = $('scene'), cvG = $('graph'), cx = cvS.getContext('2d'), gx = cvG.getContext('2d');
+const cvS = $('scene'), cvG = $('graph');
+let cx = cvS.getContext('2d'), gx = cvG.getContext('2d');
 let dpr = 1, SW = 0, SH = 0, GW = 0, GH = 0;
 function sizeCanvases() {
   dpr = window.devicePixelRatio || 1;
@@ -664,7 +683,7 @@ function advance(o, target, dt) {
   return Math.floor(o.p) > Math.floor(was) ? Math.floor(o.p) : 0;
 }
 function frame(now) {
-  const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; S.time += dt;
+  const dt = Math.min(.05, (now - last) / 1000 || 0); last = now; if (capturing) { requestAnimationFrame(frame); return; } S.time += dt;
   if (S.tab === 'rain') { if (RG.playing) { RG.tt += dt / 40; if (RG.tt >= 1) { RG.tt = 1; RG.playing = false; rainUI(); } rainRead(); } drawRainTab(dt); requestAnimationFrame(frame); return; }
   if (S.tab === 'surge') { if (SG.playing) { SG.tt += dt / 40; if (SG.tt >= 1) { SG.tt = 1; SG.playing = false; surgeUI(); } surgeRead(); } drawSurge(dt); requestAnimationFrame(frame); return; }
   if (S.mode === 'passage' && S.playing) { S.tt += dt / 46; if (S.tt >= 1) { S.tt = 1; S.playing = false; syncUI(); } syncRead(); }
@@ -720,6 +739,7 @@ function draw(dt) {
   /* labels + wind marker */
   cx.font = `700 13px ${F_MONO}`; cx.textBaseline = 'middle';
   for (const l of labels) { const X = W.ox + l[0] * W.s, Y = W.gy - l[1] * W.s; cx.textAlign = l[4]; cx.fillStyle = 'rgba(11,14,13,.6)'; const tw = cx.measureText(l[2]).width, bx = l[4] === 'right' ? X - tw - 4 : l[4] === 'center' ? X - tw / 2 - 4 : X - 4; cx.fillRect(clamp(bx, 2, SW - tw - 10), Y - 10, tw + 8, 20); cx.fillStyle = l[3]; cx.textAlign = 'left'; cx.fillText(l[2], clamp(bx, 2, SW - tw - 10) + 4, Y + 1); }
+  if (BARE) { drawGraph(); return; }
   const ax = 18, ay = 22, al = 26 + wn.vs * .3;
   cx.strokeStyle = '#E8E4D9'; cx.fillStyle = '#E8E4D9'; cx.lineWidth = 2.5; cx.beginPath();
   if (wn.vs > 4) { const a = wn.dir > 0 ? ax : ax + al, b = wn.dir > 0 ? ax + al : ax; cx.moveTo(a, ay); cx.lineTo(b, ay); cx.stroke(); cx.beginPath(); cx.moveTo(b, ay); cx.lineTo(b - wn.dir * 9, ay - 5); cx.lineTo(b - wn.dir * 9, ay + 5); cx.fill(); }
@@ -1148,6 +1168,243 @@ cvS.addEventListener('pointerup', () => { sDrag = null; });
 $('bSrc').addEventListener('click', () => { const pn = $('srcPanel'); pn.hidden = !pn.hidden; $('bSrc').setAttribute('aria-expanded', String(!pn.hidden)); $('bSrc').classList.toggle('is-active', !pn.hidden); });
 $('tabSeg').addEventListener('click', e => { const k = e.target.dataset.tab; if (k && k !== S.tab) setTab(k); });
 
+
+/* ═════════ EXPORTS ═════════ */
+function rr(c,x,y,w,h,r){ c.beginPath(); c.moveTo(x+r,y); c.arcTo(x+w,y,x+w,y+h,r); c.arcTo(x+w,y+h,x,y+h,r); c.arcTo(x,y+h,x,y,r); c.arcTo(x,y,x+w,y,r); c.closePath(); }
+function tw(c,t,size,w,f){ c.font=w+' '+size+'px '+f; return c.measureText(t).width; }
+/* GIF encoder: median-cut palette (255 colors + 1 transparent), LZW, inter-frame differencing */
+function buildPalette(samples){
+  const hist=new Uint32Array(32768);
+  for(const d of samples) for(let i=0;i<d.length;i+=8) hist[((d[i]>>3)<<10)|((d[i+1]>>3)<<5)|(d[i+2]>>3)]++;
+  const bins=[]; for(let i=0;i<32768;i++) if(hist[i]) bins.push(i);
+  const ch=(b,a)=>a===0?(b>>10)&31:a===1?(b>>5)&31:b&31;
+  const mk=list=>{ let lo=[31,31,31],hi=[0,0,0],n=0; for(const b of list){ n+=hist[b]; for(let a=0;a<3;a++){ const v=ch(b,a); if(v<lo[a])lo[a]=v; if(v>hi[a])hi[a]=v; } } return {list,lo,hi,n}; };
+  const boxes=[mk(bins)];
+  while(boxes.length<255){
+    let bi=-1,best=-1;
+    boxes.forEach((bx,i)=>{ if(bx.list.length<2) return; const r=Math.max(bx.hi[0]-bx.lo[0],bx.hi[1]-bx.lo[1],bx.hi[2]-bx.lo[2]); const sc=r*Math.cbrt(bx.n); if(sc>best){best=sc;bi=i;} });
+    if(bi<0) break;
+    const bx=boxes[bi], rg=[0,1,2].map(a=>bx.hi[a]-bx.lo[a]), ax=rg.indexOf(Math.max(...rg));
+    bx.list.sort((p,q)=>ch(p,ax)-ch(q,ax));
+    let acc=0, cut=1; for(let i=0;i<bx.list.length;i++){ acc+=hist[bx.list[i]]; if(acc>=bx.n/2){ cut=Math.max(1,Math.min(bx.list.length-1,i+1)); break; } }
+    boxes.splice(bi,1,mk(bx.list.slice(0,cut)),mk(bx.list.slice(cut)));
+  }
+  const pal=boxes.map(bx=>{ let r=0,g=0,b=0; for(const q of bx.list){ const w=hist[q]; r+=(((q>>10)&31)*8+4)*w; g+=(((q>>5)&31)*8+4)*w; b+=((q&31)*8+4)*w; } return [r/bx.n|0,g/bx.n|0,b/bx.n|0]; });
+  while(pal.length<255) pal.push([0,0,0]);
+  const lut=new Uint8Array(32768);
+  for(let q=0;q<32768;q++){
+    const r=((q>>10)&31)*8+4, g=((q>>5)&31)*8+4, b=(q&31)*8+4; let bd=1e9,bk=0;
+    for(let k=0;k<255;k++){ const p=pal[k], dr=r-p[0], dg=g-p[1], db=b-p[2], d=2*dr*dr+4*dg*dg+db*db; if(d<bd){bd=d;bk=k;} }
+    lut[q]=bk;
+  }
+  return {pal,lut};
+}
+const BAYER=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v=>Math.round((v/16-0.47)*12));
+function lzw(idx,minCode){
+  const clear=1<<minCode, eoi=clear+1, out=[];
+  let codeSize=minCode+1, next=eoi+1, dict=new Map(), cur=0, nbits=0;
+  const emit=(c,sz)=>{ cur|=c<<nbits; nbits+=sz; while(nbits>=8){ out.push(cur&255); cur>>>=8; nbits-=8; } };
+  emit(clear,codeSize);
+  let ib=idx[0];
+  for(let i=1;i<idx.length;i++){
+    const k=idx[i], key=(ib<<8)|k, v=dict.get(key);
+    if(v!==undefined){ ib=v; continue; }
+    emit(ib,codeSize);
+    if(next===4096){ emit(clear,codeSize); dict=new Map(); next=eoi+1; codeSize=minCode+1; }
+    else { if(next>=(1<<codeSize)) codeSize++; dict.set(key,next); next++; }
+    ib=k;
+  }
+  emit(ib,codeSize); emit(eoi,codeSize); if(nbits>0) out.push(cur&255);
+  return out;
+}
+function gifFile(W,H,pal,frames){
+  const parts=[]; const B=a=>parts.push(Uint8Array.from(a)); const w16=v=>[v&255,(v>>8)&255];
+  B([71,73,70,56,57,97, ...w16(W), ...w16(H), 0xF7, 0, 0]);
+  const gct=new Uint8Array(768); pal.forEach((p,i)=>{ gct[i*3]=p[0]; gct[i*3+1]=p[1]; gct[i*3+2]=p[2]; }); parts.push(gct);
+  B([0x21,0xFF,0x0B, ...[...'NETSCAPE2.0'].map(c=>c.charCodeAt(0)), 3,1,0,0,0]);
+  for(const f of frames){
+    B([0x21,0xF9,4,(1<<2)|1, ...w16(f.delay), 255, 0]);
+    B([0x2C, ...w16(f.x), ...w16(f.y), ...w16(f.w), ...w16(f.h), 0, 8]);
+    const data=lzw(f.idx,8), blk=new Uint8Array(data.length+Math.ceil(data.length/255)+1); let o=0;
+    for(let i=0;i<data.length;i+=255){ const n=Math.min(255,data.length-i); blk[o++]=n; for(let j=0;j<n;j++) blk[o++]=data[i+j]; }
+    blk[o++]=0; parts.push(blk.subarray(0,o));
+  }
+  B([0x3B]);
+  return new Blob(parts,{type:'image/gif'});
+}
+function mp4Mux({kind,codec,width,height,timescale,delta,samples,desc}){
+  const enc=new TextEncoder();
+  const cat=(...a)=>{ let n=0; for(const p of a) n+=p.length; const o=new Uint8Array(n); let i=0; for(const p of a){ o.set(p,i); i+=p.length; } return o; };
+  const u8=(...v)=>Uint8Array.from(v), u16=v=>u8((v>>8)&255,v&255), u32=v=>u8((v>>>24)&255,(v>>16)&255,(v>>8)&255,v&255);
+  const box=(t,...p)=>{ const body=cat(...p); return cat(u32(body.length+8),enc.encode(t),body); };
+  const full=(t,ver,flags,...p)=>box(t,u8(ver,(flags>>16)&255,(flags>>8)&255,flags&255),...p);
+  const N=samples.length, dur=N*delta, movieTS=1000, movieDur=Math.round(dur/timescale*1000);
+  const matrix=cat(u32(0x10000),u32(0),u32(0),u32(0),u32(0x10000),u32(0),u32(0),u32(0),u32(0x40000000));
+  let entry;
+  const visual=t=>cat(new Uint8Array(6),u16(1),u16(0),u16(0),new Uint8Array(12),u16(width),u16(height),u32(0x480000),u32(0x480000),u32(0),u16(1),new Uint8Array(32),u16(0x18),u16(0xFFFF));
+  if(kind==='avc') entry=box('avc1',visual(),box('avcC',desc));
+  else{ const m=codec.split('.'); entry=box('vp09',visual(),full('vpcC',1,0,u8(parseInt(m[1],10),parseInt(m[2],10),(parseInt(m[3],10)<<4)|(1<<1)|0,1,1,1),u16(0))); }
+  const keys=[]; samples.forEach((s,i)=>{ if(s.key) keys.push(i+1); });
+  const total=samples.reduce((a,s)=>a+s.data.length,0);
+  const ftyp=box('ftyp',enc.encode('isom'),u32(0x200),enc.encode('isom'),enc.encode('iso2'),enc.encode(kind==='avc'?'avc1':'vp09'),enc.encode('mp41'));
+  const moovFor=off=>box('moov',
+    full('mvhd',0,0,u32(0),u32(0),u32(movieTS),u32(movieDur),u32(0x10000),u16(0x100),u16(0),u32(0),u32(0),matrix,new Uint8Array(24),u32(2)),
+    box('trak',
+      full('tkhd',0,3,u32(0),u32(0),u32(1),u32(0),u32(movieDur),u32(0),u32(0),u16(0),u16(0),u16(0),u16(0),matrix,u32(width<<16),u32(height<<16)),
+      box('mdia',
+        full('mdhd',0,0,u32(0),u32(0),u32(timescale),u32(dur),u16(0x55C4),u16(0)),
+        full('hdlr',0,0,u32(0),enc.encode('vide'),u32(0),u32(0),u32(0),enc.encode('VideoHandler\0')),
+        box('minf',
+          full('vmhd',0,1,u16(0),u16(0),u16(0),u16(0)),
+          box('dinf',full('dref',0,0,u32(1),full('url ',0,1))),
+          box('stbl',
+            full('stsd',0,0,u32(1),entry),
+            full('stts',0,0,u32(1),u32(N),u32(delta)),
+            full('stss',0,0,u32(keys.length),...keys.map(u32)),
+            full('stsc',0,0,u32(1),u32(1),u32(N),u32(1)),
+            full('stsz',0,0,u32(0),u32(N),...samples.map(s=>u32(s.data.length))),
+            full('stco',0,0,u32(1),u32(off)))))));
+  const moovLen=moovFor(0).length, moov=moovFor(ftyp.length+moovLen+8);
+  return new Blob([ftyp,moov,u32(total+8),enc.encode('mdat'),...samples.map(s=>s.data)],{type:'video/mp4'});
+}
+
+
+
+const FD = '"Zilla Slab", serif', FB = F_BODY, FM = F_MONO, NAME = '#F2C96B', NUM = '#F4F1E8';
+const EXW = 1280, EXH = 720, EXS = { x: 16, y: 80, w: 944, h: 612 }, EXC = { x: 972, y: 80, w: 292, h: 612 }, EXSOLO = { x: 16, y: 80, w: 1248, h: 612 };
+let capturing = false, xSaved = null; const xStat = $('expStatus'), fmtMB = b => (b / 1048576).toFixed(b < 1048576 ? 2 : 1) + ' MB', tick = () => new Promise(r => setTimeout(r, 0));
+const TAB_NAME = { wind: 'Wind', surge: 'Storm surge', rain: 'Rain' }, GROUND = { 60: 'woods', 80: 'suburb', 92: 'city' };
+function stampLine() {
+  if (S.tab === 'wind') { const wn = windNow(), k = catOf(S.v); return 'Wind · ' + S.v + ' mph ' + (S.mode === 'passage' ? 'peak ' : '') + 'sustained (' + (k ? k[1] : 'below tropical storm') + ')' + (S.view === 'street' ? ' · 15 homes' : '') + (S.mode === 'passage' ? ' · storm passage, ' + (passHours() < 0 ? '−' : '+') + Math.abs(passHours()).toFixed(1) + ' h from the eye' : ''); }
+  if (S.tab === 'surge') return 'Storm surge · peak wind ' + SG.v + ' mph · strongest winds ' + SG.R + ' mi out · moving ' + SG.U + ' mph · shelf ' + SG.L + ' mi · ' + (sHours() < 0 ? Math.abs(sHours()).toFixed(1) + ' h before landfall' : sHours().toFixed(1) + ' h after landfall');
+  return 'Rain · moving ' + RG.U + ' mph · rain shield ' + RG.W + ' mi · ' + RG.rate.toFixed(1) + ' in/h average · ' + GROUND[RG.cn] + ' · hour ' + Math.round(rIdx() * RS.dt);
+}
+const CREDIT = { wind: 'Loads: ASCE 7. Damage: Enhanced Fujita scale damage indicators (Texas Tech, 2006).', surge: 'Simple wind-setup model. Waves: ASCE 7. Flood damage: USACE EGM 04-01. Not to scale left to right.', rain: 'Runoff: NRCS curve number. River level: Manning\'s equation. Flood damage: USACE EGM 04-01. Not to scale left to right.' };
+function cardModel() {                           // read the live card so the export always matches it
+  const pane = $(S.tab === 'wind' ? 'cardWind' : S.tab === 'surge' ? 'cardSurge' : 'cardRain'), out = [];
+  const walk = el => { for (const e of el.children) { if (e.hidden) continue;
+    if (e.classList.contains('cc-kv')) out.push({ l: e.querySelector('.cc-kv-l').textContent, v: e.querySelector('.cc-kv-v').textContent, minor: e.classList.contains('cc-kv-minor'), long: e.classList.contains('kv-long') });
+    else if (e.classList.contains('cc-kv-tt-h')) out.push({ h: e.querySelector('b').textContent, note: e.querySelector('i') ? e.querySelector('i').textContent : '' });
+    else if (e.classList.contains('cc-kv-tt')) { const n = getComputedStyle(e).gridTemplateColumns.split(' ').length, cells = [...e.children].map(d => ({ t: d.textContent, name: d.classList.contains('cc-kv-rh') || d.classList.contains('cc-kv-th'), minor: d.classList.contains('cc-kv-minor'), sw: d.querySelector('span[style]') ? d.querySelector('span[style]').style.background : '' })); out.push({ tt: cells, n }); }
+    else walk(e); } };
+  walk(pane); return out;
+}
+function drawCardCanvas(c, L) {
+  rr(c, L.x, L.y, L.w, L.h, 8); c.fillStyle = '#262B27'; c.fill(); c.strokeStyle = 'rgba(232,228,217,0.16)'; c.lineWidth = 1; c.stroke();
+  const X0 = L.x + 14, X1 = L.x + L.w - 14; let y = L.y + 8; c.textBaseline = 'middle';
+  const rule = () => { c.fillStyle = 'rgba(232,228,217,0.14)'; c.fillRect(X0, y, X1 - X0, 1); };
+  const fit = (t, maxW, size, w, f) => { let z = size; while (z > 10 && tw(c, t, z, w, f) > maxW) z -= .5; c.font = w + ' ' + z + 'px ' + f; };
+  for (const r of cardModel()) {
+    if (r.tt) { const cw = r.n === 2 ? 0 : 76, rows = r.tt.length / r.n;
+      for (let i = 0; i < rows; i++) { const row = r.tt.slice(i * r.n, (i + 1) * r.n); let x = X0;
+        if (row[0].sw) { c.fillStyle = row[0].sw; c.fillRect(x, y + 7, 11, 11); x += 19; }
+        c.textAlign = 'left'; c.fillStyle = NAME; fit(row[0].t, X1 - x - (r.n - 1) * 80, 16, 700, FB); c.fillText(row[0].t, x, y + 13);
+        for (let k = 1; k < r.n; k++) { const cell = row[k], xr = X1 - (r.n - 1 - k) * (cw || 0); c.textAlign = 'right'; c.fillStyle = cell.name ? NAME : cell.minor ? '#A6A499' : NUM; fit(cell.t, r.n === 2 ? 150 : 84, 16, 700, cell.name ? FB : FM); c.fillText(cell.t, r.n === 2 ? X1 : X1 - (r.n - 1 - k) * 88, y + 13); }
+        y += 25; rule(); }
+      y += 2; continue; }
+    if (r.h != null) { y += 6; c.textAlign = 'left'; c.fillStyle = NAME; c.font = '700 16px ' + FB; c.fillText(r.h, X0, y + 12); if (r.note) { c.textAlign = 'right'; c.fillStyle = '#A6A499'; c.font = '400 13px ' + FM; c.fillText(r.note, X1, y + 12); } y += 26; rule(); continue; }
+    c.textAlign = 'right'; c.fillStyle = r.minor ? '#A6A499' : NUM; c.font = '700 ' + (r.minor ? 16 : r.long ? 18 : 20) + 'px ' + FM; const vw = c.measureText(r.v).width; c.fillText(r.v, X1, y + 16);
+    c.textAlign = 'left'; c.fillStyle = NAME; fit(r.l, X1 - X0 - vw - 10, 16, 700, FB); c.fillText(r.l, X0, y + 16); y += 32; rule();
+  }
+  c.textBaseline = 'alphabetic';
+}
+let offS = null, offG = null;
+function renderStage(Lr, s, dt) {                 // draw the live scene and chart into off-screen canvases at a fixed size
+  if (!offS) { offS = document.createElement('canvas'); offG = document.createElement('canvas'); }
+  const hS = Math.round(Lr.h * .66), hG = Lr.h - hS, sz = (cv, w, h) => { if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } };
+  sz(offS, Math.round(Lr.w * s), Math.round(hS * s)); sz(offG, Math.round(Lr.w * s), Math.round(hG * s));
+  const keep = [cx, gx, SW, SH, GW, GH, dpr, W];
+  cx = offS.getContext('2d'); gx = offG.getContext('2d'); SW = GW = Lr.w; SH = hS; GH = hG; dpr = s;
+  try { if (S.tab === 'wind') draw(dt); else if (S.tab === 'surge') drawSurge(dt); else drawRainTab(dt); }
+  finally { [cx, gx, SW, SH, GW, GH, dpr, W] = keep; }
+  return hS;
+}
+function compose(oc, s, what, dt) {
+  oc.setTransform(s, 0, 0, s, 0, 0); oc.fillStyle = '#1E2320'; oc.fillRect(0, 0, EXW, EXH); oc.fillStyle = '#3CA3AE'; oc.fillRect(0, 0, EXW, 3);
+  oc.textAlign = 'left'; oc.textBaseline = 'alphabetic'; oc.fillStyle = '#E8E4D9'; oc.font = '700 26px ' + FD; oc.fillText('Hurricane Hazards', 16, 38);
+  oc.fillStyle = '#A6A499'; oc.font = '500 15px ' + FB; oc.fillText(stampLine(), 16, 62);
+  oc.textAlign = 'right'; oc.fillStyle = '#948F82'; oc.font = '700 13px ' + FM; oc.fillText('contextclimate.io', EXW - 16, 38);
+  const Lr = what === 'stage' ? EXSOLO : EXS, hS = renderStage(Lr, s, dt || 0);
+  oc.save(); rr(oc, Lr.x, Lr.y, Lr.w, Lr.h, 6); oc.clip(); oc.drawImage(offS, Lr.x, Lr.y, Lr.w, hS); oc.drawImage(offG, Lr.x, Lr.y + hS, Lr.w, Lr.h - hS); oc.restore();
+  if (what !== 'stage') drawCardCanvas(oc, EXC);
+  oc.textAlign = 'left'; oc.fillStyle = '#948F82'; oc.font = '400 12px ' + FB; oc.fillText(CREDIT[S.tab], 16, EXH - 10);
+  oc.fillStyle = '#3CA3AE'; oc.fillRect(0, EXH - 2, EXW, 2);
+}
+const slug = () => 'hurricane-hazards_' + (S.tab === 'wind' ? 'wind-' + (S.mode === 'passage' ? 'passage-' : '') + S.v + 'mph' : S.tab === 'surge' ? 'surge-' + SG.v + 'mph' : 'rain-' + RG.U + 'mph');
+function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+function beginCapture() { capturing = true; document.body.classList.add('capturing'); $('xbtn').disabled = true; xSaved = { tt: S.tt, st: SG.tt, rt: RG.tt, time: S.time, parts: parts.slice() }; S.playing = SG.playing = RG.playing = false; }
+function endCapture(msg) { S.tt = xSaved.tt; SG.tt = xSaved.st; RG.tt = xSaved.rt; S.time = xSaved.time; parts = xSaved.parts; capturing = false; document.body.classList.remove('capturing'); $('xbtn').disabled = false; xStat.textContent = msg || ''; if (S.tab === 'wind') { for (const o of allObjs()) { o.cnt = null; } syncUI(); } else if (S.tab === 'surge') surgeUI(); else rainUI(); }
+function exportPNG(what) {
+  if (capturing) return; beginCapture(); const c = document.createElement('canvas'), oc = c.getContext('2d');
+  try { if (what === 'card') { const z = 3.2; c.width = 960; c.height = Math.round(612 * z); oc.setTransform(z, 0, 0, z, 0, 0); oc.fillStyle = '#1E2320'; oc.fillRect(0, 0, 300, 612); drawCardCanvas(oc, { x: 0, y: 0, w: 300, h: 612 }); }
+    else { c.width = EXW * 2; c.height = EXH * 2; compose(oc, 2, what, 0); }
+    c.toBlob(b => { saveBlob(b, slug() + (what === 'whole' ? '' : '_' + (what === 'stage' ? 'view' : what)) + '.png'); endCapture('PNG saved · ' + fmtMB(b.size)); }, 'image/png'); }
+  catch (e) { console.error(e); endCapture('PNG export failed'); }
+}
+const animated = () => S.tab !== 'wind' || S.mode === 'passage';
+async function runPlan(fps, secs, onFrame) {      // step the storm from start to finish (or loop a steady wind)
+  const n = Math.round(fps * secs), hold = Math.round(fps * 1.2), t0 = S.time; let k = 0;
+  if (S.tab === 'wind') { parts = []; if (S.mode === 'passage') { S.tt = 0; for (const o of allObjs()) { o.p = 0; o.fall = 0; o.cnt = null; if (o.type === 'house') { o.gar = 0; o.por = 0; } } } }
+  for (let i = 0; i < n + hold; i++) { const u = Math.min(1, i / (n - 1));
+    if (S.tab === 'surge') SG.tt = u; else if (S.tab === 'rain') RG.tt = u; else if (S.mode === 'passage') S.tt = u;
+    S.time = t0 + i / fps; if (S.tab === 'wind') syncRead(); else if (S.tab === 'surge') surgeRead(); else rainRead();
+    if (await onFrame(k++, 1 / fps) === false) return k; }
+  return k;
+}
+const planSecs = () => animated() ? 12 : 4;
+async function exportGIF() {
+  if (capturing) return; beginCapture();
+  try { const GWd = 960, s = GWd / EXW, GHt = Math.round(EXH * s), FPS = 10;
+    const c = document.createElement('canvas'); c.width = GWd; c.height = GHt; const cc = c.getContext('2d', { willReadFrequently: true }), samples = [];
+    await runPlan(FPS, planSecs(), async (k, dt) => { if (k % 6 === 0) { compose(cc, s, 'whole', dt * 6); samples.push(cc.getImageData(0, 0, GWd, GHt).data); xStat.textContent = 'Sampling ' + (k + 1); await tick(); } });
+    xStat.textContent = 'Building palette…'; await tick();
+    const { pal, lut } = buildPalette(samples); samples.length = 0; const frames = []; let prev = null;
+    const n = await runPlan(FPS, planSecs(), async (k, dt) => {
+      compose(cc, s, 'whole', dt); const d = cc.getImageData(0, 0, GWd, GHt).data, idx = new Uint8Array(GWd * GHt);
+      for (let y = 0, j = 0; y < GHt; y++) { const brow = (y & 3) << 2; for (let x = 0; x < GWd; x++, j++) { const i = j << 2, o = BAYER[brow | (x & 3)];
+        const r = Math.max(0, Math.min(255, d[i] + o)), g = Math.max(0, Math.min(255, d[i + 1] + o)), b = Math.max(0, Math.min(255, d[i + 2] + o)); idx[j] = lut[((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)]; } }
+      const delay = Math.round(100 / FPS);
+      if (!prev) frames.push({ x: 0, y: 0, w: GWd, h: GHt, idx, delay });
+      else { let x0 = GWd, y0 = GHt, x1 = -1, y1 = -1; for (let y = 0; y < GHt; y++) { const r = y * GWd; for (let x = 0; x < GWd; x++) if (idx[r + x] !== prev[r + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+        if (x1 < 0) frames[frames.length - 1].delay += delay;
+        else { const w = x1 - x0 + 1, h = y1 - y0 + 1, sub = new Uint8Array(w * h); for (let y = 0; y < h; y++) { const r = (y0 + y) * GWd + x0; for (let x = 0; x < w; x++) { const v = idx[r + x]; sub[y * w + x] = v === prev[r + x] ? 255 : v; } } frames.push({ x: x0, y: y0, w, h, idx: sub, delay }); } }
+      prev = idx; if (k % 4 === 0) { xStat.textContent = 'Encoding frame ' + (k + 1); await tick(); } });
+    frames[frames.length - 1].delay += 150;
+    const blob = gifFile(GWd, GHt, pal, frames); saveBlob(blob, slug() + '.gif'); endCapture('GIF saved · ' + fmtMB(blob.size) + ' · ' + n + ' frames');
+  } catch (e) { console.error(e); endCapture('GIF export failed'); }
+}
+async function exportMP4() {
+  if (capturing) return;
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') { xStat.textContent = 'MP4 export needs an up-to-date Chrome'; return; }
+  const Wv = 1920, Hv = 1080, FPS = 30, s = Wv / EXW;
+  const cands = [['avc1.640028', 'avc'], ['avc1.4d0028', 'avc'], ['avc1.42e028', 'avc'], ['vp09.00.40.08', 'vp9']]; let pick = null;
+  for (const [codec, kind] of cands) { const cfg = { codec, width: Wv, height: Hv, bitrate: kind === 'avc' ? 8e6 : 6e6, framerate: FPS }; if (kind === 'avc') cfg.avc = { format: 'avc' };
+    try { const r = await VideoEncoder.isConfigSupported(cfg); if (r.supported) { pick = { cfg, kind, codec }; break; } } catch (e) {} }
+  if (!pick) { xStat.textContent = 'This browser can’t encode MP4 video'; return; }
+  beginCapture();
+  try { const samples = []; let desc = null, err = null;
+    const enc = new VideoEncoder({ output: (chunk, meta) => { const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); samples.push({ data: b, key: chunk.type === 'key', ts: chunk.timestamp });
+        const d = meta && meta.decoderConfig && meta.decoderConfig.description; if (d && !desc) desc = new Uint8Array(d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d); }, error: e => { err = e; } });
+    enc.configure(pick.cfg);
+    const c = document.createElement('canvas'); c.width = Wv; c.height = Hv; const cc = c.getContext('2d');
+    await runPlan(FPS, planSecs(), async (k, dt) => { if (err) throw err; compose(cc, s, 'whole', dt);
+      const vf = new VideoFrame(c, { timestamp: Math.round(k * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(vf, { keyFrame: k % 60 === 0 }); vf.close();
+      while (enc.encodeQueueSize > 4) await new Promise(r => setTimeout(r, 4)); if (k % 8 === 0) { xStat.textContent = 'Rendering frame ' + (k + 1); await tick(); } });
+    xStat.textContent = 'Finishing video…'; await enc.flush(); enc.close(); if (err) throw err;
+    if (pick.kind === 'avc' && !desc) throw new Error('encoder gave no avcC');
+    const blob = mp4Mux({ kind: pick.kind, codec: pick.codec, width: Wv, height: Hv, timescale: FPS * 100, delta: 100, samples, desc });
+    saveBlob(blob, slug() + '.mp4'); endCapture('MP4 saved · ' + fmtMB(blob.size));
+  } catch (e) { console.error(e); endCapture('MP4 export failed'); }
+}
+const xbtn = $('xbtn'), xmenu = $('xmenu');
+function buildExportMenu() { const an = S.tab === 'wind' ? (S.mode === 'passage' ? 'Storm passage' : 'This wind, 4 s') : S.tab === 'surge' ? 'The whole storm' : 'The whole storm';
+  xmenu.innerHTML = `<button data-x="whole">PNG &middot; Whole tool <span>2560&times;1440</span></button><button data-x="stage">PNG &middot; Scene and chart <span>2560&times;1440</span></button><button data-x="card">PNG &middot; Readout card <span>960&times;1958</span></button><hr><button data-x="gif">GIF &middot; ${an} <span>960&times;540</span></button><button data-x="mp4">MP4 &middot; ${an} <span>1920&times;1080</span></button>`;
+  xmenu.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => { setMenu(false); const x = b.dataset.x; if (x === 'gif') exportGIF(); else if (x === 'mp4') exportMP4(); else exportPNG(x); })); }
+function setMenu(open) { if (open) buildExportMenu(); xmenu.classList.toggle('open', open); xbtn.setAttribute('aria-expanded', open); }
+xbtn.addEventListener('click', e => { e.stopPropagation(); setMenu(!xmenu.classList.contains('open')); });
+document.addEventListener('click', e => { if (!xmenu.contains(e.target)) setMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+
 function mkBands(bEl, lEl) {
   const span = VMAX - VMIN; let hb = '', hl = '';
   hb += `<i style="width:0%;background:#56635E"></i>`;
@@ -1173,6 +1430,7 @@ for (const [k, key, el] of [['rv', 'v', 'rvR'], ['rU', 'U', 'rU'], ['rW', 'W', '
 if (q.get('cn')) RG.cn = +q.get('cn');
 if (q.get('tab') === 'rain') { setTab('rain'); if (q.get('rt') != null) { RG.tt = clamp(+q.get('rt'), 0, 1); rainUI(); } }
 if (q.get('tab') === 'surge') { setTab('surge'); if (q.get('st') != null) { SG.tt = clamp(+q.get('st'), 0, 1); surgeUI(); } }
+window.__hw.exp = { exportPNG, exportGIF, exportMP4, compose, cardModel }; window.__hw.capturing = () => capturing;
 window.__hw.RG = RG; window.__hw.rain = () => RS; window.__hw.riverQ = riverQ;
 window.__hw.SG = SG; window.__hw.surge = () => SS;
 requestAnimationFrame(frame);
