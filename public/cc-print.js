@@ -1,0 +1,142 @@
+/* ContextClimate — shared black & white PDF printing (cc-print.js)
+ *
+ * Load after the tool's own d3 scripts:  <script src="cc-print.js"></script>
+ * Styles live in core-sample-tools.css ("Print PDF" section).
+ *
+ * CCPrint.mount({...})     adds the "⎙ Print PDF" header button + options panel
+ * CCPrint.ready()          loads jsPDF and the embedded fonts (mount calls it for you)
+ * CCPrint.doc(orient)      new letter-size jsPDF document in points, fonts registered
+ * Drawing helpers: page, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside,
+ *   hatch, shape, legend, table, kv, geoBase, fit.  Colors: CCPrint.K / S / M / L.
+ */
+(function(){
+'use strict';
+const LIB='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+const FONTS=[['PublicSans-Regular.ttf','PublicSans','normal'],['PublicSans-Bold.ttf','PublicSans','bold'],['ZillaSlab-Bold.ttf','ZillaSlab','bold'],
+  ['CourierPrime-Regular.ttf','CourierPrime','normal'],['CourierPrime-Bold.ttf','CourierPrime','bold']];
+const K='#111111', S='#555555', M='#8a8a8a', L='#c4c4c4';
+let libP=null, fontData=null;
+
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load '+src)); document.head.appendChild(s); }); }
+function ab2b64(buf){ const u=new Uint8Array(buf); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
+async function ready(fontDir){ fontDir=fontDir||'fonts/pdf/';
+  if(!window.jspdf){ if(!libP) libP=loadScript(LIB); await libP; }
+  if(!fontData){ const d={}; await Promise.all(FONTS.map(async f=>{ const r=await fetch(fontDir+f[0]); if(!r.ok) throw new Error('font '+f[0]); d[f[0]]=ab2b64(await r.arrayBuffer()); })); fontData=d; } }
+function doc(orient){ const d=new window.jspdf.jsPDF({unit:'pt',format:'letter',orientation:orient||'l',compress:true});
+  for(const f of FONTS){ d.addFileToVFS(f[0],fontData[f[0]]); d.addFont(f[0],f[1],f[2]); } d.setLineJoin('round'); return d; }
+
+/* ── text ── */
+function text(d,s,x,y,o){ o=o||{}; d.setFont(o.f||'PublicSans',o.b?'bold':'normal'); d.setFontSize(o.s||9); d.setTextColor(o.c||K); d.text(String(s),x,y,{align:o.a||'left',baseline:'alphabetic'}); }
+function textW(d,s,o){ o=o||{}; d.setFont(o.f||'PublicSans',o.b?'bold':'normal'); d.setFontSize(o.s||9); return d.getTextWidth(String(s)); }
+function knock(d,s,x,y,o){ o=o||{}; const w=textW(d,s,o), h=o.s||9, x0=o.a==='center'?x-w/2:o.a==='right'?x-w:x; d.setFillColor('#ffffff'); d.rect(x0-1.6,y-h*0.78,w+3.2,h*1.02,'F'); text(d,s,x,y,o); }
+
+/* ── pens and paths ── */
+function pen(d,o){ if(o.w!=null) d.setLineWidth(o.w); if(o.c) d.setDrawColor(o.c); d.setLineDashPattern(o.dash||[],0); if(o.cap) d.setLineCap(o.cap); }
+function geoCtx(d){ return {moveTo:(x,y)=>d.moveTo(x,y), lineTo:(x,y)=>d.lineTo(x,y), closePath:()=>d.close(), arc:()=>{}, beginPath:()=>{}}; }
+function ringsPath(d,p,polys){ for(const poly of polys) for(const ring of poly){ ring.forEach((ll,i)=>{ const q=p(ll); if(i) d.lineTo(q[0],q[1]); else d.moveTo(q[0],q[1]); }); d.close(); } }
+function rectPath(d,F){ d.moveTo(F.x,F.y); d.lineTo(F.x+F.w,F.y); d.lineTo(F.x+F.w,F.y+F.h); d.lineTo(F.x,F.y+F.h); d.close(); }
+function clipRect(d,F){ d.saveGraphicsState(); rectPath(d,F); d.clip(); d.discardPath(); }
+/* clip to the frame minus a geometry (e.g. ocean = frame minus land); restore with d.restoreGraphicsState() */
+function clipOutside(d,F,p,geo){ d.saveGraphicsState(); rectPath(d,F); d3.geoPath(p,geoCtx(d))(geo); d.clipEvenOdd(); d.discardPath(); }
+
+/* ── hatching: level 0 sparse, 1 dense, 2 crosshatch (call inside a clip; levels accumulate) ── */
+function hatchLines(d,F,dir,space,off){ const ext=F.w+F.h; d.setLineDashPattern([],0);
+  for(let c=-ext+(off||0);c<ext;c+=space){ if(dir>0){ d.moveTo(F.x+c,F.y+F.h); d.lineTo(F.x+c+F.h,F.y); } else { d.moveTo(F.x+c,F.y); d.lineTo(F.x+c+F.h,F.y+F.h); } } d.stroke(); }
+function hatch(d,F,level){ pen(d,{w:0.35,c:'#606060'}); if(level===0) hatchLines(d,F,1,7,0); else if(level===1) hatchLines(d,F,1,7,3.5); else hatchLines(d,F,-1,3.5,0); }
+
+/* ── point shapes: 0 circle, 1 square, 2 triangle, 3 ring ── */
+function shape(d,kind,x,y,r,filled){ d.setDrawColor(K); d.setLineWidth(0.6); d.setFillColor(filled===false?'#ffffff':K);
+  if(kind===0) d.circle(x,y,r,'FD'); else if(kind===1) d.rect(x-r*0.9,y-r*0.9,r*1.8,r*1.8,'FD');
+  else if(kind===2){ d.moveTo(x,y-r*1.15); d.lineTo(x+r*1.05,y+r*0.75); d.lineTo(x-r*1.05,y+r*0.75); d.close(); d.fillStroke(); }
+  else { d.setFillColor('#ffffff'); d.circle(x,y,r,'FD'); } }
+
+/* ── legend: one flowing row; items {label:true,t} {line:w,dash,num,sw,t} {hatch:level,sw,t} {arrow:true,t} {circle:'17',t} {shape:k,t} {fill:'#ddd',t} {dashCircle:true,t} ── */
+function legend(d,x,y,maxW,items){ let cx=x, cy=y; const gap=14;
+  for(const it of items){ const tw=textW(d,it.t,{s:8}), sw=it.label?0:(it.sw||22), w=sw+(sw?5:0)+tw;
+    if(cx+w>x+maxW&&cx>x){ cx=x; cy+=13; }
+    if(it.line){ d.moveTo(cx,cy-2.8); d.lineTo(cx+sw,cy-2.8); pen(d,{w:it.line,c:K,dash:it.dash||[]}); d.stroke(); d.setLineDashPattern([],0); if(it.num) knock(d,it.num,cx+sw/2,cy-0.4,{f:'CourierPrime',b:true,s:7,a:'center'}); }
+    else if(it.hatch!=null){ const B={x:cx,y:cy-8,w:sw,h:9}; d.saveGraphicsState(); rectPath(d,B); d.clip(); d.discardPath(); for(let k=0;k<=it.hatch;k++) hatch(d,B,k); d.restoreGraphicsState(); pen(d,{w:0.5,c:K}); d.rect(B.x,B.y,B.w,B.h,'S'); }
+    else if(it.arrow){ d.moveTo(cx,cy-2.8); d.lineTo(cx+sw-6,cy-2.8); pen(d,{w:1.15,c:K}); d.stroke(); d.setFillColor(K); d.moveTo(cx+sw,cy-2.8); d.lineTo(cx+sw-7,cy-6.6); d.lineTo(cx+sw-5,cy-2.8); d.lineTo(cx+sw-7,cy+1); d.close(); d.fill(); }
+    else if(it.circle){ d.setFillColor('#ffffff'); d.setDrawColor(K); d.setLineWidth(0.6); d.circle(cx+sw/2,cy-3,5.6,'FD'); text(d,it.circle,cx+sw/2,cy-0.6,{f:'CourierPrime',b:true,s:7,a:'center'}); }
+    else if(it.shape!=null) shape(d,it.shape,cx+sw/2,cy-3,2.8,it.shape<3);
+    else if(it.dashCircle){ d.setDrawColor(K); d.setLineWidth(0.9); d.setLineDashPattern([3,2],0); d.circle(cx+sw/2,cy-3,6,'S'); d.setLineDashPattern([],0); }
+    else if(it.fill){ d.setFillColor(it.fill); d.rect(cx,cy-8,sw,9,'F'); }
+    text(d,it.t,cx+sw+(sw?5:0),cy,{s:8,b:!!it.label,c:it.label?K:'#222222'}); cx+=w+gap; }
+  return cy; }
+
+/* ── table: head [..] or null; rows [[..]] or [{cells,sel,shape}]; al 'lrr'; o {cw:[relative widths], rh, fs} ── */
+function table(d,x,y,w,head,rows,al,o){ o=o||{}; const rh=o.rh||11, fs=o.fs||7.8, cw=o.cw||head.map(()=>1); let yy=y;
+  const colX=[]; let acc=0; cw.forEach(c=>{ colX.push(acc); acc+=c; }); const sc=w/acc;
+  const cell=(t,i,yb,b,f)=>{ const xl=x+colX[i]*sc, wc=cw[i]*sc, r=al[i]==='r'; let s=String(t); while(s.length>2&&textW(d,s,{s:fs,b,f})>wc-3) s=s.slice(0,-2)+'…';
+    text(d,s,r?xl+wc-1:xl+1,yb,{s:fs,b,f,a:r?'right':'left'}); };
+  if(head){ head.forEach((h,i)=>cell(h,i,yy+fs,true)); yy+=rh+1; pen(d,{w:0.6,c:K}); d.moveTo(x,yy-2.5); d.lineTo(x+w,yy-2.5); d.stroke(); }
+  rows.forEach(r=>{ if(r.sel){ d.setFillColor('#e4e4e4'); d.rect(x,yy-2,w,rh,'F'); } (r.cells||r).forEach((t,i)=>cell(t,i,yy+fs,false,i>0?'CourierPrime':'PublicSans'));
+    if(r.shape!=null) shape(d,r.shape,x-5,yy+fs-2.6,2.2,r.shape<3); yy+=rh; pen(d,{w:0.25,c:L}); d.moveTo(x,yy-2); d.lineTo(x+w,yy-2); d.stroke(); });
+  return yy; }
+function kv(d,x,y,w,k,v){ text(d,k,x,y,{s:8.6,b:true}); text(d,v,x+w,y,{f:'CourierPrime',b:true,s:10,a:'right'}); pen(d,{w:0.3,c:L}); d.moveTo(x,y+4.5); d.lineTo(x+w,y+4.5); d.stroke(); return y+15; }
+
+/* ── page frame: title, subtitle, site, rule, footer source; "Teacher copy" tag ── */
+function page(d,W,H,o){ text(d,o.title,36,50,{f:'ZillaSlab',b:true,s:18}); text(d,o.sub||'',36,65,{s:9.5,c:S});
+  text(d,'contextclimate.io',W-36,50,{f:'CourierPrime',b:true,s:8,c:S,a:'right'});
+  if(o.teacher){ const t='TEACHER COPY', w=textW(d,t,{s:8,b:true}); pen(d,{w:0.8,c:K}); d.rect(W-36-w-10,56,w+10,13,'S'); text(d,t,W-36-5,65.5,{s:8,b:true,a:'right'}); }
+  pen(d,{w:0.6,c:K}); d.moveTo(36,74); d.lineTo(W-36,74); d.stroke();
+  if(o.src){ d.setFont('PublicSans','normal'); d.setFontSize(7.2); const ls=d.splitTextToSize(o.src,W-72); ls.forEach((l,i)=>text(d,l,36,H-30+i*9-(ls.length-1)*9,{s:7.2,c:S})); } }
+
+/* ── map frame helpers ── */
+/* largest box with aspect a inside (x,y,w,h), top-left aligned */
+function fit(a,x,y,w,h){ let fw=w, fh=w/a; if(fh>h){ fh=h; fw=h*a; } return {x,y,w:fw,h:fh}; }
+/* grid, borders, coast, frame and edge labels. base {land,lakes,admin0,admin1}; praw = projection without clipExtent */
+function geoBase(d,F,p,praw,base,o){ o=o||{}; const step=o.step||10, lab=o.labStep||step, path=d3.geoPath(p,geoCtx(d)), LO=o.lon||[-180,180], LA=o.lat||[-80,85];
+  clipRect(d,F);
+  pen(d,{w:0.3,c:L}); for(let lo=Math.ceil(LO[0]/step)*step;lo<=LO[1];lo+=step) path({type:'LineString',coordinates:d3.range(LA[0],LA[1]+1,2).map(la=>[lo,la])});
+  for(let la=Math.ceil(LA[0]/step)*step;la<=LA[1];la+=step) path({type:'LineString',coordinates:d3.range(LO[0],LO[1]+1,2).map(lo=>[lo,la])}); d.stroke();
+  if(base.admin1){ pen(d,{w:0.25,c:'#9a9a9a'}); path(base.admin1); d.stroke(); }
+  if(base.admin0){ pen(d,{w:0.45,c:'#5a5a5a'}); path(base.admin0); d.stroke(); }
+  if(base.lakes){ pen(d,{w:0.4,c:K}); path(base.lakes); d.stroke(); }
+  pen(d,{w:0.65,c:K}); path(base.land); d.stroke();
+  d.restoreGraphicsState();
+  const ns=la=>la>=0?la+'°N':(-la)+'°S', ew=lo=>lo<=0?(-lo)+'°W':lo+'°E', mid=praw.invert([F.x+F.w/2,F.y+F.h/2]);
+  for(let la=Math.ceil(LA[0]/lab)*lab;la<=LA[1];la+=lab){ const q=praw([mid[0],la]); if(q[1]<F.y+4||q[1]>F.y+F.h-4) continue; text(d,ns(la),F.x-3,q[1]+2.6,{f:'CourierPrime',b:true,s:7.5,c:S,a:'right'}); }
+  for(let lo=Math.ceil(LO[0]/lab)*lab;lo<=LO[1];lo+=lab){ const q=praw([lo,mid[1]]); if(q[0]<F.x+8||q[0]>F.x+F.w-8) continue; text(d,ew(lo),q[0],F.y+F.h+9,{f:'CourierPrime',b:true,s:7.5,c:S,a:'center'}); }
+  pen(d,{w:0.8,c:K}); d.rect(F.x,F.y,F.w,F.h,'S'); }
+
+/* ── header button + options panel ──
+ * mount({ before: element the button goes in front of, status: element for messages,
+ *   pages:[{id,label,checked,show:()=>bool}], toggles:[{id,label,checked,show:()=>bool}], teacher:true|false,
+ *   filename:()=>'name.pdf', build: async (o)=>jsPDF doc, onStart, onEnd })
+ * o = { pages:[ids], teacher:bool, <toggle ids>:bool }.  Teacher copy is hidden with ?lab=1. */
+function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==='1';
+  const wrap=document.createElement('div'); wrap.className='cc-print-wrap';
+  const btn=document.createElement('button'); btn.className='cc-print-btn'; btn.type='button'; btn.setAttribute('aria-haspopup','true'); btn.setAttribute('aria-expanded','false'); btn.innerHTML='&#9113; Print PDF';
+  const pan=document.createElement('div'); pan.className='cc-print-panel'; pan.setAttribute('role','dialog'); pan.setAttribute('aria-label','Black and white PDF');
+  let html='<div class="cc-print-h">Black &amp; white PDF</div>';
+  if(cfg.teacher&&!lab) html+='<div class="cc-print-seg" role="group" aria-label="Copy"><button type="button" data-copy="s" class="on">Student copy</button><button type="button" data-copy="t">Teacher copy</button></div>';
+  html+='<div class="cc-print-g">Pages</div>'+cfg.pages.map(p=>`<label data-row="${p.id}"><input type="checkbox" data-p="${p.id}"${p.checked?' checked':''}> ${p.label}</label>`).join('');
+  if(cfg.toggles&&cfg.toggles.length) html+='<hr>'+cfg.toggles.map(t=>`<label data-row="${t.id}"><input type="checkbox" data-t="${t.id}"${t.checked?' checked':''}> ${t.label}</label>`).join('');
+  html+='<button type="button" class="cc-print-go">Download PDF</button>';
+  pan.innerHTML=html; wrap.appendChild(btn); wrap.appendChild(pan); cfg.before.parentNode.insertBefore(wrap,cfg.before);
+  let teacher=false, busy=false;
+  const go=pan.querySelector('.cc-print-go');
+  const sync=()=>{ for(const p of cfg.pages) pan.querySelector(`[data-row="${p.id}"]`).hidden=p.show?!p.show():false;
+    for(const t of (cfg.toggles||[])) pan.querySelector(`[data-row="${t.id}"]`).hidden=t.show?!t.show():false;
+    pan.querySelectorAll('[data-copy]').forEach(b=>b.classList.toggle('on',(b.dataset.copy==='t')===teacher));
+    go.disabled=busy||!cfg.pages.some(p=>(p.show?p.show():true)&&pan.querySelector(`[data-p="${p.id}"]`).checked); };
+  const setOpen=v=>{ pan.classList.toggle('open',v); btn.setAttribute('aria-expanded',v); if(v) sync(); };
+  btn.addEventListener('click',e=>{ e.stopPropagation(); setOpen(!pan.classList.contains('open')); });
+  pan.addEventListener('click',e=>{ e.stopPropagation(); const c=e.target.closest('[data-copy]'); if(c){ teacher=c.dataset.copy==='t'; sync(); } });
+  pan.addEventListener('change',sync);
+  document.addEventListener('click',e=>{ if(!wrap.contains(e.target)) setOpen(false); });
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') setOpen(false); });
+  go.addEventListener('click',async()=>{ const o={pages:cfg.pages.filter(p=>(p.show?p.show():true)&&pan.querySelector(`[data-p="${p.id}"]`).checked).map(p=>p.id), teacher:teacher&&!lab};
+    for(const t of (cfg.toggles||[])) o[t.id]=(t.show?t.show():true)&&pan.querySelector(`[data-t="${t.id}"]`).checked;
+    setOpen(false); busy=true; btn.disabled=true; if(cfg.onStart) cfg.onStart(); const st=cfg.status; if(st) st.textContent='Building PDF…';
+    try{ await ready(cfg.fontDir); const d=await cfg.build(o); const blob=d.output('blob'); save(blob,(cfg.filename?cfg.filename(o):'contextclimate')+(o.teacher?'_teacher':'')+'_bw.pdf');
+      if(st) st.textContent='PDF saved · '+(blob.size/1048576).toFixed(blob.size<1048576?2:1)+' MB'; lastBlob=blob; }
+    catch(err){ console.error(err); if(st) st.textContent='PDF export failed'; }
+    finally{ busy=false; btn.disabled=false; if(cfg.onEnd) cfg.onEnd(); } });
+  return {open:()=>setOpen(true), close:()=>setOpen(false), sync, button:btn, panel:pan}; }
+let lastBlob=null;
+function save(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
+
+window.CCPrint={K,S,M,L, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, mount, save, get lastBlob(){ return lastBlob; }};
+})();
