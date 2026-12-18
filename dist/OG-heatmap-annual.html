@@ -1,0 +1,2890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Annual Temperature Heatmap | ContextClimate</title>
+<link rel="stylesheet" href="core-sample-tools.css">
+<script src="station-roster.js"></script>
+<script src="hourly-qc.js"></script>
+<script src="hourly-archive.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --tool-accent: var(--accent-climate); /* Climatology Heatmaps section */
+    --gold: #FFD700; /* field selection — distinct from the mode switch */
+  }
+  [hidden] { display:none !important; }
+
+  /* ── Frame: the grid keeps its own width (≤ 1328 px, 21 px rows), so the
+     whole app is capped to it and the scene is only as tall as its content. ── */
+  .cc-app { max-width:1452px; margin:0 auto; }
+  .cc-app-main { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+  .cc-scene { align-self:start; max-height:100%; }
+  .cc-scene-head, .period-bar, .cc-scene-bar { flex-shrink:0; }
+  .cc-scene-stage { flex:0 1 auto; overflow:auto; }
+  .bar-sub { display:flex; align-items:baseline; gap:6px 16px; flex-wrap:wrap; }
+  .bar-src { margin-left:auto; font-family:var(--font-body); font-size:13px; color:var(--color-text-muted); white-space:nowrap; }
+
+  /* ── Top row ── */
+  .cc-app-top .cc-segmented-btn { font-size:13px; padding:10px 16px; }
+  .top-sel { font-family:var(--font-body); font-size:15px; font-weight:600; color:var(--color-text-primary); padding:8px 30px 8px 12px; }
+  #year-select { color:var(--tool-accent); min-width:92px; }
+  .exp { display:flex; gap:6px; }
+  .exp .cc-btn { padding:8px 12px; font-size:14px; font-weight:700; }
+
+  /* Station finder */
+  .finder-group { position:relative; flex:0 0 auto; display:flex; align-items:stretch; border:1px solid var(--color-border-hover); border-radius:var(--radius-md); background:var(--color-surface); transition:border-color .15s; }
+  .finder-group:focus-within { border-color:var(--tool-accent); }
+  .finder-group .search-icon { display:flex; align-items:center; padding-left:12px; color:var(--color-text-muted); font-size:16px; pointer-events:none; }
+  .finder-group .search-input { width:220px; background:transparent; border:none; border-radius:0; padding:9px 10px; color:var(--color-text-primary); font-family:var(--font-mono); font-size:15px; outline:none; }
+  .finder-group .search-input::placeholder { color:var(--color-text-muted); }
+  .finder-sep { width:1px; align-self:stretch; margin:7px 0; background:var(--color-border); }
+  .finder-group .locate-btn { border:none; border-radius:0; background:transparent; white-space:nowrap; font-size:14px; padding:6px 12px; color:var(--color-text-primary); }
+  .locate-btn.loading { opacity:.5; pointer-events:none; }
+  .dropdown { position:absolute; top:calc(100% + 4px); left:0; right:0; min-width:340px; background:var(--color-surface-2); border:1px solid var(--color-border); border-radius:var(--radius-md); max-height:300px; overflow-y:auto; z-index:300; display:none; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+  .dropdown.open { display:block; }
+  .d-item { padding:8px 12px; cursor:pointer; font-family:var(--font-mono); font-size:14px; display:flex; gap:10px; align-items:center; border-bottom:1px solid var(--color-border); transition:background .1s; }
+  .d-item:last-child { border-bottom:none; }
+  .d-item:hover, .d-item.hi { background:rgba(208,132,37,.18); }
+  .d-item .d-id { color:var(--tool-accent); font-weight:700; width:46px; flex-shrink:0; }
+  .d-item .d-name { color:var(--color-text-primary); flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .d-item .d-st { color:var(--color-text-muted); font-size:13px; width:22px; text-align:right; }
+  .d-item .d-dist { color:var(--tool-accent); font-size:12px; width:46px; flex-shrink:0; text-align:right; }
+
+  /* ── Scene head: station + period, readouts, legend ── */
+  .hm-heading { font-family:var(--font-display); font-weight:700; font-size:22px; line-height:1.15; color:var(--color-text-primary); white-space:nowrap; }
+  .hm-period { font-family:var(--font-mono); font-size:15px; color:var(--color-text-secondary); white-space:nowrap; }
+  .live-dot { font-size:11px; color:var(--accent-live); animation:livepulse 2s ease-in-out infinite; }
+  @keyframes livepulse { 0%,100%{opacity:1} 50%{opacity:0.2} }
+  .ro-row { display:flex; align-items:baseline; gap:4px 18px; flex-wrap:wrap; margin-left:10px; }
+  .roh { display:flex; align-items:baseline; gap:7px; white-space:nowrap; }
+  .roh .cc-stat-label { font-family:var(--font-mono); font-size:12px; letter-spacing:.07em; text-transform:uppercase; color:var(--color-text-secondary); }
+  .roh .cc-stat-value { font-family:var(--font-display); font-weight:700; font-size:26px; line-height:1.1; color:var(--color-text-primary); }
+  .roh .cc-stat-note { font-family:var(--font-mono); font-size:12px; color:var(--color-text-secondary); }
+  .legend-row { display:flex; align-items:center; gap:8px; margin-left:auto; }
+  .legend-end { font-family:var(--font-mono); font-size:14px; font-weight:700; color:var(--color-text-secondary); white-space:nowrap; }
+  #legend-canvas { border-radius:var(--radius-sm); border:1px solid var(--color-border); display:block; width:220px; height:14px; }
+  .legend-key { display:none; align-items:center; gap:6px; font-family:var(--font-mono); font-size:14px; font-weight:700; color:var(--color-text-secondary); white-space:nowrap; margin-left:12px; }
+  .legend-key.on { display:inline-flex; }
+  .legend-swatch { width:14px; height:14px; border-radius:var(--radius-sm); border:1px solid var(--color-border); background:#58544D; }
+
+  /* ── Period bar (Multi-Year Avg / Compare Years) ── */
+  .period-bar { display:none; align-items:center; flex-wrap:wrap; gap:8px 10px; padding:8px 14px; border-bottom:1px solid var(--color-border); }
+  .period-bar.on { display:flex; }
+  .pb-grp { display:flex; align-items:center; flex-wrap:wrap; gap:6px 8px; }
+  .pb-l { font-family:var(--font-mono); font-size:12px; letter-spacing:.07em; text-transform:uppercase; color:var(--color-text-secondary); }
+  .pb-sep { width:1px; align-self:stretch; background:var(--color-border); margin:2px 4px; }
+  .period-bar .cc-select { font-family:var(--font-body); font-size:15px; font-weight:600; color:var(--color-text-primary); padding:6px 26px 6px 10px; }
+  .period-bar .cc-btn { padding:6px 10px; font-size:14px; color:var(--color-text-primary); }
+  .period-bar .cc-btn.primary { color:var(--color-bg); }
+
+  /* ── Heatmap stage ── */
+  .hm { padding:6px 14px 6px 8px; }
+  .heatmap-inner { display:flex; align-items:flex-start; }
+  .hour-labels { flex-shrink:0; width:76px; display:flex; flex-direction:column; }
+  .hour-labels-spacer { height:28px; flex-shrink:0; }
+  .hour-label {
+    font-family:var(--font-mono); font-size:14px; font-weight:700;
+    color:#C4C0B4; text-align:right; padding-right:10px;
+    display:flex; align-items:center; justify-content:flex-end; flex-shrink:0;
+  }
+  .canvas-area { flex:1; min-width:0; position:relative; }
+  .month-label-bar { position:relative; height:28px; user-select:none; }
+  .month-label {
+    position:absolute; font-family:var(--font-mono); font-size:14px; font-weight:700;
+    color:#C4C0B4; transform:translateX(-50%); white-space:nowrap; line-height:28px;
+  }
+  .canvas-container { position:relative; min-height:120px; }
+  #heatmap-canvas { display:block; cursor:crosshair; border-radius:var(--radius-sm); }
+
+  /* ── Bar: fields ── */
+  .bar-col { display:flex; flex-direction:column; gap:6px; flex:1; min-width:0; }
+  .field-toggle { display:flex; align-items:stretch; flex-wrap:wrap; gap:6px 10px; }
+  .field-group { display:flex; gap:5px; flex:1 1 auto; }
+  .field-toggle-sep { width:1px; flex:0 0 auto; align-self:stretch; background:var(--color-border); }
+  .field-btn {
+    font-family:var(--font-body); font-size:14px; font-weight:600;
+    padding:7px 10px; border-radius:var(--radius-md);
+    border:1px solid var(--color-border-hover); background:transparent;
+    color:var(--color-text-primary); cursor:pointer; transition:background .15s, border-color .15s, color .15s;
+    flex:1 1 0; text-align:center; white-space:nowrap;
+  }
+  .field-btn.active { background:rgba(255,215,0,0.10); border-color:var(--gold); color:var(--gold); font-weight:700; }
+  .field-btn:hover:not(.active):not(.disabled) { border-color:var(--color-text-muted); background:var(--color-surface-2); }
+  .field-btn.disabled { opacity:0.3; cursor:default; }
+  .field-btn.anom-field:not(.active) { border-color:rgba(255,215,0,0.35); color:#E3D9A0; }
+  .field-btn.anom-field:not(.active):hover:not(.disabled) { border-color:rgba(255,215,0,0.6); color:var(--gold); }
+  .field-btn.anom-field.disabled:not(.active) { opacity:0.55; }
+  .anon-note { font-family:var(--font-mono); font-size:13px; color:var(--color-text-secondary); display:none; }
+
+  /* Compare Years — chips, notice, empty state */
+  .compare-year-chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .compare-year-chips:empty { display:none; }
+  .compare-chip {
+    display:inline-flex; align-items:center; gap:4px;
+    font-family:var(--font-mono); font-size:14px; font-weight:700;
+    padding:3px 6px 3px 10px; border-radius:20px;
+    background:rgba(255,215,0,0.08); border:1px solid var(--gold); color:var(--gold); white-space:nowrap;
+  }
+  .compare-chip button { background:none; border:none; color:inherit; cursor:pointer; font-size:14px; line-height:1; padding:2px 5px; border-radius:50%; }
+  .compare-chip button:hover { background:rgba(255,215,0,0.18); }
+  .year-label-stack { position:relative; width:100%; }
+  .year-label-abs { position:absolute; right:10px; transform:translateY(-50%); font-family:var(--font-mono); font-weight:700; color:var(--gold); line-height:1; white-space:nowrap; }
+  .year-label-abs.hovered { color:#fff; }
+  .compare-notice {
+    display:none; align-items:center; gap:8px; flex-wrap:wrap;
+    font-family:var(--font-mono); font-size:13px; color:#ffb38a;
+    border:1px solid rgba(255,136,85,0.45); border-radius:var(--radius-md);
+    background:rgba(255,136,85,0.08); padding:4px 10px;
+  }
+  .compare-notice.on { display:flex; }
+  .compare-empty {
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    font-family:var(--font-mono); font-size:15px; color:var(--color-text-secondary);
+    text-align:center; padding:20px; pointer-events:none;
+  }
+
+  /* ── Loading overlay ── */
+  .loading-overlay {
+    position:absolute; inset:0; background:rgba(38,43,39,0.92);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:14px; z-index:10; backdrop-filter:blur(4px);
+  }
+  .loading-overlay.hidden { display:none; }
+  .loading-text { font-family:var(--font-mono); font-size:14px; font-weight:600; letter-spacing:0.4px; color:var(--color-text-secondary); text-align:center; }
+  .progress-track { width:280px; height:5px; background:var(--color-surface-2); border-radius:var(--radius-sm); overflow:hidden; }
+  .progress-fill { height:100%; background:var(--tool-accent); border-radius:var(--radius-sm); transition:width 0.4s ease; width:0%; }
+  .error-msg { font-family:var(--font-body); font-size:13px; color:#ef4444; margin-top:4px; }
+
+  /* ── Tooltip ── */
+  #tooltip {
+    position:fixed; background:rgba(30,35,32,0.97); border:1px solid var(--color-border-hover);
+    border-radius:var(--radius-md); padding:10px 14px; pointer-events:none; z-index:200;
+    display:none; width:220px; box-shadow:0 4px 24px rgba(0,0,0,0.5);
+  }
+  .tt-date  { font-family:var(--font-mono); font-size:13px; font-weight:700; color:var(--color-text-secondary); letter-spacing:0.3px; margin-bottom:4px; }
+  .tt-value { font-family:var(--font-mono); font-size:22px; font-weight:700; color:var(--color-text-primary); line-height:1; margin-bottom:3px; }
+  .tt-detail{ font-family:var(--font-body); font-size:12px; color:var(--color-text-secondary); line-height:1.4; }
+
+  /* ── Narrower windows ── */
+  @media (max-width: 1500px) {
+    .cc-app-title { display:none; }
+    .finder-group .search-input { width:150px; }
+    .locate-btn .nm { display:none; }
+    .cc-app-top .cc-segmented-btn { padding:10px 11px; }
+    .cc-app-top { gap:10px; }
+    .field-btn { padding:7px 6px; font-size:13px; }
+    #legend-canvas { width:180px; }
+  }
+  @media (max-width: 1280px) {
+    .finder-group .search-input { width:120px; }
+    .exp .cc-btn { padding:8px 7px; font-size:13px; }
+  }
+  /* Short windows (Chromebooks): trim the chrome so the rows give up as
+     little height as possible. */
+  @media (max-height: 700px) and (min-width: 761px) {
+    .cc-app { padding-top:6px; gap:6px; }
+    .cc-app-top { min-height:0; }
+    .cc-app-top .cc-segmented-btn { padding-top:7px; padding-bottom:7px; }
+    .finder-group .search-input { padding-top:6px; padding-bottom:6px; }
+    .top-sel, .exp .cc-btn { padding-top:5px; padding-bottom:5px; }
+    .cc-scene-head { padding-top:4px; padding-bottom:3px; }
+    .period-bar { padding-top:5px; padding-bottom:5px; }
+    .period-bar .cc-select, .period-bar .cc-btn { padding-top:4px; padding-bottom:4px; }
+    .cc-scene-bar { min-height:0; padding-top:5px; padding-bottom:5px; }
+    .field-btn { padding-top:4px; padding-bottom:4px; }
+    .month-label-bar, .hour-labels-spacer { height:22px; }
+    .month-label { line-height:22px; }
+  }
+  @media (max-width: 760px) {
+    .cc-scene { align-self:stretch; max-height:none; }
+    .bar-src { white-space:normal; margin-left:0; }
+    .cc-app-title { display:block; width:100%; font-size:20px; }
+    .cc-app-top .cc-segmented { width:100%; }
+    .cc-app-top .cc-segmented-btn { flex:1; padding:9px 4px; font-size:11px; letter-spacing:.04em; }
+    .cc-app-spacer { display:none; }
+    .finder-group { flex:1 1 100%; }
+    .finder-group .search-input { width:100%; min-width:0; }
+    .cc-scene-stage { height:auto; }
+    .ro-row { margin-left:0; }
+    .legend-row { margin-left:0; flex-wrap:wrap; }
+    .hour-labels { width:60px; }
+    .hour-label { font-size:12px; padding-right:6px; }
+    .field-group { flex:1 1 100%; flex-wrap:wrap; }
+    .field-toggle-sep { display:none; }
+  }
+</style>
+
+</head>
+<body class="cc-app-body">
+<div class="cc-app">
+
+  <div class="cc-app-top">
+    <h1 class="cc-app-title">Annual Heatmap</h1>
+    <div class="cc-segmented">
+      <button class="cc-segmented-btn active" id="tab-single"  onclick="setMode('single')">Single Year</button>
+      <button class="cc-segmented-btn"        id="tab-climo"   onclick="setMode('climatology')">Multi-Year Avg</button>
+      <button class="cc-segmented-btn"        id="tab-compare" onclick="setMode('compare')">Compare Years</button>
+    </div>
+    <div class="finder-group" id="sw">
+      <span class="search-icon">&#9906;</span>
+      <input type="text" class="search-input" id="si" placeholder="Search station ID or city..." autocomplete="off" spellcheck="false">
+      <div class="dropdown" id="dd"></div>
+      <div class="finder-sep"></div>
+      <button class="cc-btn locate-btn" id="locate-btn" onclick="findNearestStation()" title="Use my location to find the nearest station">&#128205;<span class="nm"> Near Me</span></button>
+    </div>
+    <select id="year-select" class="cc-select top-sel" onchange="onYearChange()" aria-label="Year"></select>
+    <div class="cc-app-spacer"></div>
+    <div class="exp">
+      <button class="cc-btn" onclick="downloadPNG()">&darr; PNG</button>
+      <button class="cc-btn" onclick="downloadCSV('wide')">&darr; CSV</button>
+      <button class="cc-btn" onclick="downloadCSV('long')">&darr; CSV rows</button>
+    </div>
+  </div>
+
+  <div class="cc-app-main" id="app-main">
+    <div class="cc-scene" id="scene">
+      <div class="cc-scene-head" id="scene-head">
+        <span class="hm-heading" id="title-station">Islip, NY</span>
+        <span class="hm-period" id="title-period"></span>
+        <span class="live-dot" id="live-dot" style="display:none" title="Live — refreshes every 10 min">&#9679;</span>
+        <div class="ro-row">
+          <div class="roh"><span class="cc-stat-label" id="sl-avg">Period Avg</span><span class="cc-stat-value" id="sv-avg">—</span></div>
+          <div class="roh"><span class="cc-stat-label" id="sl-max">Period Max</span><span class="cc-stat-value" id="sv-max">—</span></div>
+          <div class="roh"><span class="cc-stat-label" id="sl-min">Period Min</span><span class="cc-stat-value" id="sv-min">—</span><span class="cc-stat-note" id="sv-min-sub" style="visibility:hidden"></span></div>
+        </div>
+        <div class="legend-row">
+          <span class="legend-end" id="legend-lo"></span>
+          <canvas id="legend-canvas" height="14" width="220"></canvas>
+          <span class="legend-end" id="legend-hi"></span>
+          <span class="legend-key" id="legend-missing"><span class="legend-swatch"></span>Missing</span>
+        </div>
+      </div>
+      <div class="period-bar" id="period-bar">
+        <div class="pb-grp" id="climo-controls" style="display:none">
+          <span class="pb-l">From</span>
+          <select id="from-year" class="cc-select" aria-label="From year"></select>
+          <span class="pb-l">to</span>
+          <select id="to-year" class="cc-select" aria-label="To year"></select>
+          <button class="cc-btn primary" onclick="onClimoLoad()">Load</button>
+          <span class="pb-sep"></span>
+          <button class="cc-btn" onclick="setPreset(1991,2020)">1991–2020</button>
+          <button class="cc-btn" onclick="setPreset(2001,2020)">2001–2020</button>
+          <button class="cc-btn" onclick="setPreset(2011,2020)">2011–2020</button>
+          <button class="cc-btn" onclick="setPreset(FIRST_YEAR,CURRENT_YEAR)">Full Record</button>
+        </div>
+        <div class="pb-grp" id="compare-controls" style="display:none">
+          <select id="compare-year-add" class="cc-select" aria-label="Year to add"></select>
+          <button class="cc-btn primary" onclick="onAddCompareYear()">+ Add</button>
+          <div class="compare-year-chips" id="compare-year-chips"></div>
+          <span class="pb-sep"></span>
+          <button class="cc-btn" onclick="setComparePreset(5)">Last 5</button>
+          <button class="cc-btn" onclick="setComparePreset(10)">Last 10</button>
+          <button class="cc-btn" onclick="setComparePreset(30)">Last 30</button>
+          <button class="cc-btn" onclick="setCompareAllYears()">All Years</button>
+          <button class="cc-btn" onclick="clearCompareYears()">Clear</button>
+        </div>
+        <div class="compare-notice" id="compare-notice">
+          <span id="compare-notice-text"></span>
+          <button class="cc-btn" onclick="retryCompareYears()">Retry</button>
+        </div>
+      </div>
+      <div class="cc-scene-stage" id="hm-stage">
+        <div class="hm">
+          <div class="heatmap-inner">
+            <div class="hour-labels" id="hour-labels">
+              <div class="hour-labels-spacer"></div>
+            </div>
+            <div class="canvas-area" id="canvas-area">
+              <div class="month-label-bar" id="month-labels"></div>
+              <div class="canvas-container">
+                <canvas id="heatmap-canvas"></canvas>
+                <div class="compare-empty" id="compare-empty">Add a year to start comparing.</div>
+                <div class="loading-overlay" id="loading-overlay">
+                  <div class="loading-text" id="loading-text">Initializing…</div>
+                  <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+                  <div class="error-msg" id="error-msg" style="display:none"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cc-scene-bar" id="scene-bar">
+        <div class="bar-col">
+          <div class="field-toggle" id="field-toggle">
+            <div class="field-group">
+              <button class="field-btn active" id="fld-temp"      onclick="setField('temp')">Temperature</button>
+              <button class="field-btn"        id="fld-td"        onclick="setField('td')">Dewpoint</button>
+              <button class="field-btn"        id="fld-clouds"    onclick="setField('clouds')">Cloud Cover</button>
+              <button class="field-btn"        id="fld-wind"      onclick="setField('wind')">Wind Speed</button>
+              <button class="field-btn"        id="fld-gust"      onclick="setField('gust')">Wind Gusts</button>
+            </div>
+            <div class="field-toggle-sep"></div>
+            <div class="field-group">
+              <button class="field-btn anom-field" id="fld-temp_anom" onclick="setField('temp_anom')">Temp Anomaly</button>
+              <button class="field-btn anom-field" id="fld-td_anom"   onclick="setField('td_anom')">Dew Anomaly</button>
+              <button class="field-btn anom-field" id="fld-temp_z"    onclick="setField('temp_z')">Temp Std Dev</button>
+              <button class="field-btn anom-field" id="fld-td_z"      onclick="setField('td_z')">Dew Std Dev</button>
+            </div>
+            <div class="field-toggle-sep"></div>
+            <div class="field-group">
+              <button class="field-btn anom-field" id="fld-temp_trend" onclick="setField('temp_trend')">Temp Trend</button>
+              <button class="field-btn anom-field" id="fld-td_trend"   onclick="setField('td_trend')">Dew Trend</button>
+              <button class="field-btn anom-field" id="fld-dtr"        onclick="setField('dtr')">Diurnal Range</button>
+            </div>
+          </div>
+          <div class="bar-sub">
+            <div class="anon-note" id="anon-note">Anomaly fields require the Multi-Year Avg to be loaded for this station first.</div>
+            <div class="bar-src"><span id="footer-tz">Local Time</span> &middot; Data: IEM ASOS (hourly) &middot; NOAA ACIS (daily high / low)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip">
+  <div class="tt-date"   id="tt-date"></div>
+  <div class="tt-value"  id="tt-value"></div>
+  <div class="tt-detail" id="tt-detail"></div>
+</div>
+
+<script>
+'use strict';
+// ═══════════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════════
+// Rows fill the height left in the window, but never grow past the
+// original 21 px (Compare strips: 28 px) -- the grid keeps its look and
+// size, and shrinks only as far as a short window needs. The PNG always
+// draws at the original 21 / 28 px. Width fills the stage up to 1328 px.
+const EXPORT_CELL_H = 21, CELL_H_MIN = 12, CANVAS_W_MAX = 1328;
+const EXPORT_ROW_H = 28, COMPARE_ROW_H_MIN = 4;
+const COMPARE_CHIP_LIMIT = 12;  // past this the chips collapse to one summary chip
+let CELL_H        = EXPORT_CELL_H;
+let CANVAS_HEIGHT = 24 * CELL_H;
+let compareRowH   = EXPORT_ROW_H;
+let compareHoverRow = -1;
+let exportCells   = false;
+const DEFAULT_CLIMO_FROM = 1991;
+const DEFAULT_CLIMO_TO   = 2020;
+const FIRST_YEAR    = 1973;
+const CURRENT_YEAR  = new Date().getFullYear();
+const LIVE_INTERVAL = 10 * 60 * 1000;  // 10 min
+
+const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTHS_FULL  = ['January','February','March','April','May','June',
+                      'July','August','September','October','November','December'];
+const MONTH_DAYS_LEAP = [31,29,31,30,31,30,31,31,30,31,30,31];
+const HOURS = ['Midnight','1','2','3','4','5','6','7','8','9','10','11',
+               'Noon','1','2','3','4','5','6','7','8','9','10','11'];
+const MONTH_START_DOY = (() => {
+  const a = [0]; for (let m=0;m<11;m++) a.push(a[m]+MONTH_DAYS_LEAP[m]); return a;
+})();
+
+const BASE_FIELDS  = ['temp','td','clouds','wind'];
+const ANOM_FIELDS  = ['temp_anom','td_anom','temp_z','td_z'];
+// Per-cell least-squares trend across the loaded Multi-Year Avg range, in
+// °F/decade. Temperature and dewpoint only: ASOS automation (roughly
+// 1992-1996 at most sites) changed how cloud cover and wind are measured,
+// so a multi-decade trend in those two would largely be an instrumentation
+// artifact rather than weather.
+const TREND_FIELDS = ['temp_trend','td_trend'];
+const TREND_BASE   = { temp_trend:'temp', td_trend:'td' };
+// Daily high minus daily low, from the ACIS daily series. One value per
+// DAY, so it cannot fill the hour-resolved grid -- it is offered only in
+// Compare Years, where a row already means one value per day.
+const DAILY_ONLY_FIELDS = ['dtr'];
+// Wind gusts are stored alongside the base fields but kept out of
+// BASE_FIELDS: they are never averaged into a Multi-Year Avg (a mean of
+// only the gusty hours is not a climatology).
+const GUST_FIELD   = 'gust';
+const GRID_FIELDS  = [...BASE_FIELDS, GUST_FIELD];
+const ALL_FIELDS   = [...BASE_FIELDS, GUST_FIELD, ...ANOM_FIELDS, ...TREND_FIELDS, ...DAILY_ONLY_FIELDS];
+// Each cell's fit pools this many days either side of it at the same hour,
+// so a fit uses ~7x the observations a single cell would give. Without it
+// a slope from 30-54 points per cell is dominated by noise.
+const TREND_POOL_DAYS = 3;
+// Anomaly and Std Dev fields compare against the date ±7 days at the same hour.
+const ANOM_POOL_DAYS = 7;
+// |t| below this is treated as indistinguishable from zero. Reported in
+// the tooltip only -- the grid is NOT faded by it: on real station data at
+// a 30-year range most cells fall short of the threshold, and dimming them
+// buried the pattern the colours exist to show.
+const TREND_T_THRESHOLD = 2.0;
+// A cell needs at least this many years contributing before a slope is
+// computed at all.
+const TREND_MIN_YEARS = 10;
+// Compare mode supports actual-minus-climatology anomalies (a per-day
+// daily-mean vs. daily-mean subtraction) but not the std-dev/z-score
+// fields -- those would need the climatology accumulator extended to
+// track the variance of DAILY means, not just hourly ones, which is a
+// materially different (and bigger) statistical calculation.
+const COMPARE_SUPPORTED_ANOM_FIELDS = ['temp_anom', 'td_anom'];
+
+const GRID_SIZE = 366 * 24;
+
+// ═══════════════════════════════════════════════════════════
+// STATIONS
+// ═══════════════════════════════════════════════════════════
+// Built from the shared roster in station-roster.js. `tz` is the station's
+// exact IANA zone (stationIANA), since hours are binned by local time
+// across decades of history, not just today's rules.
+const STATIONS = Object.fromEntries(STATION_ROSTER.map(([id, name, st, lat, lon, tz]) => [id, {
+  id, name, st, lat, lon,
+  label:   `${name}, ${st}`,
+  tz:      stationIANA(id, tz),
+  tzLabel: STATION_TZ_LABEL[tz] || 'Local',
+}]));
+
+// ═══════════════════════════════════════════════════════════
+// COLOR SCALES  (exactly matching ISP tools)
+// ═══════════════════════════════════════════════════════════
+const SCALES = {
+  temp:     { vals:[-60,-40,-20,-5,25,50,75,102,113,119,130],      cols:['#2A0440','#7C18C0','#D42070','#FFB3C6','#A8D4F0','#5DBF6A','#FFE033','#D41A1A','#FF5555','#FFFFFF','#FFC0D0'] },
+  td:       { vals:[-25,5,18,30,55,68,80],                        cols:['#4A3410','#B89870','#D4C060','#FFEE00','#3DB84A','#2A8C30','#2A72C8'] },
+  clouds:   { vals:[1,2,3,4,5],                                   cols:['#F5FA82','#C5C46A','#848477','#626258','#404040'] },
+  wind:     { vals:[0,5,10,15,20,25,30,55],                       cols:['#232323','#545E6B','#7D9BB5','#B4C8E3','#CEB8CC','#E09999','#E3625C','#FFE033'] },
+  gust:     { vals:[0,5,10,15,20,25,30,55],                       cols:['#232323','#545E6B','#7D9BB5','#B4C8E3','#CEB8CC','#E09999','#E3625C','#FFE033'] },
+  temp_anom:{ vals:[-40,-24,-16,-10,-4,0,4,10,16,24,40],          cols:['#FFB3C6','#6AAACF','#3E7AAA','#1E4A72','#0D2238','#0D1218','#38120A','#962010','#D03A18','#F05030','#FFE000'] },
+  td_anom:  { vals:[-30,-15,-5,0,5,15,30],                        cols:['#C8920A','#8C6208','#3D2A02','#2B2200','#2A3800','#4A6A00','#7DC840'] },
+  temp_z:   { vals:[-5,-3,-2,-1.2,-0.5,0,0.5,1.2,2,3,5],         cols:['#FFB3C6','#6AAACF','#3E7AAA','#1E4A72','#0D2238','#0D1218','#38120A','#962010','#D03A18','#F05030','#FFE000'] },
+  td_z:     { vals:[-5,-3,-2,-1.2,-0.5,0,0.5,1.2,2,3,5],         cols:['#FFB3C6','#68A8CC','#3C78A8','#1C4870','#0C2036','#0D1218','#38120A','#942010','#CC3816','#EE4E2E','#FFE000'] },
+};
+
+SCALES.temp_trend = { vals:[-3,-1.5,-0.8,-0.3,0,0.3,0.8,1.5,3],
+  cols:['#6AAACF','#3E7AAA','#1E4A72','#0D2238','#0D1218','#38120A','#962010','#D03A18','#FFE000'] };
+SCALES.td_trend   = { vals:[-3,-1.5,-0.8,-0.3,0,0.3,0.8,1.5,3],
+  cols:['#6AAACF','#3E7AAA','#1E4A72','#0D2238','#0D1218','#38120A','#962010','#D03A18','#FFE000'] };
+// Diurnal range, °F. Sequential: a compressed day (overcast, humid, windy)
+// reads dark, a wide clear-sky swing reads bright.
+SCALES.dtr = { vals:[0,6,12,18,24,32,45],
+  cols:['#10181E','#1E3A52','#2E6E78','#4FA05A','#C8C83C','#E8862A','#FFE8C0'] };
+
+const SCALE_LABELS = {
+  temp:'°F', td:'°F', clouds:'', wind:'mph', gust:'mph',
+  temp_anom:'°F anomaly', td_anom:'°F anomaly', temp_z:'σ', td_z:'σ',
+  temp_trend:'°F/decade', td_trend:'°F/decade', dtr:'°F range',
+};
+
+const SKY_NUM = { CLR:1, SKC:1, FEW:2, SCT:3, BKN:4, OVC:5, VV:5 };
+
+// ═══════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════
+let mode            = 'single';
+let activeStationId = 'KISP';
+let activeField     = 'temp';
+let currentYear     = CURRENT_YEAR;
+let fromYear        = DEFAULT_CLIMO_FROM;
+let toYear          = DEFAULT_CLIMO_TO;
+
+let singleData = null;   // { temp, td, clouds, wind: Float32Array(GRID_SIZE) }
+let climoData  = null;   // { mean: {…}, sd: {…} } each Float32Array(GRID_SIZE)
+const climoCache = new Map(); // key: "stationId_from_to"
+
+// Compare Years — each selected year keeps its own full hourly grid (same
+// shape as singleData); the heatmap displays a daily-mean collapse of it,
+// cached separately per field so switching fields doesn't refetch.
+let compareYears = [];               // selected years, kept sorted ascending
+const compareData = new Map();       // key "stationId_year" -> hourly grid
+const compareDailyCache = new Map(); // key "stationId_year_field" -> Float32Array(366)
+// Daily high/low per compare year, from ACIS. Fetched alongside the hourly
+// IEM data (one extra request per batch group) so Compare Years can offer
+// Diurnal Range. Non-fatal: a station missing from ACIS still gets its
+// hourly grid, it just has no Diurnal Range.
+const compareExtremes = new Map(); // key "stationId_year" -> { dayHigh, dayLow }
+
+let liveTimer  = null;
+let fakeTimer  = null;
+
+// ═══════════════════════════════════════════════════════════
+// DATE UTILITIES
+// ═══════════════════════════════════════════════════════════
+function isLeap(y) { return (y%4===0 && y%100!==0) || y%400===0; }
+
+function getDOY(yr, mo, dy) {
+  // Returns 0-indexed DOY mapped to 366-slot leap-year grid
+  const md = isLeap(yr) ? [31,29,31,30,31,30,31,31,30,31,30,31]
+                        : [31,28,31,30,31,30,31,31,30,31,30,31];
+  let d = 0;
+  for (let m=0; m<mo-1; m++) d += md[m];
+  d += dy - 1;
+  // For non-leap years, shift Mar 1+ by 1 to skip the Feb-29 slot
+  if (!isLeap(yr) && mo > 2) d++;
+  return d;
+}
+
+function doyToDisplay(doy) {
+  let rem = doy;
+  for (let m=0; m<12; m++) {
+    if (rem < MONTH_DAYS_LEAP[m]) return `${MONTHS_SHORT[m]} ${rem+1}`;
+    rem -= MONTH_DAYS_LEAP[m];
+  }
+  return 'Dec 31';
+}
+
+function fmtHour(h) {
+  if (h===0)  return 'Midnight';
+  if (h===12) return 'Noon';
+  return h<12 ? `${h} AM` : `${h-12} PM`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// COLOR UTILITIES
+// ═══════════════════════════════════════════════════════════
+function hexToRGB(hex) {
+  return [parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16)];
+}
+
+function getColorRGB(val, scale) {
+  if (val == null || isNaN(val)) return [30,35,32]; // match page background (#1E2320) — missing data disappears cleanly
+  const {vals, cols} = scale;
+  if (val <= vals[0]) return hexToRGB(cols[0]);
+  if (val >= vals[vals.length-1]) return hexToRGB(cols[cols.length-1]);
+  for (let i=0; i<vals.length-1; i++) {
+    if (val >= vals[i] && val <= vals[i+1]) {
+      const t = (val-vals[i]) / (vals[i+1]-vals[i]);
+      const a = hexToRGB(cols[i]), b = hexToRGB(cols[i+1]);
+      return [Math.round(a[0]+t*(b[0]-a[0])), Math.round(a[1]+t*(b[1]-a[1])), Math.round(a[2]+t*(b[2]-a[2]))];
+    }
+  }
+  return hexToRGB(cols[cols.length-1]);
+}
+
+function gradCss(scale) {
+  const lo = scale.vals[0], span = scale.vals[scale.vals.length-1] - lo;
+  return 'linear-gradient(to right,' + scale.cols.map((c,i) =>
+    `${c} ${((scale.vals[i]-lo)/span*100).toFixed(1)}%`).join(',') + ')';
+}
+
+// ═══════════════════════════════════════════════════════════
+// DATA STRUCTURES
+// ═══════════════════════════════════════════════════════════
+function makeSingleData() {
+  const d = {};
+  for (const f of GRID_FIELDS) d[f] = new Float32Array(GRID_SIZE).fill(NaN);
+  d.gustSeen = new Uint8Array(GRID_SIZE);   // 1 = wind reported for that hour's gust window
+  d.wx = new Int32Array(GRID_SIZE);         // present-weather bits (IEM years only), for QC
+  return d;
+}
+
+function makeClimoAccum() {
+  const a = {};
+  for (const f of BASE_FIELDS) {
+    a[f] = { sum: new Float64Array(GRID_SIZE), sum2: new Float64Array(GRID_SIZE), cnt: new Int32Array(GRID_SIZE) };
+  }
+  // Year-regression sums, carried only for the fields that offer a trend.
+  // These ride along on the climatology pass -- the loaded Multi-Year Avg
+  // range IS the trend's fitting window, so no separate fetch exists.
+  //
+  // One observation per YEAR, not per reading: each year contributes the
+  // mean of its ±TREND_POOL_DAYS window at that hour. Regressing raw
+  // readings would inflate n roughly sevenfold with observations that are
+  // not independent -- adjacent days at the same hour are strongly
+  // correlated -- leaving the slope about right but its standard error far
+  // too small, so noise would pass the significance test.
+  for (const tf of TREND_FIELDS) {
+    const bf = TREND_BASE[tf];
+    a[bf].tn  = new Int32Array(GRID_SIZE);     // years contributing
+    a[bf].sx  = new Float64Array(GRID_SIZE);   // Σ year
+    a[bf].sxx = new Float64Array(GRID_SIZE);   // Σ year²
+    a[bf].sy  = new Float64Array(GRID_SIZE);   // Σ window-mean
+    a[bf].syy = new Float64Array(GRID_SIZE);   // Σ window-mean²
+    a[bf].sxy = new Float64Array(GRID_SIZE);   // Σ year · window-mean
+  }
+  return a;
+}
+
+// Adds one observation per cell for `yr`: the mean of that cell's
+// ±TREND_POOL_DAYS window at the SAME hour, from this year's own quality-controlled
+// grid. The window clamps at the ends of the year rather than wrapping.
+function accumulateTrendYear(a, arr, yr) {
+  for (let h = 0; h < 24; h++) {
+    for (let doy = 0; doy < 366; doy++) {
+      const d0 = Math.max(0, doy - TREND_POOL_DAYS);
+      const d1 = Math.min(365, doy + TREND_POOL_DAYS);
+      let sum = 0, cnt = 0;
+      for (let d = d0; d <= d1; d++) {
+        const v = arr[d*24 + h];
+        if (!isNaN(v)) { sum += v; cnt++; }
+      }
+      if (!cnt) continue;
+      const wm = sum / cnt;
+      const i  = doy*24 + h;
+      a.tn[i]++;
+      a.sx[i]  += yr;
+      a.sxx[i] += yr*yr;
+      a.sy[i]  += wm;
+      a.syy[i] += wm*wm;
+      a.sxy[i] += yr*wm;
+    }
+  }
+}
+
+function accumToStats(accum) {
+  const stats = { mean: {}, sd: {} };
+  for (const f of BASE_FIELDS) {
+    const mean = new Float32Array(GRID_SIZE);
+    const sd   = new Float32Array(GRID_SIZE);
+    for (let i=0; i<GRID_SIZE; i++) {
+      const n = accum[f].cnt[i];
+      if (n === 0) { mean[i] = NaN; sd[i] = NaN; continue; }
+      const m = accum[f].sum[i] / n;
+      mean[i] = m;
+      if (n > 1) {
+        const variance = accum[f].sum2[i] / n - m*m;
+        sd[i] = Math.sqrt(Math.max(0, variance));
+      } else {
+        sd[i] = NaN;
+      }
+    }
+    stats.mean[f] = mean;
+    stats.sd[f]   = sd;
+  }
+
+  // Anomaly / Std Dev baseline: each cell's mean and SD pooled over the date
+  // ±ANOM_POOL_DAYS at the same hour (NCEI's hourly-normals window), wrapping
+  // across the year end. One calendar date alone is ~30 readings for a 30-year
+  // range, which leaves a few degrees of sampling noise in the baseline.
+  stats.pmean = {}; stats.psd = {};
+  for (const f of ['temp', 'td']) {
+    const a = accum[f], pm = new Float32Array(GRID_SIZE).fill(NaN), ps = new Float32Array(GRID_SIZE).fill(NaN);
+    for (let doy = 0; doy < 366; doy++) for (let h = 0; h < 24; h++) {
+      let s = 0, s2 = 0, n = 0;
+      for (let k = -ANOM_POOL_DAYS; k <= ANOM_POOL_DAYS; k++) {
+        const j = ((doy + k + 366) % 366) * 24 + h;
+        s += a.sum[j]; s2 += a.sum2[j]; n += a.cnt[j];
+      }
+      if (!n) continue;
+      const m = s / n, i = doy * 24 + h;
+      pm[i] = m;
+      if (n > 1) ps[i] = Math.sqrt(Math.max(0, s2 / n - m * m));
+    }
+    stats.pmean[f] = pm; stats.psd[f] = ps;
+  }
+
+  // ── Per-cell trend, in °F/decade, with its t statistic ──
+  // Plain OLS of window-mean on year. The residual sum of squares follows
+  // as Syy - b*Sxy, and the slope's standard error from that over n-2
+  // degrees of freedom. A cell with fewer than TREND_MIN_YEARS years, or
+  // with every year identical (Sxx = 0), yields NaN rather than a
+  // fabricated slope.
+  stats.trend  = {};
+  stats.trendT = {};
+  for (const tf of TREND_FIELDS) {
+    const bf = TREND_BASE[tf];
+    const a  = accum[bf];
+    const slope = new Float32Array(GRID_SIZE).fill(NaN);
+    const tstat = new Float32Array(GRID_SIZE).fill(NaN);
+    if (a && a.tn) {
+      for (let i = 0; i < GRID_SIZE; i++) {
+        const n = a.tn[i];
+        if (n < TREND_MIN_YEARS) continue;
+        const Sxx = a.sxx[i] - a.sx[i]*a.sx[i]/n;
+        if (!(Sxx > 0)) continue;
+        const Sxy = a.sxy[i] - a.sx[i]*a.sy[i]/n;
+        const Syy = a.syy[i] - a.sy[i]*a.sy[i]/n;
+        const b   = Sxy / Sxx;                 // °F per year
+        slope[i]  = b * 10;                    // °F per decade
+        const sse = Math.max(0, Syy - b*Sxy);
+        if (n > 2) {
+          const se = Math.sqrt((sse / (n - 2)) / Sxx);
+          tstat[i] = se > 0 ? (b / se) : NaN;
+        }
+      }
+    }
+    stats.trend[tf]  = slope;
+    stats.trendT[tf] = tstat;
+  }
+  return stats;
+}
+
+// ═══════════════════════════════════════════════════════════
+// IEM FETCH + PARSE
+// ═══════════════════════════════════════════════════════════
+function buildURL(stId, tz, y1, y2) {
+  // Two separate boundary fixes, both needed:
+  //
+  // 1) END boundary: IEM's end date (year2/month2/day2) is an EXCLUSIVE
+  //    cutoff -- it returns data strictly before 00:00 of that date, not
+  //    through the end of it. The original `year2=y2&month2=12&day2=31`
+  //    therefore silently dropped every reading from Dec 31 of y2 itself
+  //    (confirmed against the sibling Monthly Heatmap tool, which already
+  //    carries this exact fix, tested live). Fix: end the request on
+  //    Jan 1 of y2+1 so Dec 31 of y2 is fully included.
+  //
+  // 2) START boundary: parseCSVInto rolls any ob stamped :45-:59 into the
+  //    next hour (ASOS obs post a few minutes before the hour they
+  //    describe), so the ob that's supposed to land in y1's Jan 1
+  //    Midnight cell is timestamped Dec 31, y1-1, ~23:5x -- one day
+  //    before a request starting Jan 1 of y1 would ever reach. Fix: start
+  //    the request on Dec 31 of y1-1 instead. The existing
+  //    `yr < y1 || yr > y2` filter in parseCSVInto already buckets this
+  //    extra day's obs correctly (everything but that one rolled-forward
+  //    ob gets discarded) -- no change needed there.
+  return `https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?` +
+    `station=${stId}&data=tmpf,dwpf,sknt,gust,skyc1,skyc2,skyc3,skyc4,peak_wind_gust,peak_wind_time,wxcodes` +
+    `&year1=${y1-1}&month1=12&day1=31&year2=${y2+1}&month2=1&day2=1` +
+    `&tz=${encodeURIComponent(tz)}&format=comma&latlon=no&missing=M&trace=T&direct=no` +
+    // Routine and special reports only (no 5-minute data), matching the hourly archive.
+    `&report_type=3&report_type=4`;
+}
+
+// IEM's ASOS service sheds load with 503 when it is busy, and a multi-year
+// request takes tens of seconds, so a single bad roll of the dice used to
+// fail the whole view. 5xx / 429 / network drops are transient by
+// definition; retry them with exponential backoff before giving up. A 4xx
+// other than 429 is a real client error and is not retried.
+const FETCH_RETRIES    = 3;      // attempts after the first
+const FETCH_BACKOFF_MS = 1200;   // doubled each attempt
+const FETCH_GAP_MS     = 400;    // polite gap between sequential requests
+
+function isTransientStatus(code) {
+  return code === 408 || code === 425 || code === 429 || (code >= 500 && code <= 599);
+}
+function isTransientError(e) {
+  return !!(e && (e.transient || e.name === 'TypeError'));
+}
+async function fetchWithRetry(label, doFetch) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= FETCH_RETRIES; attempt++) {
+    if (attempt > 0) await sleep(FETCH_BACKOFF_MS * Math.pow(2, attempt - 1));
+    try {
+      return await doFetch();
+    } catch (e) {
+      lastErr = e;
+      if (!isTransientError(e)) throw e;
+      console.warn(`${label}: attempt ${attempt + 1} failed (${e.message}); retrying`);
+    }
+  }
+  throw lastErr;
+}
+
+// ── ACIS daily max/min — POST to data.rcc-acis.org/StnData ──
+// This tool is otherwise IEM-only; ACIS is fetched purely so Compare Years
+// can offer Diurnal Range against real daily extremes rather than a
+// max-minus-min of hourly obs, which runs systematically low because the
+// true daily high and low usually fall between hourly readings.
+// Uses the FAA ID (drop the leading K for US stations).
+async function fetchACISDailyOnce(stId, y1, y2) {
+  const acisId = stId.startsWith('K') ? stId.slice(1) : stId;
+  const resp = await fetch('https://data.rcc-acis.org/StnData', {
+    method:  'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ sid: acisId, sdate: `${y1}-01-01`, edate: `${y2}-12-31`,
+                              elems: ['maxt', 'mint'] })
+  });
+  if (!resp.ok) {
+    const err = new Error(`ACIS HTTP ${resp.status}`);
+    err.transient = isTransientStatus(resp.status);
+    err.status = resp.status;
+    throw err;
+  }
+  return resp.json();
+}
+async function fetchACISDaily(stId, y1, y2) {
+  return fetchWithRetry(`ACIS ${y1}-${y2}`, () => fetchACISDailyOnce(stId, y1, y2));
+}
+
+// Fills a Map of year -> { dayHigh, dayLow } Float32Array(366).
+function parseACISDaily(json, compareOut) {
+  if (!json || !Array.isArray(json.data)) return;
+  for (const row of json.data) {
+    if (!Array.isArray(row) || row.length < 3) continue;
+    const [dateStr, maxt, mint] = row;
+    if (!dateStr) continue;
+    const dp = dateStr.split('-');
+    if (dp.length < 3) continue;
+    const yr = parseInt(dp[0]), mo = parseInt(dp[1]), dy = parseInt(dp[2]);
+    if (isNaN(yr) || isNaN(mo) || isNaN(dy)) continue;
+    const doy = getDOY(yr, mo, dy);
+    if (doy < 0 || doy > 365) continue;
+    const hiV = parseFloat(maxt), loV = parseFloat(mint);   // NaN for 'M', 'T', ''
+    let e = compareOut.get(yr);
+    if (!e) {
+      e = { dayHigh: new Float32Array(366).fill(NaN), dayLow: new Float32Array(366).fill(NaN) };
+      compareOut.set(yr, e);
+    }
+    if (!isNaN(hiV)) e.dayHigh[doy] = hiV;
+    if (!isNaN(loV)) e.dayLow[doy]  = loV;
+  }
+}
+
+async function fetchIEMOnce(stId, tz, y1, y2) {
+  const resp = await fetch(buildURL(stId, tz, y1, y2));
+  if (!resp.ok) {
+    const err = new Error(`IEM HTTP ${resp.status}`);
+    err.transient = isTransientStatus(resp.status);
+    err.status = resp.status;
+    throw err;
+  }
+  return resp.text();
+}
+async function fetchIEM(stId, tz, y1, y2) {
+  return fetchWithRetry(`IEM ${y1}-${y2}`, () => fetchIEMOnce(stId, tz, y1, y2));
+}
+
+function parseF(s) {
+  if (!s) return null;
+  s = s.trim();
+  if (!s || s==='M' || s==='T') return null;
+  const v = parseFloat(s);
+  return isNaN(v) ? null : v;
+}
+
+function skyToNum(s) {
+  if (!s) return null;
+  s = s.trim().toUpperCase().replace(/[0-9]/g,'').trim();
+  return SKY_NUM[s] ?? null;
+}
+
+// -- Quality control -------------------------------------------------
+// IEM-parsed years go through the shared hourly QC (hourly-qc.js): hard
+// limits, temp/dewpoint spikes, dewpoint vs temperature, wind and gust
+// spikes, with thunder/precip in the hour exempting real convective spikes.
+// Archived years were already cleaned by hourly-archive.js when loaded.
+function qcGrid(grid) {
+  HourlyQC.cleanFloat({ tmpf: grid.temp, dwpf: grid.td, wind: grid.wind, gust: grid.gust, wx: grid.wx });
+}
+
+function makeYearGrid() {
+  const g = {};
+  for (const f of GRID_FIELDS) g[f] = new Float32Array(GRID_SIZE).fill(NaN);
+  g.gustSeen = new Uint8Array(GRID_SIZE);
+  g.wx = new Int32Array(GRID_SIZE);
+  return g;
+}
+
+// ── Routine-observation selection ────────────────────────────────────
+// IEM returns every METAR for the station: the routine hourly ob (issued a
+// few minutes before the hour -- :56 at Islip, :51/:53 at others) plus any
+// SPECIs filed when conditions change. Each cell shows the ROUTINE ob.
+// A special only fills a field the routine ob is missing (or the whole
+// cell when there is no routine ob that hour), and then it is the special
+// closest in time to where the routine ob should have been.
+//
+// The routine minute isn't hard-coded per station: it is the most common
+// observation minute in each year of the returned data, so a station that
+// moved its reporting minute at some point is still read correctly.
+const ROUTINE_MIN_OBS = 200;   // fewer obs than this in a year -> use the whole file's mode
+
+function modeOfHist(hist) {
+  let best = -1, bestN = 0;
+  for (let m = 0; m < 60; m++) if (hist[m] > bestN) { bestN = hist[m]; best = m; }
+  return best;
+}
+
+// Wind gusts: a cell's gust is the highest gust or peak-wind remark reported
+// in the clock hour ending at the cell's time (same rule as the hourly
+// archive). `gustSeen` flags cells where the wind group was reported at all,
+// which is what separates "no gust" (blank) from "no observation" (missing).
+const KT_TO_MPH = 1.15078;
+
+// Shifts a local calendar hour by `add` hours (0-2), rolling the date.
+function shiftHour(yr, mo, dy, h, add) {
+  h += add;
+  if (h <= 23) return [yr, mo, dy, h];
+  const nd = new Date(Date.UTC(yr, mo - 1, dy + 1));
+  return [nd.getUTCFullYear(), nd.getUTCMonth() + 1, nd.getUTCDate(), h - 24];
+}
+
+function parseCSVInto(text, y1, y2, single, accum, compareOut) {
+  // single:     makeSingleData() or null (climo/compare mode)
+  // accum:      makeClimoAccum() or null (single/compare mode)
+  // compareOut: a Map to fill with year -> per-year grid (makeYearGrid()
+  //             shape), or null. Used by Compare Years mode to fetch
+  //             several years in one request (like climatology does) while
+  //             keeping each year's own grid instead of folding them all
+  //             into a running mean.
+  const lines = text.split('\n');
+  let tmpfI=2, dwpfI=3, skntI=4, gustI=99, skyc1I=5, skyc2I=6, skyc3I=7, skyc4I=99, pkI=99, pktI=99, wxI=99;
+
+  // ── Pass 1: observation-minute histogram per year ──
+  const histByYear = new Map();
+  const histAll = new Int32Array(60);
+  {
+    let inHdr = false;
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      if (!inHdr) { if (line.startsWith('station,')) inHdr = true; continue; }
+      const c1 = line.indexOf(',');
+      if (c1 < 0) continue;
+      const c2 = line.indexOf(',', c1 + 1);
+      const valid = c2 < 0 ? line.substring(c1 + 1) : line.substring(c1 + 1, c2);
+      const colon = valid.indexOf(':');
+      if (colon < 0) continue;
+      const yr = parseInt(valid.substring(0, 4), 10);
+      const mi = parseInt(valid.substring(colon + 1, colon + 3), 10);
+      if (isNaN(yr) || isNaN(mi) || mi < 0 || mi > 59) continue;
+      let hist = histByYear.get(yr);
+      if (!hist) { hist = new Int32Array(60); histByYear.set(yr, hist); }
+      hist[mi]++; histAll[mi]++;
+    }
+  }
+  const globalRoutine = modeOfHist(histAll);
+  const routineByYear = new Map();
+  for (const [yr, hist] of histByYear) {
+    let n = 0; for (let m = 0; m < 60; m++) n += hist[m];
+    routineByYear.set(yr, n >= ROUTINE_MIN_OBS ? modeOfHist(hist) : globalRoutine);
+  }
+  const routineMinute = yr => routineByYear.get(yr) ?? globalRoutine;
+
+  // Distance (minutes) from each cell's routine time to the ob currently
+  // filling it, per field. 0 = the routine ob itself; 255 = empty.
+  function makeDist() {
+    const d = {};
+    for (const f of BASE_FIELDS) d[f] = new Uint8Array(GRID_SIZE).fill(255);
+    return d;
+  }
+  const singleDist = single ? makeDist() : null;
+
+  // Climatology folds many years into one running sum, so a per-year
+  // scratch buffer is quality-controlled BEFORE it's added in -- otherwise a single
+  // bad hour would still bias the mean, and would hit the std-dev even
+  // harder (sum2 squares it). Compare mode reuses the same per-year
+  // scratch buffer, just to keep each year's quality-controlled grid instead of
+  // accumulating it.
+  let yearBuf = null, yearBufYr = null, yearDist = null;
+  // A gust window can end in the next calendar year (a special at 23:30 on
+  // Dec 31 belongs to the routine ob that fills Jan 1 Midnight), before
+  // that year's buffer exists -- those are held here until it does.
+  let gustCarry = [];
+  function flushYearBuf() {
+    if (!yearBuf) return;
+    qcGrid(yearBuf);
+    if (accum) {
+      const yr = yearBufYr;
+      for (const f of BASE_FIELDS) {
+        const arr = yearBuf[f];
+        const a   = accum[f];
+        const hasTrend = a.sx !== undefined;
+        for (let i = 0; i < GRID_SIZE; i++) {
+          const v = arr[i];
+          if (!isNaN(v)) {
+            a.sum[i]  += v;
+            a.sum2[i] += v*v;
+            a.cnt[i]++;
+          }
+        }
+        if (hasTrend) accumulateTrendYear(a, arr, yr);
+      }
+    }
+    if (compareOut) compareOut.set(yearBufYr, yearBuf);
+    yearBuf = null; yearDist = null;
+  }
+  function openYearBuf(yr) {
+    flushYearBuf();
+    yearBuf = makeYearGrid(); yearBufYr = yr; yearDist = makeDist();
+    for (const c of gustCarry) if (c.yr === yr) applyGust(yearBuf, c.idx, c.gust, c.seen);
+    gustCarry = [];
+  }
+  function applyGust(grid, idx, gust, seen) {
+    if (seen) grid.gustSeen[idx] = 1;
+    if (gust != null && !(grid.gust[idx] >= gust)) grid.gust[idx] = gust;
+  }
+
+  let inData = false;
+  for (let li=0; li<lines.length; li++) {
+    const line = lines[li].trim();
+    if (!line || line.startsWith('#')) continue;
+
+    if (line.startsWith('station,')) {
+      const h = line.split(',');
+      const fi = f => { const i = h.indexOf(f); return i < 0 ? 99 : i; };
+      tmpfI=fi('tmpf'); dwpfI=fi('dwpf'); skntI=fi('sknt'); gustI=fi('gust');
+      skyc1I=fi('skyc1'); skyc2I=fi('skyc2'); skyc3I=fi('skyc3'); skyc4I=fi('skyc4');
+      pkI=fi('peak_wind_gust'); pktI=fi('peak_wind_time'); wxI=fi('wxcodes');
+      inData = true;
+      continue;
+    }
+    if (!inData) continue;
+
+    const parts = line.split(',');
+    if (parts.length < 4) continue;
+
+    const valid = parts[1];
+    if (!valid) continue;
+    const sp = valid.indexOf(' ');
+    if (sp < 1) continue;
+    const dp = valid.substring(0, sp).split('-');
+    if (dp.length < 3) continue;
+    const ryr = parseInt(dp[0]), rmo = parseInt(dp[1]), rdy = parseInt(dp[2]);
+    const hm = valid.substring(sp+1).split(':');
+    const rh = parseInt(hm[0]);
+    const mi = parseInt(hm[1]);
+    if (isNaN(ryr)||isNaN(rmo)||isNaN(rdy)||isNaN(rh)||isNaN(mi)) continue;
+    if (rh < 0 || rh > 23) continue;
+
+    const R = routineMinute(ryr);
+    const routineLate = R >= 45;   // routine ob precedes the hour it fills
+
+    const temp   = parseF(parts[tmpfI]);
+    const td     = parseF(parts[dwpfI]);
+    const sknt   = parseF(parts[skntI]);
+    const wind   = sknt != null ? sknt * KT_TO_MPH : null;
+    const gkt    = parseF(parts[gustI]);
+    const gust   = gkt != null ? gkt * KT_TO_MPH : null;
+
+    const c1 = skyToNum(parts[skyc1I]), c2 = skyToNum(parts[skyc2I]), c3 = skyToNum(parts[skyc3I]), c4 = skyToNum(parts[skyc4I]);
+    const clouds = [c1,c2,c3,c4].reduce((m,v) => v!=null ? (m==null?v:Math.max(m,v)) : m, null);
+
+    const vals = { temp, td, wind, clouds };
+    const wxb = HourlyQC.wxBits(parts[wxI]);   // present weather, for the QC thunder/precip exemptions
+
+    // ── Base fields: the cell this ob sits in ──
+    // Routine ASOS/AWOS obs are issued a few minutes before the top of the
+    // hour (typically :51-:56) so the reading is fresh for the hour that's
+    // about to start. Obs at :45 or later roll into the next hour instead
+    // of being filed under the hour digit printed in the timestamp.
+    const [byr, bmo, bdy, bh] = shiftHour(ryr, rmo, rdy, rh, mi >= 45 ? 1 : 0);
+    // Minutes between this ob and the cell's routine time (both measured
+    // from the top of the cell's hour).
+    const obRel      = mi >= 45 ? mi - 60 : mi;
+    const routineRel = routineLate ? R - 60 : R;
+    const dist       = Math.min(254, Math.abs(obRel - routineRel));
+
+    if (byr >= y1 && byr <= y2) {
+      const doy = getDOY(byr, bmo, bdy);
+      if (doy >= 0 && doy <= 365) {
+        const idx = doy * 24 + bh;
+        if (single && wxb) single.wx[idx] |= wxb;
+        if (single) {
+          for (const f of BASE_FIELDS) {
+            const v = vals[f];
+            if (v != null && dist <= singleDist[f][idx]) { single[f][idx] = v; singleDist[f][idx] = dist; }
+          }
+        }
+        if (accum || compareOut) {
+          if (yearBufYr !== byr) openYearBuf(byr);
+          if (wxb) yearBuf.wx[idx] |= wxb;
+          for (const f of BASE_FIELDS) {
+            const v = vals[f];
+            if (v != null && dist <= yearDist[f][idx]) { yearBuf[f][idx] = v; yearDist[f][idx] = dist; }
+          }
+        }
+      }
+    }
+
+    // ── Gust: highest gust or peak wind in the clock hour ending at the cell's time ──
+    // An ob at H-1:00–H-1:59 counts toward cell H; a peak-wind remark counts
+    // at its own reported time (within the 2 h before the ob, else 30 min before).
+    const seen = sknt != null || gust != null;
+    const toGustCell = (y, mo, d, h, value, wasSeen) => {
+      const [gyr, gmo, gdy, gh] = shiftHour(y, mo, d, h, 1);
+      if (gyr < y1 || gyr > y2) return;
+      const gdoy = getDOY(gyr, gmo, gdy);
+      if (gdoy < 0 || gdoy > 365) return;
+      const gidx = gdoy * 24 + gh;
+      if (single) applyGust(single, gidx, value, wasSeen);
+      if (accum || compareOut) {
+        if (yearBuf === null) openYearBuf(gyr);
+        if (gyr === yearBufYr) applyGust(yearBuf, gidx, value, wasSeen);
+        else if (gyr > yearBufYr) gustCarry.push({ yr: gyr, idx: gidx, gust: value, seen: wasSeen });
+      }
+    };
+    if (seen) toGustCell(ryr, rmo, rdy, rh, gust, true);
+    const pkt = parseF(parts[pkI]);
+    if (pkt != null) {
+      const obMs = Date.UTC(ryr, rmo - 1, rdy, rh, mi);
+      let pMs = obMs - 30 * 60000;
+      const ps = (parts[pktI] || '').trim();
+      if (ps.length >= 16) {
+        const t = Date.UTC(+ps.slice(0, 4), +ps.slice(5, 7) - 1, +ps.slice(8, 10), +ps.slice(11, 13), +ps.slice(14, 16));
+        if (t === t && t <= obMs && obMs - t <= 2 * 3600000) pMs = t;
+      }
+      const pd = new Date(pMs);
+      toGustCell(pd.getUTCFullYear(), pd.getUTCMonth() + 1, pd.getUTCDate(), pd.getUTCHours(), pkt * KT_TO_MPH, true);
+    }
+  }
+  flushYearBuf();
+  if (single) qcGrid(single);
+}
+
+// ═══════════════════════════════════════════════════════════
+// HOURLY ARCHIVE — completed years
+// ═══════════════════════════════════════════════════════════
+// Completed years come from the pre-built hourly archive (hourly-archive.js),
+// converted to local clock time; the year in progress, and any station the
+// archive does not hold, still come straight from IEM through parseCSVInto.
+async function archivedYears(years) {
+  try {
+    const ok = await Promise.all(years.map(y => HourlyArchive.covers(activeStationId, y)));
+    return new Set(years.filter((y, i) => ok[i]));
+  } catch (e) { return new Set(); }
+}
+// Fills `grid` (makeSingleData / makeYearGrid shape) for one archived year.
+// Same cell rules as parseCSVInto; a cell's gust window ends at its routine ob,
+// which is the archive's previous clock hour. Returns false if unavailable.
+async function archiveGrid(year, grid) {
+  let cy;
+  try { cy = await HourlyArchive.clockYear(activeStationId, STATIONS[activeStationId].tz, year); } catch (e) { return false; }
+  if (!cy) return false;
+  const t0 = Date.UTC(year, 0, 1);
+  for (let i = 0; i < cy.n; i++) {
+    const d = new Date(t0 + i * 3600000);
+    const idx = getDOY(year, d.getUTCMonth() + 1, d.getUTCDate()) * 24 + d.getUTCHours();
+    grid.temp[idx] = cy.tmpf[i]; grid.td[idx] = cy.dwpf[i]; grid.wind[idx] = cy.wind[i];
+    const sk = cy.sky[i]; grid.clouds[idx] = sk === sk ? sk + 1 : NaN;
+    const g = i ? cy.gust[i - 1] : cy.gustBefore;
+    if (g === g) { grid.gustSeen[idx] = 1; if (g > 0 && !(grid.gust[idx] >= g)) grid.gust[idx] = g; }
+  }
+  return true;
+}
+// Adds one quality-controlled year grid to a climatology accumulator (as flushYearBuf does).
+function accumulateGrid(accum, grid, yr) {
+  for (const f of BASE_FIELDS) {
+    const arr = grid[f], a = accum[f];
+    for (let i = 0; i < GRID_SIZE; i++) {
+      const v = arr[i];
+      if (!isNaN(v)) { a.sum[i] += v; a.sum2[i] += v * v; a.cnt[i]++; }
+    }
+    if (a.sx !== undefined) accumulateTrendYear(a, arr, yr);
+  }
+}
+// Contiguous runs of a sorted year list.
+function yearRuns(years) {
+  const runs = [];
+  for (const y of [...years].sort((a, b) => a - b)) {
+    const r = runs[runs.length - 1];
+    if (r && y === r.end + 1) r.end = y; else runs.push({ start: y, end: y });
+  }
+  return runs;
+}
+// Compare Years: fills compareData for every archived year in the group and
+// fetches their ACIS daily extremes. Returns the set of years it filled.
+async function compareFromArchive(g) {
+  const ys = []; for (let y = g.start; y <= g.end; y++) ys.push(y);
+  const arch = await archivedYears(ys), filled = new Set();
+  await Promise.all([...arch].map(async y => {
+    const grid = makeYearGrid();
+    if (!(await archiveGrid(y, grid))) return;
+    fillFeb29(grid, y);
+    compareData.set(compareDataKey(y), grid);
+    filled.add(y);
+  }));
+  for (const y of filled) for (const k of [...compareDailyCache.keys()]) if (k.startsWith(`${activeStationId}_${y}_`)) compareDailyCache.delete(k);
+  if (filled.size) {
+    const lo = Math.min(...filled), hi = Math.max(...filled);
+    try {
+      const json = await fetchACISDaily(activeStationId, lo, hi);
+      const perYearEx = new Map();
+      parseACISDaily(json, perYearEx);
+      for (const [year, ex] of perYearEx) compareExtremes.set(compareDataKey(year), ex);
+    } catch (e) { /* ACIS is optional here, as in fetchCompareGroup */ }
+  }
+  return filled;
+}
+
+// ═══════════════════════════════════════════════════════════
+// VALUE ACCESSOR
+// ═══════════════════════════════════════════════════════════
+function getGridValue(doy, h) {
+  const idx = doy * 24 + h;
+
+  // Trend is a property of the loaded reference range, not of any single
+  // year, so it reads straight off climoData (only Multi-Year Avg offers
+  // the field -- see updateFieldButtons).
+  if (TREND_FIELDS.includes(activeField)) {
+    if (!climoData || !climoData.trend) return null;
+    const v = climoData.trend[activeField]?.[idx];
+    return (v == null || isNaN(v)) ? null : v;
+  }
+
+  if (mode === 'climatology') {
+    if (!climoData) return null;
+    const v = climoData.mean[activeField]?.[idx];
+    return (v == null || isNaN(v)) ? null : v;
+  }
+
+  // Single-year mode
+  if (activeField === 'temp_anom' || activeField === 'td_anom') {
+    if (!singleData || !climoData) return null;
+    const bf = activeField === 'temp_anom' ? 'temp' : 'td';
+    const act = singleData[bf][idx], mn = climoData.pmean[bf][idx];
+    return (isNaN(act) || isNaN(mn)) ? null : act - mn;
+  }
+  if (activeField === 'temp_z' || activeField === 'td_z') {
+    if (!singleData || !climoData) return null;
+    const bf = activeField === 'temp_z' ? 'temp' : 'td';
+    const act = singleData[bf][idx], mn = climoData.pmean[bf][idx], sd = climoData.psd[bf][idx];
+    return (isNaN(act) || isNaN(mn) || isNaN(sd) || sd < 0.001) ? null : (act-mn)/sd;
+  }
+
+  if (!singleData) return null;
+  const v = singleData[activeField][idx];
+  return isNaN(v) ? null : v;
+}
+
+// The t statistic behind the active trend cell, or null.
+function getTrendT(doy, h) {
+  if (!climoData || !climoData.trendT) return null;
+  const v = climoData.trendT[activeField]?.[doy*24 + h];
+  return (v == null || isNaN(v)) ? null : v;
+}
+// Whether this cell's slope clears the significance threshold. Reported on
+// hover only -- the grid is never faded by it.
+function isTrendSignificant(doy, h) {
+  const t = getTrendT(doy, h);
+  return t !== null && Math.abs(t) >= TREND_T_THRESHOLD;
+}
+
+// Row abstraction so the renderer/stats/tooltip can stay mode-agnostic:
+// in single/climatology mode a "row" is an hour (0-23); in compare mode a
+// "row" is one of the selected years' daily-mean strips.
+function getRowCount() {
+  return mode === 'compare' ? compareYears.length : 24;
+}
+
+function getCellValue(doy, row) {
+  if (mode === 'compare') {
+    const year = compareYears[row];
+    if (year == null) return null;
+    const v = getCompareDailyArray(year, activeField)[doy];
+    return isNaN(v) ? null : v;
+  }
+  return getGridValue(doy, row);
+}
+
+// ── Missing data (Wind Gusts) ──
+// A blank gust cell means the wind was reported but no gust was. A cell with
+// no observation at all gets MISSING_FILL instead, so an outage doesn't read
+// as calm weather.
+const CELL_SETTLE_MIN = 20;          // minutes past the hour before an unfilled cell counts as missing
+const MISSING_FILL    = [88, 84, 77];
+
+// Station-local "now", refreshed at the start of each render.
+let nowStamp = { year: CURRENT_YEAR, doy: 365, h: 23, mi: 59 };
+function refreshNow() {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: STATIONS[activeStationId].tz, hourCycle: 'h23',
+      year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
+    }).formatToParts(new Date());
+    const g = t => parseInt(parts.find(p => p.type === t).value, 10);
+    const year = g('year');
+    nowStamp = { year, doy: getDOY(year, g('month'), g('day')), h: g('hour') % 24, mi: g('minute') };
+  } catch (e) { /* keep the previous stamp */ }
+}
+// Whether a cell's observation should exist by now.
+function cellIsPast(year, doy, h) {
+  const n = nowStamp;
+  if (year !== n.year) return year < n.year;
+  const a = doy * 24 + h, b = n.doy * 24 + n.h;
+  return a < b || (a === b && n.mi >= CELL_SETTLE_MIN);
+}
+
+// Wind Gusts only: true when the cell has no observation (vs. no gust).
+function gustCellMissing(doy, row) {
+  if (activeField !== GUST_FIELD) return false;
+  if (mode === 'compare') {
+    const year = compareYears[row];
+    const grid = year != null ? compareData.get(compareDataKey(year)) : null;
+    if (!grid || !cellIsPast(year, doy, 0)) return false;
+    for (let h = 0; h < 24; h++) if (grid.gustSeen[doy * 24 + h]) return false;
+    return true;
+  }
+  if (mode !== 'single' || !singleData || !cellIsPast(currentYear, doy, row)) return false;
+  return !singleData.gustSeen[doy * 24 + row];
+}
+
+// ═══════════════════════════════════════════════════════════
+// CANVAS SETUP + RENDERING
+// ═══════════════════════════════════════════════════════════
+const canvas = document.getElementById('heatmap-canvas');
+const ctx    = canvas.getContext('2d');
+let dpr = window.devicePixelRatio || 1;
+
+// Compare mode's canvas grows/shrinks with the number of selected years;
+// single/climatology stay at the fixed 24-row height. Clamped to at least
+// one row's worth so the canvas element itself never collapses to 0px even
+// before any year has been added (renderHeatmap separately no-ops on an
+// empty selection).
+function currentCanvasHeight() {
+  if (mode === 'compare') return Math.max(compareYears.length, 1) * compareRowH;
+  return CANVAS_HEIGHT;
+}
+
+// Height available to the grid: the main area's height (fixed by the
+// window, not by the grid) less the scene's own chrome. Nothing measured
+// here depends on the grid's height, so a fit can't feed back on itself.
+function gridAvailH() {
+  const main = document.getElementById('app-main');
+  const scene = document.getElementById('scene');
+  const stage = document.getElementById('hm-stage');
+  if (!main || !main.clientHeight || window.innerWidth <= 760) return null;
+  const chrome = scene.offsetHeight - stage.offsetHeight;
+  const hm = getComputedStyle(stage.firstElementChild);
+  return main.clientHeight - chrome - parseFloat(hm.paddingTop) - parseFloat(hm.paddingBottom)
+       - document.getElementById('month-labels').offsetHeight - 2;
+}
+function fitRows() {
+  if (exportCells) { CELL_H = EXPORT_CELL_H; compareRowH = EXPORT_ROW_H; }
+  else {
+    const h = gridAvailH();
+    CELL_H = h == null ? EXPORT_CELL_H : Math.max(CELL_H_MIN, Math.min(EXPORT_CELL_H, Math.floor(h / 24)));
+    const n = compareYears.length;
+    compareRowH = (h == null || !n) ? EXPORT_ROW_H
+      : Math.max(COMPARE_ROW_H_MIN, Math.min(EXPORT_ROW_H, Math.floor(h / n)));
+  }
+  CANVAS_HEIGHT = 24 * CELL_H;
+}
+// Year labels thin to every 2nd / 5th / 10th year as the strips compress.
+function compareLabelStep() {
+  for (const step of [1, 2, 5, 10]) if (compareRowH * step >= 11) return step;
+  return 10;
+}
+function compareLabelKeep(ri) {
+  const step = compareLabelStep();
+  if (ri % step === 0) return true;
+  const last = compareYears.length - 1;
+  if (ri !== last) return false;
+  return (last % step) * compareRowH >= 11;
+}
+function setupCanvas() {
+  fitRows();
+  const W = Math.min(CANVAS_W_MAX, document.getElementById('canvas-area').clientWidth);
+  const H = currentCanvasHeight();
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  canvas.width  = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.scale(dpr, dpr);
+}
+
+function renderHeatmap() {
+  const rows = getRowCount();
+  if (rows === 0) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+
+  const W  = canvas.width / dpr;
+  const H  = canvas.height / dpr;
+  const cw = W / 366;
+  const ch = H / rows;
+  const pw = canvas.width;
+  const ph = canvas.height;
+
+  const img  = ctx.createImageData(pw, ph);
+  const data = img.data;
+  const scale = SCALES[activeField];
+  refreshNow();
+
+  for (let doy=0; doy<366; doy++) {
+    const x0 = Math.round(doy     * cw * dpr);
+    const x1 = Math.round((doy+1) * cw * dpr);
+    for (let row=0; row<rows; row++) {
+      const y0 = Math.round(row     * ch * dpr);
+      const y1 = Math.round((row+1) * ch * dpr);
+      const v  = getCellValue(doy,row);
+      const [r,g,b] = (v == null && gustCellMissing(doy, row)) ? MISSING_FILL : getColorRGB(v, scale);
+      for (let py=y0; py<y1; py++) {
+        for (let px=x0; px<x1; px++) {
+          const i = (py*pw+px)*4;
+          data[i]=r; data[i+1]=g; data[i+2]=b; data[i+3]=255;
+        }
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  // Per-cell borders — black, matching ISP DOM tools (batched for efficiency)
+  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  for (let doy = 1; doy < 366; doy++) {
+    const x = Math.round(doy * cw);
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, H);
+  }
+  for (let row = 1; row < rows; row++) {
+    const y = Math.round(row * ch);
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(W, y + 0.5);
+  }
+  ctx.stroke();
+
+  // Month boundary lines — white, stronger than cell borders so months still read
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1;
+  let xm = 0;
+  for (let m = 0; m < 11; m++) {
+    xm += MONTH_DAYS_LEAP[m] * cw;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(xm) + 0.5, 0);
+    ctx.lineTo(Math.round(xm) + 0.5, H);
+    ctx.stroke();
+  }
+
+  // Outer border
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(0.75, 0.75, W-1.5, H-1.5);
+}
+
+function renderLegend() {
+  const scale = SCALES[activeField];
+  const lc    = document.getElementById('legend-canvas');
+  const lctx  = lc.getContext('2d');
+  const w = lc.width, h = lc.height;
+  const lo = scale.vals[0], hi2 = scale.vals[scale.vals.length-1], span = hi2 - lo;
+  for (let x=0; x<w; x++) {
+    const v = lo + (x/w) * span;
+    const [r,g,b] = getColorRGB(v, scale);
+    lctx.fillStyle = `rgb(${r},${g},${b})`;
+    lctx.fillRect(x, 0, 1, h);
+  }
+  document.getElementById('legend-lo').textContent = lo + (SCALE_LABELS[activeField] ? ' ' + SCALE_LABELS[activeField] : '');
+  document.getElementById('legend-hi').textContent = hi2 + (SCALE_LABELS[activeField] ? ' ' + SCALE_LABELS[activeField] : '');
+  document.getElementById('legend-missing').classList.toggle('on', activeField === GUST_FIELD);
+}
+
+function renderRowLabels() {
+  const cont = document.getElementById('hour-labels');
+  cont.innerHTML = '<div class="hour-labels-spacer"></div>';
+  if (mode === 'compare') {
+    // Labels sit at each row's centre inside a stack the canvas's height, so
+    // a label can be taller than its row; they thin out as the rows shrink,
+    // and the hovered row's label always shows.
+    const stack = document.createElement('div');
+    stack.className = 'year-label-stack';
+    stack.id = 'year-label-stack';
+    stack.style.height = (compareYears.length * compareRowH) + 'px';
+    const fontPx = Math.max(9, Math.min(14, compareRowH));
+    compareYears.forEach((year, ri) => {
+      const el = document.createElement('div');
+      el.className = 'year-label-abs';
+      el.dataset.row = String(ri);
+      el.style.top = ((ri + 0.5) * compareRowH) + 'px';
+      el.style.fontSize = fontPx + 'px';
+      el.textContent = compareLabelKeep(ri) ? String(year) : '';
+      stack.appendChild(el);
+    });
+    cont.appendChild(stack);
+    applyCompareHoverLabel();
+    return;
+  }
+  for (let h=0; h<24; h++) {
+    const el = document.createElement('div');
+    el.className = 'hour-label';
+    el.style.height = CELL_H + 'px';
+    el.textContent = HOURS[h];
+    cont.appendChild(el);
+  }
+}
+
+function applyCompareHoverLabel() {
+  const stack = document.getElementById('year-label-stack');
+  if (!stack) return;
+  for (const el of stack.children) {
+    const ri = parseInt(el.dataset.row, 10), on = ri === compareHoverRow;
+    el.textContent = (compareLabelKeep(ri) || on) ? String(compareYears[ri]) : '';
+    el.classList.toggle('hovered', on);
+  }
+}
+function setCompareHoverRow(ri) {
+  if (ri === compareHoverRow) return;
+  compareHoverRow = ri;
+  applyCompareHoverLabel();
+}
+
+function renderMonthLabels() {
+  const bar = document.getElementById('month-labels');
+  bar.innerHTML = '';
+  const W = canvas.width / dpr;
+  const cw = W / 366;
+  for (let m=0; m<12; m++) {
+    const mid = (MONTH_START_DOY[m] + MONTH_DAYS_LEAP[m]/2) * cw;
+    const el = document.createElement('div');
+    el.className = 'month-label';
+    el.style.left = mid + 'px';
+    el.textContent = MONTHS_SHORT[m];
+    bar.appendChild(el);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// STATS
+// ═══════════════════════════════════════════════════════════
+function formatStat(v) {
+  if (v == null || isNaN(v)) return '—';
+  const f = activeField;
+  if (f==='temp'||f==='td')          return Math.round(v) + '°';
+  if (f==='clouds')                  return v.toFixed(1);
+  if (f==='wind'||f==='gust')        return Math.round(v) + ' mph';
+  if (f==='temp_anom'||f==='td_anom'){ const r=Math.round(v); return (r>0?'+':'')+r+'°'; }
+  if (f==='temp_z'||f==='td_z')      return v.toFixed(2) + 'σ';
+  if (f==='temp_trend'||f==='td_trend') return (v>0?'+':'') + v.toFixed(2);
+  if (f==='dtr')                        return Math.round(v) + '°';
+  return String(Math.round(v));
+}
+
+// Cloud cover: Sunny (CLR/FEW ≤2.5) | Partly (SCT 2.5–3.5) | Cloudy (BKN+OVC >3.5)
+// Subset of Cloudy: fully OVC (>4.5)
+function updateCloudStats() {
+  let sunny=0, partly=0, cloudy=0, ovc=0, total=0;
+  const rows = getRowCount();
+  for (let doy = 0; doy < 366; doy++) {
+    for (let row = 0; row < rows; row++) {
+      const v = getCellValue(doy, row);
+      if (v == null || isNaN(v)) continue;
+      total++;
+      if (v <= 2.5)      sunny++;
+      else if (v <= 3.5) partly++;
+      else { cloudy++; if (v > 4.5) ovc++; }
+    }
+  }
+  const pct = n => total ? Math.round(n / total * 100) + '%' : '—';
+  // Labels kept short (<= "Period Avg/Max/Min" length) on purpose -- the
+  // full METAR breakdown (CLR/FEW, SCT, BKN+OVC) used to live right in the
+  // label and made these chips render wider than the other field modes'.
+  // Since .container is width:fit-content and the field-btn row is flex:1
+  // (100% of it), that extra chip width grew the whole page and stretched
+  // the buttons -- "Cloud Cover" mode looked like a different, larger tool
+  // than Temperature/Dewpoint/Wind. The codes are still one hover away via
+  // the cell tooltip, so they're dropped here rather than relocated.
+  document.getElementById('sl-avg').textContent = 'Sunny';
+  document.getElementById('sl-max').textContent = 'Partly';
+  document.getElementById('sl-min').textContent = 'Cloudy';
+  document.getElementById('sv-avg').textContent = pct(sunny);
+  document.getElementById('sv-max').textContent = pct(partly);
+  document.getElementById('sv-min').textContent = pct(cloudy);
+  const sub = document.getElementById('sv-min-sub');
+  // visibility, not display: the note's line height stays reserved even
+  // when hidden, so the "Cloudy" chip -- and by extension the whole
+  // cc-stat-row, which stretches every chip to match the tallest one -- is
+  // exactly as tall in every field mode. Previously this row only existed
+  // in clouds mode, so switching into clouds made the chip row (and
+  // everything below it, including the canvas) taller and pushed down.
+  sub.style.visibility = total ? 'visible' : 'hidden';
+  sub.textContent = 'incl. ' + pct(ovc) + ' fully OVC';
+}
+
+// Wind gusts: the strongest gust, how many hours (days, in Compare Years)
+// had one, and the mean of those gusts.
+function updateGustStats() {
+  let peak = -Infinity, n = 0, sum = 0;
+  const rows = getRowCount();
+  for (let doy = 0; doy < 366; doy++) {
+    for (let row = 0; row < rows; row++) {
+      const v = getCellValue(doy, row);
+      if (v == null || isNaN(v)) continue;
+      n++; sum += v; if (v > peak) peak = v;
+    }
+  }
+  const daily = mode === 'compare';
+  document.getElementById('sl-avg').textContent = 'Peak Gust';
+  document.getElementById('sl-max').textContent = daily ? 'Gust Days' : 'Gust Hours';
+  document.getElementById('sl-min').textContent = daily ? 'Mean Peak' : 'Mean Gust';
+  document.getElementById('sv-avg').textContent = n ? formatStat(peak) : '—';
+  document.getElementById('sv-max').textContent = String(n);
+  document.getElementById('sv-min').textContent = n ? formatStat(sum / n) : '—';
+  document.getElementById('sv-min-sub').style.visibility = 'hidden';
+}
+
+function updateStats() {
+  if (activeField === 'clouds') { updateCloudStats(); return; }
+  if (activeField === GUST_FIELD) { updateGustStats(); return; }
+  // Restore generic chip labels when switching away from clouds
+  document.getElementById('sl-avg').textContent = 'Period Avg';
+  document.getElementById('sl-max').textContent = 'Period Max';
+  document.getElementById('sl-min').textContent = 'Period Min';
+  document.getElementById('sv-min-sub').style.visibility = 'hidden';
+  let sum=0, cnt=0, mx=-Infinity, mn=Infinity;
+  const rows = getRowCount();
+  for (let doy=0; doy<366; doy++) {
+    for (let row=0; row<rows; row++) {
+      const v = getCellValue(doy, row);
+      if (v==null||isNaN(v)) continue;
+      sum += v; cnt++;
+      if (v > mx) mx = v;
+      if (v < mn) mn = v;
+    }
+  }
+  document.getElementById('sv-avg').textContent = cnt ? formatStat(sum/cnt) : '—';
+  document.getElementById('sv-max').textContent = mx !== -Infinity ? formatStat(mx) : '—';
+  document.getElementById('sv-min').textContent = mn !==  Infinity ? formatStat(mn) : '—';
+}
+
+// ═══════════════════════════════════════════════════════════
+// LOADING UI
+// ═══════════════════════════════════════════════════════════
+function showLoading(msg) {
+  document.getElementById('loading-text').textContent = msg;
+  document.getElementById('error-msg').style.display = 'none';
+  document.getElementById('loading-overlay').classList.remove('hidden');
+  setProgress(0);
+}
+function hideLoading() {
+  document.getElementById('loading-overlay').classList.add('hidden');
+}
+function showError(msg) {
+  document.getElementById('error-msg').textContent = msg;
+  document.getElementById('error-msg').style.display = 'block';
+  document.getElementById('loading-text').textContent = 'Error loading data';
+}
+function setProgress(pct, msg) {
+  document.getElementById('progress-fill').style.width = pct + '%';
+  if (msg) document.getElementById('loading-text').textContent = msg;
+}
+function startFakeProgress() {
+  let p = 0;
+  fakeTimer = setInterval(() => {
+    p = Math.min(p + 0.9, 65);
+    setProgress(p);
+    if (p >= 65) stopFakeProgress();
+  }, 800);
+}
+function stopFakeProgress() {
+  if (fakeTimer) { clearInterval(fakeTimer); fakeTimer = null; }
+}
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ═══════════════════════════════════════════════════════════
+// LIVE REFRESH
+// ═══════════════════════════════════════════════════════════
+function updateLiveIndicator() {
+  const live = mode === 'single' && currentYear === CURRENT_YEAR;
+  document.getElementById('live-dot').style.display = live ? '' : 'none';
+}
+function startLiveRefresh() {
+  stopLiveRefresh();
+  updateLiveIndicator();
+  if (mode !== 'single' || currentYear !== CURRENT_YEAR) return;
+  liveTimer = setInterval(async () => {
+    if (mode !== 'single' || currentYear !== CURRENT_YEAR) { stopLiveRefresh(); return; }
+    try {
+      const st = STATIONS[activeStationId];
+      const text = await fetchIEM(activeStationId, st.tz, currentYear, currentYear);
+      singleData = makeSingleData();
+      parseCSVInto(text, currentYear, currentYear, singleData, null);
+      fillFeb29(singleData, currentYear);
+      renderHeatmap();
+      updateStats();
+    } catch(e) { console.warn('Live refresh failed:', e); }
+  }, LIVE_INTERVAL);
+}
+function stopLiveRefresh() {
+  if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+  updateLiveIndicator();
+}
+
+// ═══════════════════════════════════════════════════════════
+// LOAD FUNCTIONS
+// ═══════════════════════════════════════════════════════════
+
+// On non-leap years doy 59 (Feb 29 slot) is empty — interpolate from
+// Feb 28 (doy 58) and Mar 1 (doy 60) so it blends invisibly into the grid.
+function fillFeb29(data, year) {
+  if (isLeap(year)) return;
+  for (const f of BASE_FIELDS) {
+    for (let h = 0; h < 24; h++) {
+      const i59 = 59 * 24 + h;
+      const v58 = data[f][58 * 24 + h];
+      const v60 = data[f][60 * 24 + h];
+      if (!isNaN(v58) && !isNaN(v60)) data[f][i59] = (v58 + v60) / 2;
+      else if (!isNaN(v58))           data[f][i59] = v58;
+      else if (!isNaN(v60))           data[f][i59] = v60;
+    }
+  }
+  // Gusts: a peak can't be averaged, so the slot repeats Feb 28's hour
+  // (Mar 1's where Feb 28 wasn't observed).
+  for (let h = 0; h < 24; h++) {
+    const src = data.gustSeen[58 * 24 + h] ? 58 : (data.gustSeen[60 * 24 + h] ? 60 : -1);
+    if (src < 0) continue;
+    data.gust[59 * 24 + h]     = data.gust[src * 24 + h];
+    data.gustSeen[59 * 24 + h] = 1;
+  }
+}
+async function loadSingleYear(year) {
+  stopLiveRefresh();
+  const st = STATIONS[activeStationId];
+  showLoading(`Loading ${year}…`);
+  startFakeProgress();
+  try {
+    const grid = makeSingleData();
+    if ((await archivedYears([year])).has(year) && await archiveGrid(year, grid)) {
+      stopFakeProgress();
+      singleData = grid;
+    } else {
+      const text = await fetchIEM(activeStationId, st.tz, year, year);
+      stopFakeProgress();
+      setProgress(80, 'Parsing…');
+      await sleep(20);
+      singleData = makeSingleData();
+      parseCSVInto(text, year, year, singleData, null);
+    }
+    fillFeb29(singleData, year);
+    hideLoading();
+    updateTitle();
+    updateFieldButtons();
+    renderHeatmap();
+    renderLegend();
+    updateStats();
+    startLiveRefresh();
+  } catch(e) {
+    stopFakeProgress();
+    showError(e.message);
+    console.error(e);
+  }
+}
+
+async function loadClimatology(fy, ty) {
+  const st       = STATIONS[activeStationId];
+  const cacheKey = `${activeStationId}_${fy}_${ty}`;
+
+  if (climoCache.has(cacheKey)) {
+    climoData = climoCache.get(cacheKey);
+    updateTitle();
+    updateFieldButtons();
+    renderHeatmap();
+    renderLegend();
+    updateStats();
+    return;
+  }
+
+  showLoading(`Loading ${fy}–${ty}…`);
+  startFakeProgress();
+  try {
+    const years = []; for (let y = fy; y <= ty; y++) years.push(y);
+    const arch = await archivedYears(years);
+    const accum = makeClimoAccum();
+    const grids = await Promise.all([...arch].sort((a, b) => a - b).map(async y => {
+      const grid = makeYearGrid();
+      return (await archiveGrid(y, grid)) ? [y, grid] : [y, null];
+    }));
+    const rest = years.filter(y => !arch.has(y));
+    for (const [y, grid] of grids) { if (grid) accumulateGrid(accum, grid, y); else rest.push(y); }
+    for (const r of yearRuns(rest)) {
+      const text = await fetchIEM(activeStationId, st.tz, r.start, r.end);
+      parseCSVInto(text, r.start, r.end, null, accum);
+    }
+    stopFakeProgress();
+    setProgress(90, 'Computing statistics…');
+    await sleep(20);
+    climoData = accumToStats(accum);
+    climoCache.set(cacheKey, climoData);
+    setProgress(100);
+    hideLoading();
+    updateTitle();
+    updateFieldButtons();
+    renderHeatmap();
+    renderLegend();
+    updateStats();
+  } catch(e) {
+    stopFakeProgress();
+    showError(e.message);
+    console.error(e);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// COMPARE YEARS
+// ═══════════════════════════════════════════════════════════
+function compareDataKey(year) { return `${activeStationId}_${year}`; }
+
+// Years within this many of each other get folded into one IEM request
+// (like climatology's single multi-year fetch) instead of one request per
+// year -- huge win for a contiguous run (e.g. "Last 30 Years"/"All Years"),
+// bounded waste for a scattered pick (e.g. 1985 + 2024 costs two requests,
+// not one 40-year one).
+const COMPARE_FETCH_MAX_GAP = 5;
+// Hard cap on how many years a single request is allowed to span, even for
+// a fully contiguous run. Without this, "Last 30 Years" or "All Years"
+// (54+ years, all gap=1 so they'd otherwise merge into one group) turns
+// into one enormous multi-decade IEM request -- more likely to time out or
+// get refused than several smaller ones. A long run just gets split into
+// sequential chunks instead of one giant call.
+// Lowered from 15 after the sibling Monthly tool hit an IEM 503 on All
+// Years. Measured against the live service: a 1-year request returns
+// promptly, a 5-year one takes well over 30s -- long requests are exactly
+// what an overloaded IEM sheds. fetchCompareGroup() splits further on its
+// own if the service still refuses, so this is a starting point, not a cap.
+const COMPARE_FETCH_MAX_SPAN = 8;
+const COMPARE_SPLIT_MAX_DEPTH = 4;
+
+function groupYearsForFetch(years) {
+  const sorted = [...years].sort((a,b) => a-b);
+  const groups = [];
+  let cur = null;
+  for (const y of sorted) {
+    if (cur && y - cur.end <= COMPARE_FETCH_MAX_GAP && (y - cur.start) < COMPARE_FETCH_MAX_SPAN) {
+      cur.end = y;
+    } else {
+      cur = { start: y, end: y }; groups.push(cur);
+    }
+  }
+  return groups;
+}
+
+// Fetches every year in `years` that isn't already cached, grouping
+// adjacent years into batched requests. `onProgress(groupIndex, groupCount,
+// label)` is called before each request if provided.
+// Fetches one contiguous year group. On a transient failure a multi-year
+// group is HALVED and each half retried, rather than repeating the same
+// oversized request. Returns { failed, errors } rather than throwing, so a
+// failure in one half never abandons the other half.
+async function fetchCompareGroup(g, depth, onNote) {
+  if (depth === 0) {
+    const fromArchive = await compareFromArchive(g);
+    const rest = [];
+    for (let y = g.start; y <= g.end; y++) if (!fromArchive.has(y)) rest.push(y);
+    if (!rest.length) return { failed: [], errors: [] };
+    if (fromArchive.size) {
+      const out = { failed: [], errors: [] };
+      for (const r of yearRuns(rest)) {
+        const res = await fetchCompareGroup(r, 1, onNote);
+        out.failed.push(...res.failed); out.errors.push(...res.errors);
+      }
+      return out;
+    }
+  }
+  const st   = STATIONS[activeStationId];
+  const span = g.end - g.start + 1;
+  const allYears = () => { const o = []; for (let y = g.start; y <= g.end; y++) o.push(y); return o; };
+  try {
+    const [iemRes, acisRes] = await Promise.allSettled([
+      span === 1 ? fetchIEM(activeStationId, st.tz, g.start, g.end)
+                 : fetchIEMOnce(activeStationId, st.tz, g.start, g.end),
+      fetchACISDaily(activeStationId, g.start, g.end),
+    ]);
+    if (iemRes.status !== 'fulfilled') throw iemRes.reason;
+    if (acisRes.status === 'fulfilled') {
+      const perYearEx = new Map();
+      parseACISDaily(acisRes.value, perYearEx);
+      for (const [year, ex] of perYearEx) compareExtremes.set(compareDataKey(year), ex);
+    }
+    const text = iemRes.value;
+    const perYear = new Map();
+    parseCSVInto(text, g.start, g.end, null, null, perYear);
+    for (const [year, grid] of perYear) {
+      fillFeb29(grid, year);
+      compareData.set(compareDataKey(year), grid);
+      // Drop anything derived for this year before its grid landed.
+      for (const k of [...compareDailyCache.keys()]) {
+        if (k.startsWith(`${activeStationId}_${year}_`)) compareDailyCache.delete(k);
+      }
+    }
+    const absent = allYears().filter(y => !compareData.has(compareDataKey(y)));
+    return { failed: absent, errors: absent.length ? ['no data returned'] : [] };
+  } catch (e) {
+    if (isTransientError(e) && span > 1 && depth < COMPARE_SPLIT_MAX_DEPTH) {
+      const mid = g.start + Math.floor((span - 1) / 2);
+      if (onNote) onNote(`${g.start}–${g.end} refused; splitting`);
+      const lo = await fetchCompareGroup({ start: g.start, end: mid }, depth + 1, onNote);
+      await sleep(FETCH_GAP_MS);
+      const hi = await fetchCompareGroup({ start: mid + 1, end: g.end }, depth + 1, onNote);
+      return { failed: [...lo.failed, ...hi.failed], errors: [...lo.errors, ...hi.errors] };
+    }
+    return { failed: allYears().filter(y => !compareData.has(compareDataKey(y))),
+             errors: [e.message || String(e)] };
+  }
+}
+
+// Reports rather than throws when some years could not be had, so the view
+// can render the ones that did arrive.
+async function ensureCompareYearsData(years, onProgress) {
+  const missing = years.filter(y => !compareData.has(compareDataKey(y)));
+  if (!missing.length) return { failed: [], errors: [] };
+  const groups = groupYearsForFetch(missing);
+  const failed = [], errors = [];
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i];
+    const label = g.start === g.end ? `${g.start}` : `${g.start}–${g.end}`;
+    if (onProgress) onProgress(i, groups.length, label);
+    if (i > 0) await sleep(FETCH_GAP_MS);
+    const res = await fetchCompareGroup(g, 0, note => {
+      if (onProgress) onProgress(i, groups.length, note);
+    });
+    if (res.failed.length) {
+      console.error(`Compare fetch incomplete for ${label}:`, res.errors);
+      failed.push(...res.failed);
+      errors.push(...res.errors);
+    }
+  }
+  return { failed, errors };
+}
+
+// Collapses climoData.pmean[baseField] (the pooled anomaly baseline, hourly, 366×24) down to a 366-slot
+// daily-mean strip, so a year's daily mean can be diffed against it for the
+// temp_anom/td_anom fields. Cached by the same station/from/to key
+// climoCache itself uses, since that's exactly what climoData changing
+// depends on.
+const climoDailyCache = new Map(); // key "stationId_from_to_field" -> Float32Array(366)
+function getClimoDailyMeanArray(baseField) {
+  if (!climoData) return null;
+  const key = `${activeStationId}_${fromYear}_${toYear}_${baseField}`;
+  let arr = climoDailyCache.get(key);
+  if (arr) return arr;
+  arr = new Float32Array(366).fill(NaN);
+  const src = climoData.pmean[baseField];
+  for (let doy = 0; doy < 366; doy++) {
+    let sum = 0, cnt = 0;
+    for (let h = 0; h < 24; h++) {
+      const v = src[doy*24 + h];
+      if (!isNaN(v)) { sum += v; cnt++; }
+    }
+    arr[doy] = cnt ? sum / cnt : NaN;
+  }
+  climoDailyCache.set(key, arr);
+  return arr;
+}
+
+// Collapses one year's hourly grid down to a 366-slot daily strip for the
+// active field -- a plain daily mean for base fields, or (daily mean minus
+// the climatology's daily mean) for temp_anom/td_anom. Cached per
+// station/year/field so switching the field toggle re-renders instantly
+// instead of re-averaging every time.
+function getCompareDailyArray(year, field) {
+  // Anomaly arrays depend on which climatology is loaded, so their key has
+  // to carry the reference period too -- otherwise switching the Multi-Year
+  // Avg range kept serving anomalies computed against the previous
+  // baseline. Base fields don't depend on climoData, so they keep the
+  // shorter key and survive a reference-period change untouched.
+  const isAnom = (field === 'temp_anom' || field === 'td_anom');
+  const key = isAnom
+    ? `${activeStationId}_${year}_${field}_${fromYear}_${toYear}`
+    : `${activeStationId}_${year}_${field}`;
+  let arr = compareDailyCache.get(key);
+  if (arr) return arr;
+
+  if (field === 'dtr') {
+    const ex = compareExtremes.get(compareDataKey(year));
+    arr = new Float32Array(366).fill(NaN);
+    if (!ex) return arr;   // ACIS missing for this year -- do not cache
+    for (let doy = 0; doy < 366; doy++) {
+      const hi = ex.dayHigh[doy], lo = ex.dayLow[doy];
+      arr[doy] = (isNaN(hi) || isNaN(lo)) ? NaN : hi - lo;
+    }
+    compareDailyCache.set(key, arr);
+    return arr;
+  }
+
+  if (field === 'temp_anom' || field === 'td_anom') {
+    const baseField = field === 'temp_anom' ? 'temp' : 'td';
+    const actual = getCompareDailyArray(year, baseField);
+    const climo  = getClimoDailyMeanArray(baseField);
+    arr = new Float32Array(366).fill(NaN);
+    if (climo) {
+      for (let doy = 0; doy < 366; doy++) {
+        const a = actual[doy], m = climo[doy];
+        arr[doy] = (isNaN(a) || isNaN(m)) ? NaN : a - m;
+      }
+    }
+    compareDailyCache.set(key, arr);
+    return arr;
+  }
+
+  arr = new Float32Array(366).fill(NaN);
+  const grid = compareData.get(compareDataKey(year));
+  // A render can fire for a year whose grid hasn't landed yet. Return the
+  // empty array WITHOUT caching it -- caching here would pin all-NaN for
+  // that year even after its data arrives.
+  if (!grid) return arr;
+  if (field === GUST_FIELD) {
+    // A day's gust is its peak, not its mean.
+    const src = grid.gust;
+    for (let doy = 0; doy < 366; doy++) {
+      let mx = NaN;
+      for (let h = 0; h < 24; h++) {
+        const v = src[doy*24 + h];
+        if (!isNaN(v) && !(mx >= v)) mx = v;
+      }
+      arr[doy] = mx;
+    }
+  } else {
+    const src = grid[field];
+    for (let doy = 0; doy < 366; doy++) {
+      let sum = 0, cnt = 0;
+      for (let h = 0; h < 24; h++) {
+        const v = src[doy*24 + h];
+        if (!isNaN(v)) { sum += v; cnt++; }
+      }
+      arr[doy] = cnt ? sum / cnt : NaN;
+    }
+  }
+  compareDailyCache.set(key, arr);
+  return arr;
+}
+
+// Condenses a year list to runs, so 24 failures read as "1973–1996".
+function summarizeYears(years) {
+  if (!years.length) return '';
+  const sorted = [...years].sort((a, b) => a - b);
+  const runs = [];
+  let start = sorted[0], prev = sorted[0];
+  for (let i = 1; i <= sorted.length; i++) {
+    const y = sorted[i];
+    if (y === prev + 1) { prev = y; continue; }
+    runs.push(start === prev ? `${start}` : `${start}–${prev}`);
+    start = prev = y;
+  }
+  return runs.join(', ');
+}
+function showCompareNotice(failed, errors) {
+  const el = document.getElementById('compare-notice');
+  const tx = document.getElementById('compare-notice-text');
+  if (!el || !tx) return;
+  if (!failed.length) { el.classList.remove('on'); return; }
+  const why = errors.length ? ` (${[...new Set(errors)].join('; ')})` : '';
+  tx.textContent =
+    `${failed.length} year${failed.length > 1 ? 's' : ''} unavailable: ${summarizeYears(failed)}${why}`;
+  el.classList.add('on');
+}
+function hideCompareNotice() {
+  const el = document.getElementById('compare-notice');
+  if (el) el.classList.remove('on');
+}
+function retryCompareYears() { refreshCompareView(); }
+
+function renderCompareChips() {
+  const wrap = document.getElementById('compare-year-chips');
+  wrap.innerHTML = '';
+  if (compareYears.length > COMPARE_CHIP_LIMIT) {
+    const lo = compareYears[0], hi = compareYears[compareYears.length - 1];
+    const chip = document.createElement('span');
+    chip.className = 'compare-chip';
+    chip.innerHTML = `${lo}–${hi} · ${compareYears.length} yrs ` +
+      `<button type="button" aria-label="Clear all years" onclick="clearCompareYears()">×</button>`;
+    wrap.appendChild(chip);
+    return;
+  }
+  for (const year of compareYears) {
+    const chip = document.createElement('span');
+    chip.className = 'compare-chip';
+    chip.innerHTML = `${year} <button type="button" aria-label="Remove ${year}" onclick="onRemoveCompareYear(${year})">×</button>`;
+    wrap.appendChild(chip);
+  }
+}
+
+async function refreshCompareView() {
+  renderCompareChips();
+
+  if (compareYears.length === 0) {
+    document.getElementById('compare-empty').style.display = 'flex';
+    hideCompareNotice();
+    setupCanvas();
+    renderRowLabels();
+    renderMonthLabels();
+    renderLegend();
+    updateTitle();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    updateStats();
+    return;
+  }
+  document.getElementById('compare-empty').style.display = 'none';
+  setupCanvas();
+  renderRowLabels();
+
+  const missing = compareYears.filter(y => !compareData.has(compareDataKey(y)));
+  let failed = [], errors = [];
+  if (missing.length) {
+    hideCompareNotice();
+    showLoading(`Loading ${missing.length} year${missing.length>1?'s':''} from IEM…`);
+    startFakeProgress();
+    try {
+      ({ failed, errors } = await ensureCompareYearsData(missing, (i, total, label) => {
+        setProgress(Math.round((i/total)*90), `Fetching ${label}… (${i+1}/${total})`);
+      }));
+    } catch (e) {
+      console.error(e);
+      failed = missing.slice();
+      errors = [e.message || String(e)];
+    }
+    stopFakeProgress();
+    hideLoading();
+  }
+
+  // Render whatever arrived. Bailing out here previously left the year
+  // chips describing a selection the canvas wasn't drawing.
+  showCompareNotice(failed, errors);
+
+  setupCanvas();
+  renderRowLabels();
+  renderMonthLabels();
+  renderHeatmap();
+  renderLegend();
+  updateTitle();
+  updateFieldButtons();
+  updateStats();
+}
+
+function onAddCompareYear() {
+  const sel = document.getElementById('compare-year-add');
+  const year = parseInt(sel.value);
+  if (isNaN(year) || compareYears.includes(year)) return;
+  compareYears.push(year);
+  compareYears.sort((a,b) => a-b);
+  refreshCompareView();
+}
+
+function onRemoveCompareYear(year) {
+  compareYears = compareYears.filter(y => y !== year);
+  refreshCompareView();
+}
+
+function clearCompareYears() {
+  compareYears = [];
+  refreshCompareView();
+}
+
+function setComparePreset(n) {
+  compareYears = [];
+  for (let y = CURRENT_YEAR; y > CURRENT_YEAR - n; y--) compareYears.push(y);
+  compareYears.sort((a,b) => a-b);
+  refreshCompareView();
+}
+
+function setCompareAllYears() {
+  compareYears = [];
+  for (let y = FIRST_YEAR; y <= CURRENT_YEAR; y++) compareYears.push(y);
+  refreshCompareView();
+}
+
+// ═══════════════════════════════════════════════════════════
+// UI UPDATE HELPERS
+// ═══════════════════════════════════════════════════════════
+function updateTitle() {
+  // Every state change already refreshes the header, so this is the single
+  // hook that keeps the address bar in step without threading a syncURL()
+  // call through a dozen handlers.
+  syncURL();
+  const st = STATIONS[activeStationId];
+  document.getElementById('title-station').textContent = st.label;
+  document.getElementById('footer-tz').textContent = st.tzLabel + ' local time';
+  if (mode === 'single') {
+    document.getElementById('title-period').textContent = currentYear;
+  } else if (mode === 'climatology') {
+    document.getElementById('title-period').textContent = TREND_FIELDS.includes(activeField)
+      ? `${fromYear}–${toYear} Trend`
+      : `${fromYear}–${toYear} Avg`;
+  } else {
+    const n = compareYears.length;
+    document.getElementById('title-period').textContent =
+      !n ? 'Compare Years'
+      : n <= 6 ? `Compare: ${summarizeYears(compareYears)}`
+      : `Compare: ${compareYears[0]}–${compareYears[n - 1]} · ${n} years`;
+  }
+}
+
+function updateFieldButtons() {
+  const anomNeedClimo = (mode === 'single' || mode === 'compare') && !climoData;
+
+  for (const f of ALL_FIELDS) {
+    const btn = document.getElementById('fld-' + f);
+    if (!btn) continue;
+    const isAnom  = ANOM_FIELDS.includes(f);
+    const isTrend = TREND_FIELDS.includes(f);
+
+    // A trend describes the loaded reference range as a whole, so it is
+    // only meaningful in Multi-Year Avg -- there is no "this year's trend".
+    if (isTrend) {
+      btn.style.display = mode === 'climatology' ? '' : 'none';
+      btn.classList.toggle('disabled', !climoData);
+      btn.classList.toggle('active', f === activeField);
+      btn.title = climoData ? '' : 'Load a Multi-Year Avg range first';
+      continue;
+    }
+    // Wind Gusts has no Multi-Year Avg: a mean of only the gusty hours
+    // isn't a climatology.
+    if (f === GUST_FIELD) {
+      btn.style.display = mode === 'climatology' ? 'none' : '';
+      btn.classList.toggle('disabled', false);
+      btn.classList.toggle('active', f === activeField);
+      btn.title = '';
+      continue;
+    }
+    // Diurnal Range is one value per day, so it only exists where a row
+    // already means a day: Compare Years.
+    if (DAILY_ONLY_FIELDS.includes(f)) {
+      btn.style.display = mode === 'compare' ? '' : 'none';
+      btn.classList.toggle('disabled', false);
+      btn.classList.toggle('active', f === activeField);
+      btn.title = '';
+      continue;
+    }
+
+    // Anomaly fields need a baseline to diff against. Climatology mode
+    // hides them outright (nothing to be "anomalous" relative to when
+    // you're looking at the baseline itself). Compare mode hides only the
+    // std-dev/z-score pair -- see COMPARE_SUPPORTED_ANOM_FIELDS -- and
+    // shows temp_anom/td_anom, dimmed until a Multi-Year Avg is loaded,
+    // same progressive-disclosure pattern Single Year already uses.
+    let hide = false;
+    if (mode === 'climatology' && isAnom) hide = true;
+    if (mode === 'compare' && isAnom && !COMPARE_SUPPORTED_ANOM_FIELDS.includes(f)) hide = true;
+
+    btn.style.display = hide ? 'none' : '';
+
+    const disabled = isAnom && anomNeedClimo;
+    btn.classList.toggle('disabled', disabled);
+    btn.classList.toggle('active', f === activeField);
+    btn.title = disabled ? 'Load Multi-Year Avg first to enable anomaly fields' : '';
+  }
+
+  // Show/hide anomaly hint
+  document.getElementById('anon-note').style.display =
+    ((mode === 'single' || mode === 'compare') && !climoData) ? 'block' : 'none';
+  updateFieldGroups();
+}
+
+// Hides any button group with nothing visible in it (e.g. the trend group
+// outside Multi-Year Avg), plus the divider in front of it, so an empty
+// group never keeps a share of the row.
+function updateFieldGroups() {
+  let first = true;
+  for (const g of document.querySelectorAll('#field-toggle .field-group')) {
+    const shown = [...g.querySelectorAll('.field-btn')].some(b => b.style.display !== 'none');
+    g.style.display = shown ? '' : 'none';
+    const sep = g.previousElementSibling;
+    if (sep && sep.classList.contains('field-toggle-sep')) sep.style.display = (shown && !first) ? '' : 'none';
+    if (shown) first = false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// EVENT HANDLERS
+// ═══════════════════════════════════════════════════════════
+function setMode(m) {
+  mode = m;
+  // Climatology never supports anomaly fields; Compare mode supports only
+  // temp_anom/td_anom (not the std-dev pair) -- switch away from anything
+  // unsupported in the mode we're entering.
+  if (m === 'climatology' && ANOM_FIELDS.includes(activeField)) activeField = 'temp';
+  if (m === 'climatology' && activeField === GUST_FIELD) activeField = 'wind';
+  if (m === 'compare' && ANOM_FIELDS.includes(activeField) && !COMPARE_SUPPORTED_ANOM_FIELDS.includes(activeField)) activeField = 'temp';
+  // Trend only in climatology; Diurnal Range only in compare.
+  if (m !== 'climatology' && TREND_FIELDS.includes(activeField)) activeField = 'temp';
+  if (m !== 'compare' && DAILY_ONLY_FIELDS.includes(activeField)) activeField = 'temp';
+
+  document.getElementById('tab-single').classList.toggle('active', m === 'single');
+  document.getElementById('tab-climo').classList.toggle('active',  m === 'climatology');
+  document.getElementById('tab-compare').classList.toggle('active', m === 'compare');
+  document.getElementById('year-select').style.display      = m === 'single' ? '' : 'none';
+  document.getElementById('period-bar').classList.toggle('on', m !== 'single');
+  document.getElementById('climo-controls').style.display   = m === 'climatology' ? 'flex' : 'none';
+  document.getElementById('compare-controls').style.display = m === 'compare' ? 'flex' : 'none';
+  if (m !== 'compare') hideCompareNotice();
+
+  updateFieldButtons();
+  updateTitle();
+  // Both of these are mode-dependent: the sidebar is one label per selected
+  // year in Compare mode vs 24 hour labels otherwise, and the canvas height
+  // is compareYears.length * compareRowH vs the fixed 24-row height.
+  // Without them, switching out of Compare Years kept the compare layout
+  // and the other two modes rendered into a mismatched canvas.
+  setupCanvas();
+  renderRowLabels();
+
+  stopLiveRefresh();
+  if (m === 'single') {
+    loadSingleYear(currentYear);
+  } else if (m === 'climatology') {
+    loadClimatology(fromYear, toYear);
+  } else {
+    refreshCompareView();
+  }
+}
+
+function setField(f) {
+  // The header distinguishes "1991-2020 Avg" from "1991-2020 Trend", so it
+  // has to follow the field as well as the mode.
+  const isAnom = ANOM_FIELDS.includes(f);
+  if (TREND_FIELDS.includes(f) && (mode !== 'climatology' || !climoData)) return;
+  if (DAILY_ONLY_FIELDS.includes(f) && mode !== 'compare') return;
+  if (f === GUST_FIELD && mode === 'climatology') return;
+  if (isAnom && mode === 'climatology') return;
+  if (isAnom && mode === 'compare' && !COMPARE_SUPPORTED_ANOM_FIELDS.includes(f)) return;
+
+  activeField = f;
+  updateFieldButtons();
+  updateTitle();
+
+  // Auto-load climo if anomaly field requested without climo
+  if (isAnom && !climoData) {
+    loadClimatology(fromYear, toYear);
+    return;
+  }
+
+  const hasData = mode === 'single' ? !!singleData
+                : mode === 'climatology' ? !!climoData
+                : compareYears.length > 0;
+  if (hasData) { renderHeatmap(); renderLegend(); updateStats(); }
+}
+
+function onYearChange() {
+  currentYear = parseInt(document.getElementById('year-select').value);
+  singleData = null;
+  stopLiveRefresh();
+  loadSingleYear(currentYear);
+}
+
+function onClimoLoad() {
+  fromYear = parseInt(document.getElementById('from-year').value);
+  toYear   = parseInt(document.getElementById('to-year').value);
+  if (fromYear > toYear) { alert('From year must be ≤ To year'); return; }
+  climoData = null;
+  loadClimatology(fromYear, toYear);
+}
+
+function setPreset(fy, ty) {
+  document.getElementById('from-year').value = fy;
+  document.getElementById('to-year').value   = ty;
+  fromYear = fy; toYear = ty;
+  climoData = null;
+  loadClimatology(fromYear, toYear);
+}
+
+// ── Station search (same finder as Current Conditions) ──
+let ddIdx = -1;
+function haversineMiles(lat1, lon1, lat2, lon2) {
+  const R = 3958.8, toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.asin(Math.sqrt(a));
+}
+// "Near Me": rank the roster by distance and offer the closest in the
+// dropdown rather than auto-picking one.
+function findNearestStation() {
+  const btn = document.getElementById('locate-btn');
+  if (!navigator.geolocation) { alert('Geolocation is not supported by this browser.'); return; }
+  const orig = btn.innerHTML; btn.classList.add('loading'); btn.innerHTML = '&#8987; Locating…';
+  navigator.geolocation.getCurrentPosition(pos => {
+    btn.classList.remove('loading'); btn.innerHTML = orig;
+    const { latitude: lat, longitude: lon } = pos.coords;
+    const ranked = Object.values(STATIONS).map(s => ({ s, dist: haversineMiles(lat, lon, s.lat, s.lon) }))
+      .sort((a, b) => a.dist - b.dist).slice(0, 8);
+    document.getElementById('si').value = '';
+    renderDD(ranked.map(r => r.s), ranked.map(r => r.dist));
+  }, err => {
+    btn.classList.remove('loading'); btn.innerHTML = orig;
+    alert('Could not get your location: ' + (err && err.message ? err.message : 'permission denied or unavailable.'));
+  }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 });
+}
+function initSearch() {
+  const inp = document.getElementById('si'), dd = document.getElementById('dd');
+  const all = Object.values(STATIONS);
+  inp.addEventListener('input', () => {
+    ddIdx = -1; const q = inp.value.trim().toLowerCase();
+    if (!q) { dd.classList.remove('open'); return; }
+    renderDD(all.filter(s => s.id.toLowerCase().startsWith(q) || s.id.slice(1).toLowerCase().startsWith(q) ||
+                             s.name.toLowerCase().includes(q) || s.st.toLowerCase() === q).slice(0, 18));
+  });
+  inp.addEventListener('keydown', e => {
+    const items = dd.querySelectorAll('.d-item');
+    if (e.key === 'ArrowDown') { e.preventDefault(); ddIdx = Math.min(ddIdx + 1, items.length - 1); highlightDD(items); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); ddIdx = Math.max(ddIdx - 1, 0); highlightDD(items); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (ddIdx >= 0 && items[ddIdx]) items[ddIdx].click(); }
+    else if (e.key === 'Escape') { dd.classList.remove('open'); }
+  });
+  document.addEventListener('click', e => { if (!document.getElementById('sw').contains(e.target)) dd.classList.remove('open'); });
+}
+function highlightDD(items) { items.forEach((el, i) => { el.classList.toggle('hi', i === ddIdx); if (i === ddIdx) el.scrollIntoView({ block: 'nearest' }); }); }
+function renderDD(matches, dists) {
+  const dd = document.getElementById('dd');
+  if (!matches.length) { dd.classList.remove('open'); return; }
+  dd.innerHTML = matches.map((s, i) => `<div class="d-item"><span class="d-id">${s.id}</span><span class="d-name">${s.name}</span>` +
+    (dists ? `<span class="d-dist">${dists[i].toFixed(0)}mi</span>` : '') + `<span class="d-st">${s.st}</span></div>`).join('');
+  dd.querySelectorAll('.d-item').forEach((el, i) => el.addEventListener('click', () => {
+    document.getElementById('si').value = ''; dd.classList.remove('open'); selectStation(matches[i].id);
+  }));
+  dd.classList.add('open');
+}
+
+function selectStation(id) {
+  if (!STATIONS[id] || id === activeStationId) return;
+  activeStationId = id;
+  singleData = null;
+  // Keep climo cache — other stations may already be cached
+  // But clear current climoData reference since it's for the old station
+  climoData = climoCache.get(`${activeStationId}_${fromYear}_${toYear}`) || null;
+  stopLiveRefresh();
+  if (mode === 'single') loadSingleYear(currentYear);
+  else if (mode === 'climatology') loadClimatology(fromYear, toYear);
+  else refreshCompareView();
+}
+
+// ═══════════════════════════════════════════════════════════
+// TOOLTIP
+// ═══════════════════════════════════════════════════════════
+const tooltip = document.getElementById('tooltip');
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx   = e.clientX - rect.left;
+  const my   = e.clientY - rect.top;
+  const W    = canvas.width / dpr;
+  const H    = canvas.height / dpr;
+  const rows = getRowCount();
+  if (rows === 0 || mx < 0 || mx > W || my < 0 || my > H) { tooltip.style.display='none'; setCompareHoverRow(-1); return; }
+
+  const doy = Math.min(365, Math.floor(mx / W * 366));
+  const row = Math.min(rows-1, Math.floor(my / H * rows));
+  setCompareHoverRow(mode === 'compare' ? row : -1);
+  const v   = getCellValue(doy, row);
+  refreshNow();
+
+  let modeStr;
+  if (mode === 'compare') {
+    const year = compareYears[row];
+    document.getElementById('tt-date').textContent = `${doyToDisplay(doy)}, ${year}`;
+    modeStr = activeField === GUST_FIELD ? `${year} daily peak gust` : `${year} daily avg`;
+  } else {
+    document.getElementById('tt-date').textContent = `${doyToDisplay(doy)}  ·  ${fmtHour(row)}`;
+    modeStr = mode==='climatology' ? `${fromYear}–${toYear} avg` : (mode==='single'?String(currentYear):'');
+  }
+
+  let valStr = '—', detail = '';
+  if (v == null && activeField === GUST_FIELD && mode !== 'climatology') {
+    if (gustCellMissing(doy, row)) { valStr = 'M'; detail = 'No observation'; }
+    else if (mode === 'compare' ? cellIsPast(compareYears[row], doy, 0)
+                                : cellIsPast(currentYear, doy, row)) detail = 'No gust reported';
+  }
+  if (v != null) {
+    const f = activeField;
+    if (f==='temp'||f==='td')          { valStr = Math.round(v)+'°F'; }
+    else if (f==='clouds')             { valStr = v.toFixed(1)+' / 5'; detail = ['','Clear','Few','Scattered','Broken','Overcast'][Math.round(v)]||''; }
+    else if (f==='wind')               { valStr = Math.round(v)+' mph'; }
+    else if (f==='gust')               { valStr = Math.round(v)+' mph'; if (mode !== 'compare') detail = 'Peak gust'; }
+    else if (f==='temp_anom'||f==='td_anom') { const r=Math.round(v); valStr=(r>0?'+':'')+r+'°F'; detail='vs. '+fromYear+'–'+toYear+' avg'; }
+    else if (f==='temp_z'||f==='td_z') { valStr=v.toFixed(2)+'σ'; detail='vs. '+fromYear+'–'+toYear+' avg'; }
+    else if (f==='temp_trend'||f==='td_trend') {
+      valStr = (v>0?'+':'') + v.toFixed(2) + ' °F/dec';
+      detail = `${fromYear}–${toYear}  ·  ` +
+               (isTrendSignificant(doy, row) ? 'significant' : 'not significant');
+    }
+    else if (f==='dtr') { valStr = Math.round(v)+'°F'; detail = 'daily high − low'; }
+  }
+  document.getElementById('tt-value').textContent  = valStr;
+  document.getElementById('tt-detail').textContent = detail || modeStr;
+
+  tooltip.style.display = 'block';
+  const TW=220, TH=90;
+  let tx = e.clientX + 16, ty = e.clientY - 10;
+  if (tx+TW > window.innerWidth-10)  tx = e.clientX - TW - 12;
+  if (ty+TH > window.innerHeight-10) ty = window.innerHeight - TH - 10;
+  tooltip.style.left = tx + 'px';
+  tooltip.style.top  = ty + 'px';
+});
+canvas.addEventListener('mouseleave', () => { tooltip.style.display='none'; setCompareHoverRow(-1); });
+
+// ═══════════════════════════════════════════════════════════
+// DOWNLOAD PNG
+// ═══════════════════════════════════════════════════════════
+function downloadPNG() {
+  const st = STATIONS[activeStationId];
+  const fLabel = { temp:'Temperature', td:'Dewpoint', clouds:'Cloud Cover', wind:'Wind Speed', gust:'Wind Gusts',
+                   temp_anom:'Temp Anomaly', td_anom:'Dew Anomaly', temp_z:'Temp Std Dev', td_z:'Dew Std Dev',
+                   temp_trend:'Temp Trend', td_trend:'Dew Trend', dtr:'Diurnal Range' }[activeField];
+
+  let period, sub;
+  if (mode === 'single') {
+    period = String(currentYear);
+    sub = ANOM_FIELDS.includes(activeField) ? `Anomaly vs. ${fromYear}–${toYear} reference  ·  same hour, date ±${ANOM_POOL_DAYS} days` : `Hourly observations  ·  ${st.tzLabel} local time`;
+  } else if (mode === 'climatology') {
+    if (TREND_FIELDS.includes(activeField)) {
+      period = `${fromYear}–${toYear} Trend`;
+      sub = `°F per decade  ·  ±${TREND_POOL_DAYS}-day pooled least squares`;
+    } else {
+      period = `${fromYear}–${toYear} Avg`;
+      sub = `Hourly observations  ·  ${st.tzLabel} local time`;
+    }
+  } else {
+    if (!compareYears.length) { alert('Add at least one year to export.'); return; }
+    period = `Compare ${compareYears[0]}–${compareYears[compareYears.length-1]}`;
+    sub = ANOM_FIELDS.includes(activeField)
+      ? `Daily anomaly vs. ${fromYear}–${toYear} reference  ·  ${st.tzLabel} local time`
+      : activeField === GUST_FIELD ? `Daily peak gusts  ·  ${st.tzLabel} local time`
+      : `Daily averages  ·  ${st.tzLabel} local time`;
+  }
+
+  // Export at a fixed high-res multiplier, independent of the viewing screen's
+  // devicePixelRatio -- otherwise on a standard 1x display the grid gets
+  // rendered at 1x and then upscaled into the export canvas, which causes
+  // blurry/fuzzy PNGs. Temporarily re-render the source canvas at
+  // EXPORT_SCALE so the export is pixel-crisp on any screen.
+  const EXPORT_SCALE = 3;
+  const origDpr = dpr;
+  dpr = EXPORT_SCALE;
+  exportCells = true;
+  setupCanvas();
+  renderHeatmap();
+
+  const cw2 = canvas.width / dpr, ch2 = canvas.height / dpr;
+  // In Compare mode the exported image needs the year labels that normally
+  // live in the on-screen hour-labels sidebar baked in too, since that's a
+  // separate DOM column the grid canvas itself doesn't know about — same
+  // treatment as the month labels below.
+  const rowLabelW = mode === 'compare' ? 52 : 0;
+  const PAD=24, HDR=72, MBAR=22, FTR=36; // FTR bumped 26->36: the bottom legend
+  // bar (drawn at chart-bottom+8..+14) was overlapping the footer attribution
+  // line, which sat right on top of it at chart-bottom+18. The extra 10px
+  // pushes the text (tied to `oh`, which grows with FTR) clear of the bar.
+  const ow = cw2 + rowLabelW + PAD*2, oh = HDR + MBAR + ch2 + FTR;
+
+  const off = document.createElement('canvas');
+  off.width = Math.round(ow*EXPORT_SCALE); off.height = Math.round(oh*EXPORT_SCALE);
+  const oc = off.getContext('2d');
+  oc.scale(EXPORT_SCALE, EXPORT_SCALE);
+
+  oc.fillStyle = '#1E2320';
+  oc.fillRect(0, 0, ow, oh);
+
+  // Top accent bar
+  const sc = SCALES[activeField];
+  const grad = oc.createLinearGradient(0,0,ow,0);
+  sc.vals.forEach((v,i) => {
+    const lo = sc.vals[0], span = sc.vals[sc.vals.length-1] - lo;
+    grad.addColorStop((v-lo)/span, sc.cols[i]);
+  });
+  oc.fillStyle = grad;
+  oc.fillRect(0, 0, ow, 3);
+
+  oc.fillStyle = '#E8E4D9';
+  oc.font = 'bold 18px "Barlow Condensed", sans-serif';
+  oc.fillText(`${st.label}  ·  Annual Heatmap  ·  ${fLabel}  ·  ${period}`, PAD, 28);
+
+  oc.fillStyle = '#A6A499';
+  oc.font = '13px "Barlow Condensed", sans-serif';
+  oc.fillText(sub, PAD, 46);
+
+  // Stats
+  oc.fillStyle = '#D08425';
+  oc.font = 'bold 12px "Barlow Condensed", sans-serif';
+  const avgEl = document.getElementById('sv-avg').textContent;
+  const maxEl = document.getElementById('sv-max').textContent;
+  const minEl = document.getElementById('sv-min').textContent;
+  // Cloud Cover and Wind Gusts relabel the chips, so their line uses the
+  // chip labels rather than Avg/Max/Min.
+  const chipLabels = activeField === 'clouds' || activeField === GUST_FIELD;
+  const lbl = id => document.getElementById(id).textContent;
+  oc.fillText(chipLabels
+    ? `${lbl('sl-avg')}: ${avgEl}   ${lbl('sl-max')}: ${maxEl}   ${lbl('sl-min')}: ${minEl}`
+    : `Avg: ${avgEl}   Max: ${maxEl}   Min: ${minEl}`, PAD, 62);
+
+  oc.fillStyle = '#948F82';
+  oc.font = '12px "Barlow Condensed", sans-serif';
+  oc.textAlign = 'right';
+  oc.fillText('contextclimate.io', ow-PAD, 28);
+  oc.textAlign = 'left';
+
+  const gridX = PAD + rowLabelW;
+
+  // Month labels
+  const cellW2 = cw2 / 366;
+  oc.fillStyle = '#A6A499';
+  oc.font = '12px "Barlow Condensed", sans-serif';
+  oc.textAlign = 'center';
+  for (let m=0; m<12; m++) {
+    const mid = gridX + (MONTH_START_DOY[m] + MONTH_DAYS_LEAP[m]/2) * cellW2;
+    oc.fillText(MONTHS_SHORT[m], mid, HDR + MBAR - 6);
+  }
+  oc.textAlign = 'left';
+
+  // Row labels — one per year strip, matching the on-screen sidebar
+  if (mode === 'compare') {
+    const rowH2 = ch2 / compareYears.length;
+    oc.fillStyle = '#C9C5B8';
+    oc.font = '600 12px "Barlow Condensed", sans-serif';
+    oc.textAlign = 'right';
+    compareYears.forEach((year, i) => {
+      const cy = HDR + MBAR + i*rowH2 + rowH2/2 + 4;
+      oc.fillText(String(year), gridX - 9, cy);
+    });
+    oc.textAlign = 'left';
+  }
+
+  oc.drawImage(canvas, gridX, HDR+MBAR, cw2, ch2);
+
+  // Bottom gradient bar (legend)
+  oc.fillStyle = grad;
+  oc.fillRect(gridX, HDR+MBAR+ch2+8, cw2, 6);
+
+  oc.fillStyle = '#948F82';
+  oc.font = '11px "Barlow Condensed", sans-serif';
+  oc.fillText(`${st.tzLabel} Local Time  ·  Data: IEM ASOS  ·  contextclimate.io`, PAD, oh-8);
+  if (activeField === GUST_FIELD) {
+    // Legend key for the missing-data fill
+    oc.textAlign = 'right';
+    oc.fillText('Missing', gridX + cw2, oh - 8);
+    const kx = gridX + cw2 - oc.measureText('Missing').width - 16;
+    oc.fillStyle = `rgb(${MISSING_FILL.join(',')})`;
+    oc.fillRect(kx, oh - 18, 10, 10);
+    oc.textAlign = 'left';
+  }
+
+  // Bottom accent bar
+  oc.fillStyle = grad;
+  oc.fillRect(0, oh-2, ow, 2);
+
+  // Restore the on-screen canvas to the real screen resolution so nothing
+  // looks different to the user after the export capture.
+  dpr = origDpr;
+  exportCells = false;
+  setupCanvas();
+  renderHeatmap();
+
+  const link = document.createElement('a');
+  // Listing every year inline blows past the 255-char filename limit once a
+  // big preset is selected (All Years = 54 years), so long selections
+  // collapse to a range + count.
+  const slug = mode === 'compare'
+    ? (compareYears.length > 6
+        ? `${compareYears[0]}-${compareYears[compareYears.length-1]}_${compareYears.length}yr`
+        : compareYears.join('-'))
+    : period.replace(/[–\s]/g,'_');
+  link.download = `annual-heatmap-${activeStationId}-${activeField}-${slug}.png`;
+  link.href = off.toDataURL('image/png');
+  link.click();
+}
+
+// ═══════════════════════════════════════════════════════════
+// URL STATE
+// ═══════════════════════════════════════════════════════════
+// Every view is addressable, so a particular station/year/field/selection
+// can be linked to directly. replaceState, so panning around the tool
+// doesn't fill the browser's back stack.
+let urlSyncReady = false;
+
+function syncURL() {
+  if (!urlSyncReady) return;
+  const p = new URLSearchParams();
+  p.set('st', activeStationId);
+  p.set('m',  mode);
+  p.set('f',  activeField);
+  if (mode === 'single') p.set('y', String(currentYear));
+  p.set('cf', String(fromYear));
+  p.set('ct', String(toYear));
+  if (mode === 'compare' && compareYears.length) p.set('cy', compareYears.join(','));
+  const qs = p.toString();
+  history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
+}
+
+function applyURL() {
+  const p = new URLSearchParams(location.search);
+  if (![...p.keys()].length) return false;
+
+  const st = p.get('st');
+  if (st && STATIONS[st]) activeStationId = st;
+
+  const y = parseInt(p.get('y'), 10);
+  if (!isNaN(y) && y >= FIRST_YEAR && y <= CURRENT_YEAR) currentYear = y;
+
+  const cf = parseInt(p.get('cf'), 10), ct = parseInt(p.get('ct'), 10);
+  if (!isNaN(cf) && !isNaN(ct) && cf <= ct && cf >= FIRST_YEAR && ct <= CURRENT_YEAR) {
+    fromYear = cf; toYear = ct;
+  }
+
+  const cy = p.get('cy');
+  if (cy) {
+    const years = cy.split(',').map(v => parseInt(v, 10))
+      .filter(v => !isNaN(v) && v >= FIRST_YEAR && v <= CURRENT_YEAR);
+    compareYears = [...new Set(years)].sort((a, b) => a - b);
+  }
+
+  const m = p.get('m');
+  if (m === 'single' || m === 'climatology' || m === 'compare') mode = m;
+
+  // Field last: whether it is legal depends on the mode above.
+  const f = p.get('f');
+  if (f && ALL_FIELDS.includes(f)) activeField = f;
+
+  return true;
+}
+
+// ═══════════════════════════════════════════════════════════
+// CSV EXPORT
+// ═══════════════════════════════════════════════════════════
+function csvEscape(v) {
+  if (v == null) return '';
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+function csvNum(v) {
+  if (v == null || isNaN(v)) return '';
+  return Math.round(v * 100) / 100;
+}
+// doy is leap-aligned throughout this tool, so a calendar date needs the
+// year to resolve Feb 29 correctly.
+function csvDateFor(year, doy) {
+  const leap = (year%4===0 && year%100!==0) || year%400===0;
+  const md   = leap ? MONTH_DAYS_LEAP : [31,28,31,30,31,30,31,31,30,31,30,31];
+  let rem = doy;
+  if (!leap && doy >= 59) rem = doy - 1;          // skip the leap-only slot
+  if (!leap && doy === 59) return null;           // Feb 29 doesn't exist
+  for (let m = 0; m < 12; m++) {
+    if (rem < md[m]) {
+      return `${year}-${String(m+1).padStart(2,'0')}-${String(rem+1).padStart(2,'0')}`;
+    }
+    rem -= md[m];
+  }
+  return null;
+}
+// Month-day only, for climatology rows that belong to no single year.
+function csvMonthDay(doy) {
+  let rem = doy;
+  for (let m = 0; m < 12; m++) {
+    if (rem < MONTH_DAYS_LEAP[m]) {
+      return `${String(m+1).padStart(2,'0')}-${String(rem+1).padStart(2,'0')}`;
+    }
+    rem -= MONTH_DAYS_LEAP[m];
+  }
+  return '12-31';
+}
+
+// Wide: the grid as displayed — 366 day columns. Rows are hours in
+// Single Year / Multi-Year Avg, and one row per year in Compare Years.
+function buildCSVWide() {
+  const rows = [];
+  const dayCols = [];
+  for (let doy = 0; doy < 366; doy++) dayCols.push(csvMonthDay(doy));
+
+  if (mode === 'compare') {
+    rows.push(['year', ...dayCols]);
+    for (let r = 0; r < compareYears.length; r++) {
+      const cells = [];
+      for (let doy = 0; doy < 366; doy++) cells.push(csvNum(getCellValue(doy, r)));
+      rows.push([compareYears[r], ...cells]);
+    }
+    return rows;
+  }
+
+  rows.push(['hour', ...dayCols]);
+  for (let h = 0; h < 24; h++) {
+    const cells = [];
+    for (let doy = 0; doy < 366; doy++) cells.push(csvNum(getGridValue(doy, h)));
+    rows.push([h, ...cells]);
+  }
+  return rows;
+}
+
+function buildCSVLong() {
+  const rows = [];
+  const period = mode === 'single' ? String(currentYear)
+               : mode === 'climatology' ? `${fromYear}-${toYear}`
+               : 'compare';
+
+  if (mode === 'compare') {
+    rows.push(['station', 'period', 'year', 'date', 'field', 'value']);
+    for (let r = 0; r < compareYears.length; r++) {
+      const year = compareYears[r];
+      for (let doy = 0; doy < 366; doy++) {
+        const v = getCellValue(doy, r);
+        if (v == null) continue;
+        const date = csvDateFor(year, doy);
+        if (!date) continue;
+        rows.push([activeStationId, period, year, date, activeField, csvNum(v)]);
+      }
+    }
+    return rows;
+  }
+
+  rows.push(['station', 'period', 'year', 'date', 'hour', 'field', 'value']);
+  const yearCol = mode === 'single' ? currentYear : '';
+  for (let doy = 0; doy < 366; doy++) {
+    const date = mode === 'single' ? csvDateFor(currentYear, doy) : csvMonthDay(doy);
+    if (!date) continue;
+    for (let h = 0; h < 24; h++) {
+      const v = getGridValue(doy, h);
+      if (v == null) continue;
+      rows.push([activeStationId, period, yearCol, date, h, activeField, csvNum(v)]);
+    }
+  }
+  return rows;
+}
+
+function downloadCSV(shape) {
+  if (mode === 'compare' && !compareYears.length) { alert('Add at least one year to export.'); return; }
+  const rows = shape === 'long' ? buildCSVLong() : buildCSVWide();
+  const text = rows.map(r => r.map(csvEscape).join(',')).join('\n') + '\n';
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+  const url  = URL.createObjectURL(blob);
+  const periodSlug = mode === 'single' ? String(currentYear)
+                   : mode === 'climatology' ? `${fromYear}-${toYear}`
+                   : (compareYears.length > 6
+                       ? `${compareYears[0]}-${compareYears[compareYears.length-1]}_${compareYears.length}yr`
+                       : compareYears.join('-'));
+  const link = document.createElement('a');
+  link.download = `annual-heatmap-${activeStationId}-${activeField}-${periodSlug}-${shape}.csv`;
+  link.href = url;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ═══════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════
+function init() {
+  // Populate year selectors
+  const yrSel   = document.getElementById('year-select');
+  const fromSel = document.getElementById('from-year');
+  const toSel   = document.getElementById('to-year');
+  const cmpSel  = document.getElementById('compare-year-add');
+  for (let y = CURRENT_YEAR; y >= FIRST_YEAR; y--) {
+    const o = document.createElement('option');
+    o.value = y; o.textContent = y; yrSel.appendChild(o);
+  }
+  yrSel.value = currentYear;
+  for (let y = CURRENT_YEAR; y >= FIRST_YEAR; y--) {
+    const o1 = document.createElement('option'); o1.value=y; o1.textContent=y; fromSel.appendChild(o1);
+    const o2 = document.createElement('option'); o2.value=y; o2.textContent=y; toSel.appendChild(o2);
+    const o3 = document.createElement('option'); o3.value=y; o3.textContent=y; cmpSel.appendChild(o3);
+  }
+  fromSel.value = fromYear;
+  toSel.value   = toYear;
+
+  // Restore anything carried in the query string, then mirror it into the
+  // controls BEFORE the first render so nothing flashes the default view.
+  applyURL();
+  initSearch();
+  document.getElementById('year-select').value = currentYear;
+  document.getElementById('from-year').value   = fromYear;
+  document.getElementById('to-year').value     = toYear;
+
+  requestAnimationFrame(() => {
+    setupCanvas();
+    renderRowLabels();
+    renderMonthLabels();
+    renderLegend();
+    updateFieldButtons();
+    urlSyncReady = true;
+    // setMode() is the single path that sizes the canvas, lays out the
+    // sidebar, shows the right controls and kicks the right loader.
+    setMode(mode);
+  });
+
+  const relayout = () => {
+    dpr = window.devicePixelRatio || 1;
+    setupCanvas();
+    renderRowLabels();
+    renderMonthLabels();
+    renderLegend();
+    const hasData = mode === 'single' ? !!singleData
+                  : mode === 'climatology' ? !!climoData
+                  : compareYears.length > 0;
+    if (hasData) renderHeatmap();
+  };
+  window.addEventListener('resize', relayout);
+  // The fit depends on the main area's size and on the heights of the head,
+  // period bar and field bar (which wrap with width, mode and chips) --
+  // never on the grid itself.
+  let lastKey = '';
+  const keyNow = () => {
+    const m = document.getElementById('app-main');
+    return [m.clientWidth, m.clientHeight, document.getElementById('scene-head').offsetHeight,
+            document.getElementById('period-bar').offsetHeight, document.getElementById('scene-bar').offsetHeight].join('x');
+  };
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => {
+      const k = keyNow();
+      if (k !== lastKey) { lastKey = k; relayout(); }
+    });
+    for (const id of ['app-main', 'scene-head', 'period-bar', 'scene-bar']) ro.observe(document.getElementById(id));
+  }
+}
+
+init();
+</script>
+</body>
+</html>

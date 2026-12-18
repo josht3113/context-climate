@@ -303,8 +303,8 @@ export const WC_SECTIONS = [
       {
         tags:       ['US Cities', 'Seasonal Snowfall'],
         title:      'U.S. Seasonal Snowfall',
-        description:'Season-by-season snowfall totals for select U.S. cities — comparing individual winters against climatological averages and long-term trends.',
-        footerTags: ['Seasonal Totals', 'Multi-City', 'Trends'],
+        description:'Snowfall season by season for 400+ US cities — this season against the full record, every winter split into its storms, the biggest snowstorms, and month-by-month shifts.',
+        footerTags: ['Season to Date', 'Storms', 'ENSO', 'Month Grid'],
         to:         '/us-snow-seasons',
         thumb:      '/thumbs/us-seasonal-snowfall.webp',
       },

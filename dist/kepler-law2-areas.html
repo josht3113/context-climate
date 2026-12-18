@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kepler's Second Law</title>
+<link rel="stylesheet" href="core-sample-tools.css">
+<script src="kepler-core.js"></script>
+<style>
+.tab-real #pre { display: none; }
+.kpre { padding-top: 0; }
+.bdate { display: flex; flex-direction: column; line-height: 1.15; min-width: 92px; }
+.bdate small { font: 700 12.5px var(--font-body); color: var(--color-text-secondary); }
+.bdate b { font: 700 18px var(--font-mono); color: var(--tool-accent); white-space: nowrap; }
+</style>
+</head>
+<body class="cc-app-body">
+<div class="cc-app">
+  <header class="cc-app-top">
+    <h1 class="cc-app-title">Kepler's Second Law</h1>
+    <div class="cc-segmented ktabs" id="tabs">
+      <button class="cc-segmented-btn is-active" data-tab="areas">Equal areas</button>
+      <button class="cc-segmented-btn" data-tab="speed">Speed</button>
+      <button class="cc-segmented-btn" data-tab="real">Real orbits</button>
+    </div>
+    <span class="cc-app-spacer"></span>
+    <span class="kx-status" id="xstat" aria-live="polite"></span>
+    <span id="series"></span>
+    <div class="kx-wrap" id="xwrap"></div>
+  </header>
+  <div class="cc-app-main">
+    <section class="cc-scene">
+      <div class="cc-scene-head" id="head"></div>
+      <div class="cc-scene-stage" id="stage">
+        <canvas class="kcv" id="cv" aria-label="Orbit view"></canvas>
+        <div class="kov kov-bl" id="hintBox"><span class="khint" id="hint"></span></div>
+      </div>
+      <div class="cc-scene-bar" id="bar"></div>
+    </section>
+    <aside class="cc-card" id="card">
+      <div class="kpre" id="pre"></div>
+      <div id="kv"></div>
+      <div class="cc-card-src" id="src"></div>
+    </aside>
+  </div>
+</div>
+<script>
+'use strict';
+const K = CC_KEPLER;
+K.injectCSS();
+const TAU = Math.PI * 2;
+const CUSTOM_COLOR = '#8fa8c8';
+const WEDGE = ['#F59E0B', '#22d3ee', '#a78bfa', '#4ade80', '#f43f5e', '#fb923c', '#60a5fa', '#e879f9', '#facc15', '#2dd4bf', '#f87171', '#a3e635'];
+const C_SPEED = '#ff9a4d', C_PULL = '#b79cf5', C_DIST = '#7cc4ff';
+const EMAX = 0.97, t2e = t => EMAX * t * t, e2t = e => Math.sqrt(Math.max(0, e) / EMAX);
+const LETTERS = [[0, 'A'], [Math.PI / 2, 'B'], [Math.PI, 'C'], [Math.PI * 1.5, 'D']];   // eccentric anomaly of each letter
+
+/* Real orbits — Earth 2027 (Long Island dates). Apsides as published (IMCCE / timeanddate,
+   same values as Seasons Explorer); equinoxes from the Astronomical Almanac formulae (PyEphem). */
+const EARTH = {
+  e: 0.0167, a: 1.0, P: 365.2596,                       // anomalistic year, days
+  peri: Date.UTC(2027, 0, 3, 2, 32), aph: Date.UTC(2027, 6, 5, 5, 5),
+  eqM: Date.UTC(2027, 2, 20, 20, 25), eqS: Date.UTC(2027, 8, 23, 6, 2), eqM2: Date.UTC(2028, 2, 20, 2, 17),
+  y0: Date.UTC(2027, 0, 1, 5), y1: Date.UTC(2028, 0, 1, 5),
+};
+/* Halley: perihelia 1986 Feb 9.46 and 2061 Jul 28.07 (JPL); a from the period; e = 0.967 */
+const HALLEY = { e: 0.967, t0: Date.UTC(1986, 1, 9, 11), t1: Date.UTC(2061, 6, 28, 2) };
+HALLEY.Py = (HALLEY.t1 - HALLEY.t0) / 86400000 / 365.25;
+HALLEY.a = Math.pow(HALLEY.Py, 2 / 3);
+const PLANET_RINGS = ['Earth', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'].map(n => K.body(n));
+
+const S = {
+  tab: 'areas', unit: 'au', speed: 1, playing: false,
+  name: null, a: 1, e: 0.6, eT: 0.6, M: 1.6,
+  frac: 8, sweeps: [], fill: false, path: false, strobe: false, letters: false,
+  arrows: { v: true, g: true },
+  real: { obj: 'earth', t: Date.UTC(2027, 0, 3, 2, 32), playing: false },
+};
+
+const cv = document.getElementById('cv'), stage = document.getElementById('stage');
+let ctx = cv.getContext('2d'), W = 0, H = 0, DPR = 1, capturing = false, capScale = 2;
+
+/* ───────────────────────── helpers ───────────────────────── */
+const fd = (v, dp) => K.fmtDist(v, S.unit, dp);
+const U = () => K.UNITS[S.unit];
+const curBody = () => (S.name ? K.body(S.name) : null);
+const bodyColor = () => (S.name ? K.body(S.name).color : CUSTOM_COLOR);
+const periodDays = () => { const b = curBody(); return b ? b.T * K.DAYS_PER_Y : Math.pow(S.a, 1.5) * K.DAYS_PER_Y; };
+const periodStr = () => { const b = curBody(); return b ? b.Pstr : K.fmtYears(Math.pow(S.a, 1.5)) + ' y'; };
+function geom(r, e) {
+  const A = Math.max(30, Math.min(r.w * 0.42, (r.h * 0.5 - 40) / Math.sqrt(1 - e * e)));
+  return { A, B: A * Math.sqrt(1 - e * e), cx: r.x + r.w / 2, cy: r.y + r.h / 2, e };
+}
+const posE = (G, E) => ({ x: G.cx + G.A * Math.cos(E), y: G.cy - G.B * Math.sin(E) });
+const posM = (G, M) => posE(G, K.keplerU(M, G.e));
+const sunOf = G => ({ x: G.cx + G.A * G.e, y: G.cy });
+function wedgePts(G, M0, dM, n) {
+  const pts = []; n = n || Math.max(24, Math.ceil(dM / TAU * 240));
+  for (let i = 0; i <= n; i++) pts.push(posM(G, M0 + dM * i / n));
+  return pts;
+}
+// polygon (shoelace) area of the region swept from the focus: a measurement, not Kepler's formula
+function sweptFraction(e, M0, dM) {
+  const a = 1, b = Math.sqrt(1 - e * e), fx = a * e, n = 2000;
+  let A2 = 0, px = null, py = null;
+  for (let i = 0; i <= n; i++) {
+    const E = K.keplerU(M0 + dM * i / n, e), x = a * Math.cos(E) - fx, y = b * Math.sin(E);
+    if (px != null) A2 += px * y - x * py; px = x; py = y;
+  }
+  return Math.abs(A2 / 2) / (Math.PI * a * b);
+}
+function pathLenAU(e, a, M0, dM) { const E0 = K.keplerU(M0, e), E1 = K.keplerU(M0 + dM, e); return K.arcLen(a, e, E0, E1, 200); }
+const ell = (g, G) => { g.beginPath(); g.ellipse(G.cx, G.cy, G.A, Math.max(G.B, 0.5), 0, 0, TAU); };
+function lettersAt(g, G, L) {
+  LETTERS.forEach(([Ek, t], i) => {
+    const p = posE(G, Ek), d = [[1, 0], [0, -1], [-1, 0], [0, 1]][i], x = p.x + d[0] * 22, y = p.y + d[1] * 22;
+    g.fillStyle = 'rgba(21,25,23,.85)'; g.strokeStyle = '#E8E4D9'; g.lineWidth = 1.6;
+    g.beginPath(); g.arc(x, y, 12, 0, TAU); g.fill(); g.stroke();
+    g.fillStyle = '#E8E4D9'; g.font = '700 15px "Public Sans", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y + 1);
+    L && L.reserveCircle(x, y, 13);
+  });
+}
+function sunAndPlanet(g, G, L, M, col, label) {
+  const s = sunOf(G), gap = G.A * (1 - G.e), sunR = Math.max(3, Math.min(12, gap * 0.45)), pr = Math.max(3.5, Math.min(6.5, gap * 0.5));
+  K.drawSun(g, s.x, s.y, sunR); L.reserveCircle(s.x, s.y, sunR + 2);
+  const p = posM(G, M); K.drawPlanet(g, p.x, p.y, col, pr); L.reserveCircle(p.x, p.y, pr + 3);
+  return { s, p, sunR, pr };
+}
+
+/* ───────────────────────── Equal areas ───────────────────────── */
+function wedgeList() {
+  const f = 1 / S.frac;
+  if (S.fill) return Array.from({ length: S.frac }, (_, i) => ({ M0: -Math.PI * f + i * TAU * f, color: WEDGE[i % WEDGE.length] }));
+  return S.sweeps;
+}
+function drawAreas(g, W, H) {
+  K.drawSky(g, W, H, capturing ? capScale : DPR);
+  const G = geom({ x: 0, y: 0, w: W, h: H }, S.e), L = K.labels(g, W, H), dM = TAU / S.frac;
+  const ws = wedgeList();
+  ws.forEach(w => {
+    const pts = wedgePts(G, w.M0, dM), s = sunOf(G);
+    g.beginPath(); g.moveTo(s.x, s.y); pts.forEach(p => g.lineTo(p.x, p.y)); g.closePath();
+    g.fillStyle = w.color + '44'; g.fill(); g.strokeStyle = w.color; g.lineWidth = 1.4; g.stroke();
+  });
+  g.strokeStyle = 'rgba(60,163,174,.9)'; g.lineWidth = 2; ell(g, G); g.stroke();
+  if (S.path) ws.forEach(w => {
+    const pts = wedgePts(G, w.M0, dM); g.strokeStyle = w.color; g.lineWidth = 5; g.lineCap = 'round';
+    g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.stroke();
+  });
+  if (S.strobe) {
+    const n = 24;
+    for (let i = 0; i < n; i++) { const p = posM(G, i * TAU / n); g.fillStyle = '#E8E4D9'; g.beginPath(); g.arc(p.x, p.y, 3.2, 0, TAU); g.fill(); L.reserveCircle(p.x, p.y, 4); }
+  }
+  if (S.letters) lettersAt(g, G, L);
+  const SP = sunAndPlanet(g, G, L, S.M, bodyColor());
+  L.put('Sun', [[SP.s.x, SP.s.y + SP.sunR + 15], [SP.s.x + SP.sunR + 8, SP.s.y + 15, 'left'], [SP.s.x, SP.s.y - SP.sunR - 15]], { color: '#ffe08a', force: true });
+  // labels outside the orbit, radially from the Sun through each arc's midpoint
+  ws.forEach(w => {
+    const mid = posM(G, w.M0 + dM / 2), s = SP.s, ang = Math.atan2(mid.y - s.y, mid.x - s.x);
+    const out = k => [mid.x + Math.cos(ang) * k, mid.y + Math.sin(ang) * k];
+    const pct = (sweptFraction(S.e, w.M0, dM) * 100).toFixed(1) + '%';
+    const t1 = S.fill ? pct : pct + ' of area';
+    L.put(t1, [out(26), out(46), out(68), out(-40), out(-70), out(-100), out(-130)].map(([x, y]) => [x, y]), { color: w.color, size: 15, force: true, leader: [mid.x, mid.y] });
+    if (S.path) L.put('path ' + fd(pathLenAU(S.e, S.a, w.M0, dM)) + ' ' + U(), [out(48), out(70), out(92), out(-64)], { color: w.color, size: 14, bold: false });
+  });
+  L.put(S.name || 'Planet', [[SP.p.x, SP.p.y - SP.pr - 14], [SP.p.x + SP.pr + 8, SP.p.y, 'left'], [SP.p.x - SP.pr - 8, SP.p.y, 'right']], { size: 14 });
+}
+
+/* ───────────────────────── Speed ───────────────────────── */
+function speedLayout(W, H) {
+  const ow = Math.round(W * 0.54);
+  return { orbit: { x: 0, y: 0, w: ow, h: H }, g1: { x: ow + 16, y: 18, w: W - ow - 34, h: (H - 60) / 2 - 8 }, g2: { x: ow + 16, y: 18 + (H - 60) / 2 + 26, w: W - ow - 34, h: (H - 60) / 2 - 8 } };
+}
+function stateAt(M) {
+  const e = S.e, E = K.keplerU(M, e), r = K.rAU(S.a, e, E);
+  return { E, r, v: K.speed(S.a, r), pull: Math.pow(S.a * (1 + e) / r, 2), days: (((M % TAU) + TAU) % TAU) / TAU * periodDays() };
+}
+function drawSpeed(g, W, H) {
+  K.drawSky(g, W, H, capturing ? capScale : DPR);
+  const Ly = speedLayout(W, H), G = geom({ x: 0, y: 0, w: Ly.orbit.w, h: H }, S.e), L = K.labels(g, W, H);
+  g.strokeStyle = 'rgba(60,163,174,.9)'; g.lineWidth = 2; ell(g, G); g.stroke();
+  if (S.letters) lettersAt(g, G, L);
+  const SP = sunAndPlanet(g, G, L, S.M, bodyColor()), st = stateAt(S.M);
+  const vmax = K.speed(S.a, S.a * (1 - S.e));
+  if (S.arrows.g) {
+    const len = 22 + 58 * Math.pow((1 - S.e) / (st.r / S.a), 2), ang = Math.atan2(SP.s.y - SP.p.y, SP.s.x - SP.p.x);
+    const d = Math.hypot(SP.s.x - SP.p.x, SP.s.y - SP.p.y), l = Math.min(len, Math.max(10, d - SP.sunR - 6));
+    K.arrow(g, SP.p.x, SP.p.y, SP.p.x + Math.cos(ang) * l, SP.p.y + Math.sin(ang) * l, C_PULL, 3, 10);
+    L.reserve({ x1: Math.min(SP.p.x, SP.p.x + Math.cos(ang) * l) - 4, y1: Math.min(SP.p.y, SP.p.y + Math.sin(ang) * l) - 4, x2: Math.max(SP.p.x, SP.p.x + Math.cos(ang) * l) + 4, y2: Math.max(SP.p.y, SP.p.y + Math.sin(ang) * l) + 4 });
+  }
+  if (S.arrows.v) {
+    const p2 = posM(G, S.M + 0.002), ang = Math.atan2(p2.y - SP.p.y, p2.x - SP.p.x), l = 24 + 76 * st.v / vmax;
+    K.arrow(g, SP.p.x, SP.p.y, SP.p.x + Math.cos(ang) * l, SP.p.y + Math.sin(ang) * l, C_SPEED, 3, 10);
+    L.put('Speed', [[SP.p.x + Math.cos(ang) * (l + 26), SP.p.y + Math.sin(ang) * (l + 14)]], { color: C_SPEED, size: 14 });
+  }
+  if (S.arrows.g) { const ang = Math.atan2(SP.s.y - SP.p.y, SP.s.x - SP.p.x); L.put("Sun's pull", [[SP.p.x - Math.cos(ang) * 30, SP.p.y - Math.sin(ang) * 22], [SP.p.x + 12, SP.p.y + 22, 'left'], [SP.p.x - 12, SP.p.y + 22, 'right']], { color: C_PULL, size: 14 }); }
+  L.put('Sun', [[SP.s.x, SP.s.y + SP.sunR + 15], [SP.s.x + SP.sunR + 8, SP.s.y + 15, 'left'], [SP.s.x, SP.s.y - SP.sunR - 15]], { color: '#ffe08a', force: true });
+  // graphs
+  const P = periodDays(), N = 240;
+  const series = [
+    { r: Ly.g1, title: `Distance from Sun (${U()})`, col: C_DIST, f: M => S.unit === 'km' ? stateAt(M).r * K.KM_PER_AU : stateAt(M).r, lo: S.a * (1 - S.e), hi: S.a * (1 + S.e), cur: st.r },
+    { r: Ly.g2, title: 'Orbital speed (km/s)', col: C_SPEED, f: M => stateAt(M).v, lo: K.speed(S.a, S.a * (1 + S.e)), hi: vmax, cur: st.v },
+  ];
+  series[0].lo *= S.unit === 'km' ? K.KM_PER_AU : 1; series[0].hi *= S.unit === 'km' ? K.KM_PER_AU : 1; series[0].cur *= S.unit === 'km' ? K.KM_PER_AU : 1;
+  graphs = [];
+  series.forEach(sr => {
+    const r = sr.r, pad = (sr.hi - sr.lo) || sr.hi * 0.02 || 1, lo = sr.lo - pad * 0.12, hi = sr.hi + pad * 0.12;
+    const px = { x: r.x + 52, y: r.y + 22, w: r.w - 60, h: r.h - 46 };
+    g.fillStyle = 'rgba(21,25,23,.82)'; K.rRect(g, r.x, r.y, r.w, r.h, 6); g.fill();
+    g.strokeStyle = 'rgba(232,228,217,.14)'; g.lineWidth = 1; g.stroke();
+    g.font = '700 14px "Public Sans", sans-serif'; g.fillStyle = sr.col; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(sr.title, r.x + 10, r.y + 16);
+    const X = d => px.x + d / P * px.w, Y = v => px.y + px.h - (v - lo) / (hi - lo) * px.h;
+    // y ticks: min / max values
+    g.font = '13px "Courier Prime", monospace'; g.fillStyle = 'rgba(232,228,217,.7)'; g.textAlign = 'right';
+    const fmtv = v => v >= 1000 ? K.fmtNum(Math.round(v), 0) : v >= 100 ? v.toFixed(1) : v >= 10 ? v.toFixed(1) : v.toFixed(2);
+    [sr.lo, sr.hi].forEach(v => { g.fillText(fmtv(v), px.x - 6, Y(v) + 4); g.strokeStyle = 'rgba(232,228,217,.12)'; g.beginPath(); g.moveTo(px.x, Y(v)); g.lineTo(px.x + px.w, Y(v)); g.stroke(); });
+    // x axis
+    g.strokeStyle = 'rgba(232,228,217,.35)'; g.beginPath(); g.moveTo(px.x, px.y + px.h); g.lineTo(px.x + px.w, px.y + px.h); g.stroke();
+    g.textAlign = 'center'; g.fillStyle = 'rgba(232,228,217,.7)';
+    [[0, 'Perihelion'], [0.5, 'Aphelion'], [1, 'Perihelion']].forEach(([f, t]) => { const x = px.x + f * px.w; g.fillText(t, Math.min(px.x + px.w - 34, Math.max(px.x + 30, x)), px.y + px.h + 16); g.beginPath(); g.moveTo(x, px.y + px.h); g.lineTo(x, px.y + px.h + 4); g.stroke(); });
+    g.strokeStyle = sr.col; g.lineWidth = 2.2; g.beginPath();
+    for (let i = 0; i <= N; i++) { const M = TAU * i / N, x = px.x + px.w * i / N, y = Y(sr.f(M)); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke();
+    if (S.letters) LETTERS.forEach(([Ek, t]) => { const M = K.MfromE(Ek, S.e), x = px.x + px.w * M / TAU, y = Y(sr.f(M)); g.fillStyle = '#E8E4D9'; g.font = '700 13px "Public Sans", sans-serif'; g.textAlign = 'center'; g.fillText(t, x, y - 9); g.beginPath(); g.arc(x, y, 3, 0, TAU); g.fill(); });
+    const cx = X(st.days);
+    g.strokeStyle = 'rgba(232,228,217,.5)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(cx, px.y); g.lineTo(cx, px.y + px.h); g.stroke(); g.setLineDash([]);
+    K.drawPlanet(g, cx, Y(sr.cur), bodyColor(), 5, true);
+    graphs.push({ px });
+  });
+}
+let graphs = [];
+
+/* ───────────────────────── Real orbits ───────────────────────── */
+const DAY = 86400000;
+function earthM(t) { return TAU * ((t - EARTH.peri) / DAY) / EARTH.P; }
+function halleyM(t) { return TAU * (t - HALLEY.t0) / (HALLEY.t1 - HALLEY.t0); }
+function realObj() { return S.real.obj === 'earth' ? { e: EARTH.e, a: EARTH.a, M: earthM, col: '#4a9eff', name: 'Earth', retro: false } : { e: HALLEY.e, a: HALLEY.a, M: halleyM, col: '#9fe8ff', name: "Halley's Comet", retro: true }; }
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function localDate(t) {           // Long Island civil date
+  const y = new Date(t).getUTCFullYear(), d2 = (m, n) => { const w = new Date(Date.UTC(y, m, 1)).getUTCDay(); return 1 + ((7 - w) % 7) + 7 * (n - 1); };
+  const dst0 = Date.UTC(y, 2, d2(2, 2), 7), dst1 = Date.UTC(y, 10, d2(10, 1), 6);
+  return new Date(t + (t >= dst0 && t < dst1 ? -4 : -5) * 3600000);
+}
+const fmtDate = t => { const d = localDate(t); return MON[d.getUTCMonth()] + ' ' + d.getUTCDate(); };
+const fmtYM = t => { const d = new Date(t); return d.getUTCFullYear() + ' ' + MON[d.getUTCMonth()]; };
+function realGeom(W, H, o) {
+  if (S.real.obj === 'earth') { const A = Math.min(W * 0.36, H * 0.5 - 56); return { A, B: A * Math.sqrt(1 - o.e * o.e), cx: W / 2, cy: H / 2, e: o.e, k: A / o.a }; }
+  const k = (W - 110) / (2 * o.a), A = o.a * k;
+  return { A, B: A * Math.sqrt(1 - o.e * o.e), cx: 50 + A, cy: H / 2 + 10, e: o.e, k };
+}
+function drawReal(g, W, H) {
+  K.drawSky(g, W, H, capturing ? capScale : DPR);
+  const o = realObj(), G = realGeom(W, H, o), L = K.labels(g, W, H), sun = sunOf(G);
+  const flip = o.retro ? -1 : 1;                           // Halley goes round the other way
+  const P = (G2, M) => { const q = posM(G2, M); return { x: q.x, y: G2.cy + (q.y - G2.cy) * flip }; };
+  if (S.real.obj === 'earth') {
+    // halves split by the equinox line through the Sun
+    const halves = [[EARTH.eqM, EARTH.eqS, 'rgba(245,158,11,.20)', '#F59E0B'], [EARTH.eqS, EARTH.eqM2, 'rgba(34,211,238,.16)', '#22d3ee']];
+    halves.forEach(([t0, t1, fill, col]) => {
+      const M0 = earthM(t0), dM = earthM(t1) - M0, pts = wedgePts(G, M0, dM, 200);
+      g.beginPath(); g.moveTo(sun.x, sun.y); pts.forEach(p => g.lineTo(p.x, p.y)); g.closePath(); g.fillStyle = fill; g.fill();
+    });
+    g.strokeStyle = 'rgba(60,163,174,.9)'; g.lineWidth = 2; ell(g, G); g.stroke();
+    const qa = P(G, earthM(EARTH.eqM)), qb = P(G, earthM(EARTH.eqS));
+    g.strokeStyle = 'rgba(232,228,217,.55)'; g.setLineDash([6, 5]); g.lineWidth = 1.4; g.beginPath(); g.moveTo(qa.x, qa.y); g.lineTo(qb.x, qb.y); g.stroke(); g.setLineDash([]);
+    // weekly dots
+    for (let t = EARTH.y0; t < EARTH.y1; t += 7 * DAY) { const q = P(G, earthM(t)); g.fillStyle = 'rgba(232,228,217,.85)'; g.beginPath(); g.arc(q.x, q.y, 2.6, 0, TAU); g.fill(); }
+    // month labels just outside the orbit
+    for (let m = 0; m < 12; m++) {
+      const t = Date.UTC(2027, m, 1, 5), q = P(G, earthM(t)), ang = Math.atan2(q.y - G.cy, q.x - G.cx);
+      g.font = '700 13px "Courier Prime", monospace'; g.fillStyle = 'rgba(232,228,217,.62)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(MON[m].toUpperCase(), q.x + Math.cos(ang) * 22, q.y + Math.sin(ang) * 18);
+    }
+    K.drawSun(g, sun.x, sun.y, 12); L.reserveCircle(sun.x, sun.y, 14);
+    const ev = [[EARTH.peri, 'Perihelion'], [EARTH.aph, 'Aphelion'], [EARTH.eqM, 'Equinox'], [EARTH.eqS, 'Equinox']];
+    ev.forEach(([t, nm]) => { const q = P(G, earthM(t)); g.strokeStyle = '#E8E4D9'; g.lineWidth = 2; g.beginPath(); g.arc(q.x, q.y, 6, 0, TAU); g.stroke(); L.reserveCircle(q.x, q.y, 7); });
+    const q = P(G, earthM(S.real.t)); K.drawPlanet(g, q.x, q.y, o.col, 7); L.reserveCircle(q.x, q.y, 10);
+    ev.forEach(([t, nm]) => {
+      const p = P(G, earthM(t)), ang = Math.atan2(p.y - G.cy, p.x - G.cx), k = r => [p.x + Math.cos(ang) * r, p.y + Math.sin(ang) * r];
+      L.put(nm + ' · ' + fmtDate(t), [k(-36), [p.x, p.y - 34], [p.x, p.y + 34]].map(([x, y]) => [x, y]), { color: '#E8E4D9', size: 14, force: true });
+    });
+    const half1 = (earthM(S.real.t) - earthM(EARTH.eqM));
+    L.put('Sun', [[sun.x, sun.y + 26], [sun.x, sun.y - 26]], { color: '#ffe08a', force: true });
+    void half1;
+  } else {
+    // planet orbits for scale
+    PLANET_RINGS.forEach(b => {
+      const r = b.a * G.k; g.strokeStyle = 'rgba(232,228,217,.22)'; g.lineWidth = 1; g.beginPath(); g.arc(sun.x, sun.y, r, 0, TAU); g.stroke();
+      if (r > 30) {
+        g.font = '13px "Public Sans", sans-serif'; g.fillStyle = 'rgba(232,228,217,.62)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        for (const deg of [90, 120, 140, 155, 165]) {
+          const a = deg * Math.PI / 180, x = sun.x + (r + 9) * Math.cos(a), y = sun.y - (r + 9) * Math.sin(a);
+          if (y > 12 && x > 30 && x < W - 30) { g.fillText(b.name, x, y); L.reserve({ x1: x - 30, y1: y - 9, x2: x + 30, y2: y + 9 }); break; }
+        }
+      }
+    });
+    g.strokeStyle = 'rgba(159,232,255,.85)'; g.lineWidth = 2; ell(g, G); g.stroke();
+    // one dot per year
+    const yearMs = 365.25 * DAY;
+    for (let t = HALLEY.t0, i = 0; t <= HALLEY.t1 + 1; t += yearMs, i++) {
+      const q = P(G, halleyM(t)); g.fillStyle = 'rgba(232,228,217,.9)'; g.beginPath(); g.arc(q.x, q.y, 2.8, 0, TAU); g.fill();
+    }
+    K.drawSun(g, sun.x, sun.y, 6); L.reserveCircle(sun.x, sun.y, 8);
+    const q = P(G, halleyM(S.real.t)); K.drawPlanet(g, q.x, q.y, o.col, 5.5, true); L.reserveCircle(q.x, q.y, 11);
+    L.put('Sun', [[sun.x + 12, sun.y - 14, 'left'], [sun.x, sun.y + 20]], { color: '#ffe08a', force: true });
+    [[HALLEY.t0, 'Perihelion · 1986, 2061', 1], [HALLEY.t0 + (HALLEY.t1 - HALLEY.t0) / 2, 'Aphelion · 2023', -1]].forEach(([t, nm, side]) => {
+      const p = P(G, halleyM(t)); L.put(nm, side > 0 ? [[p.x - 4, p.y + 24, 'right'], [p.x, p.y + 44], [p.x - 30, p.y - 26, 'right']] : [[p.x + 10, p.y - 24, 'left'], [p.x, p.y + 26], [p.x, p.y - 26]], { color: '#E8E4D9', size: 14, force: true, leader: [p.x, p.y] });
+    });
+    L.put("Halley's Comet", [[q.x, q.y - 22], [q.x, q.y + 22], [q.x + 14, q.y, 'left']], { color: o.col, size: 14 });
+    g.font = '14px "Public Sans", sans-serif'; g.fillStyle = 'rgba(232,228,217,.75)'; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.fillText('Dots: one per year, 1986 → 2061', 14, H - 14);
+  }
+}
+
+/* ───────────────────────── render ───────────────────────── */
+function render(g, W, H) {
+  if (S.tab === 'areas') drawAreas(g, W, H);
+  else if (S.tab === 'speed') drawSpeed(g, W, H);
+  else drawReal(g, W, H);
+}
+function draw() { if (capturing) return; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); render(ctx, W, H); }
+function resize() {
+  DPR = window.devicePixelRatio || 1; W = stage.clientWidth; H = stage.clientHeight;
+  cv.width = Math.max(1, Math.round(W * DPR)); cv.height = Math.max(1, Math.round(H * DPR)); draw();
+}
+
+/* ───────────────────────── card ───────────────────────── */
+function realStats() {
+  const o = realObj(), M = o.M(S.real.t), E = K.keplerU(M, o.e), r = K.rAU(o.a, o.e, E);
+  return { o, r, v: K.speed(o.a, r) };
+}
+function timeInside(a, e, R) { // fraction of the orbit with r < R
+  const c = (1 - R / a) / e; if (c <= -1) return 1; if (c >= 1) return 0;
+  const E = Math.acos(c); return (E - e * Math.sin(E)) / Math.PI;
+}
+function cardModel() {
+  const it = [];
+  if (S.tab === 'areas' || S.tab === 'speed') {
+    const st = stateAt(S.M), P = periodDays();
+    it.push({ kv: 'Object', v: (S.name || 'Custom') + ' · e = ' + S.e.toFixed(3) });
+    it.push({ kv: 'Period of revolution', v: periodStr() });
+    if (S.tab === 'areas') {
+      it.push({ kv: 'Time for each sweep (days)', v: K.fmtDays(P / S.frac) });
+      if (S.strobe) it.push({ kv: 'Time between dots (days)', v: K.fmtDays(P / 24) });
+      const ws = wedgeList(), dM = TAU / S.frac;
+      if (S.fill) {
+        const ar = ws.map(w => sweptFraction(S.e, w.M0, dM) * 100), lo = Math.min(...ar), hi = Math.max(...ar);
+        it.push({ kv: 'Area of each sweep (% of orbit)', v: lo.toFixed(1) === hi.toFixed(1) ? lo.toFixed(1) : lo.toFixed(1) + '–' + hi.toFixed(1) });
+        if (S.path) { const pl = ws.map(w => pathLenAU(S.e, S.a, w.M0, dM)); it.push({ kv: `Longest path (${U()})`, v: fd(Math.max(...pl)) }); it.push({ kv: `Shortest path (${U()})`, v: fd(Math.min(...pl)) }); }
+      } else if (ws.length) it.push({ tt: 'Sweeps', note: S.path ? U() : '', cols: S.path ? ['Sweep', 'Area (% of orbit)', 'Path'] : ['Sweep', 'Area (% of orbit)'], w: S.path ? '.8fr 1.2fr 1fr' : '1fr 1.2fr', wf: S.path ? [.8, 1.2, 1] : [1, 1.2],
+        rows: ws.map((w, i) => { const r = [{ t: String(i + 1), c: w.color }, (sweptFraction(S.e, w.M0, dM) * 100).toFixed(1)]; if (S.path) r.push(fd(pathLenAU(S.e, S.a, w.M0, dM))); return r; }) });
+      it.push({ sep: true });
+      it.push({ kv: `Distance from Sun (${U()})`, v: fd(st.r) });
+      it.push({ kv: 'Orbital speed (km/s)', v: st.v.toFixed(2) });
+    } else {
+      it.push({ kv: 'Time since perihelion (days)', v: K.fmtDays(st.days) });
+      it.push({ kv: `Distance from Sun (${U()})`, v: fd(st.r) });
+      it.push({ kv: 'Orbital speed (km/s)', v: st.v.toFixed(2) });
+      if (!S.letters) it.push({ kv: "Sun's pull (aphelion = 1)", v: st.pull.toFixed(2) });
+      if (S.letters) it.push({ tt: 'Positions', note: U(), cols: ['', 'Distance', 'Speed (km/s)', 'Pull'], w: '.45fr 1fr 1.1fr .8fr', wf: [.45, 1, 1.1, .8],
+        rows: LETTERS.map(([Ek, t]) => { const q = stateAt(K.MfromE(Ek, S.e)); return [t, fd(q.r), q.v.toFixed(2), q.pull.toFixed(2)]; }) });
+    }
+  } else {
+    const R = realStats();
+    if (S.real.obj === 'earth') {
+      it.push({ kv: 'Date', v: fmtDate(S.real.t) + ', 2027' });
+      it.push({ kv: `Distance from Sun (${U()})`, v: fd(R.r, S.unit === 'au' ? 4 : null) });
+      it.push({ kv: 'Orbital speed (km/s)', v: R.v.toFixed(2) });
+      const h1 = (EARTH.eqS - EARTH.eqM) / DAY, h2 = (EARTH.eqM2 - EARTH.eqS) / DAY;
+      const a1 = sweptFraction(EARTH.e, earthM(EARTH.eqM), earthM(EARTH.eqS) - earthM(EARTH.eqM)) * 100;
+      it.push({ tt: 'Equinox to equinox', note: 'area: % of orbit', cols: ['', 'Days', 'Area'], w: '1.7fr .75fr .7fr', wf: [1.7, .75, .7],
+        rows: [[{ t: 'Mar 20 → Sep 23', c: '#F59E0B' }, h1.toFixed(1), a1.toFixed(1)], [{ t: 'Sep 23 → Mar 19', c: '#22d3ee' }, h2.toFixed(1), (100 - a1).toFixed(1)]] });
+    } else {
+      it.push({ kv: 'Date', v: fmtYM(S.real.t) });
+      it.push({ kv: `Distance from Sun (${U()})`, v: fd(R.r) });
+      it.push({ kv: 'Orbital speed (km/s)', v: R.v.toFixed(2) });
+      it.push({ kv: 'Period of revolution (years)', v: HALLEY.Py.toFixed(1) });
+      const a = HALLEY.a, e = HALLEY.e, Y = HALLEY.Py;
+      const fE = timeInside(a, e, 1), fJ = timeInside(a, e, K.body('Jupiter').a), fS = 1 - timeInside(a, e, K.body('Saturn').a);
+      it.push({ tt: 'Time in each orbit', cols: ['', 'Time'], w: '1.6fr 1fr', wf: [1.6, 1],
+        rows: [["Inside Earth's orbit", Math.round(fE * Y * 365.25) + ' days'], ["Inside Jupiter's orbit", (fJ * Y).toFixed(1) + ' years'], ["Beyond Saturn's orbit", (fS * Y).toFixed(1) + ' years']] });
+    }
+  }
+  return it;
+}
+function srcText() {
+  if (S.tab === 'real') return S.real.obj === 'earth'
+    ? 'Long Island dates · apsides as published (IMCCE) · equinoxes: Astronomical Almanac formulae · e = 0.0167 · dots one week apart'
+    : 'JPL Small-Body Database: perihelia 1986 Feb 9 and 2061 Jul 28, e = 0.967 · Halley orbits in the opposite direction to the planets';
+  return S.tab === 'areas' ? 'ESSRT 2026, p. 2 · Halley: JPL · areas measured from the drawn orbit · not to scale'
+    : 'ESSRT 2026, p. 2 · Halley: JPL · speeds from the vis-viva equation · not to scale';
+}
+function updateCard() {
+  K.renderCard(document.getElementById('kv'), cardModel());
+  const src = document.getElementById('src'); if (src.textContent !== srcText()) src.textContent = srcText();
+  document.querySelectorAll('#pre button').forEach(b => b.classList.toggle('is-active', b.dataset.n === S.name));
+  const bd = document.getElementById('bdate'); if (bd) bd.textContent = S.real.obj === 'earth' ? fmtDate(S.real.t) : fmtYM(S.real.t);
+  syncSnaps();
+}
+
+/* ───────────────────────── controls ───────────────────────── */
+const head = document.getElementById('head'), bar = document.getElementById('bar'), hint = document.getElementById('hint');
+let playBtn = null, eSlider = null, eVal = null, touched = false;
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+function chipBtn(parent, label, col, get, set) {
+  const b = el('button', 'kchip', label); b.style.setProperty('--dot', col); K.chip(b, get());
+  b.onclick = () => { set(!get()); K.chip(b, get()); refresh(); }; parent.appendChild(b); return b;
+}
+function unitCtl() {
+  head.appendChild(el('span', 'kspacer'));
+  head.appendChild(el('span', 'khead-l', 'Units'));
+  const u = el('span'); head.appendChild(u);
+  K.seg(u, [{ v: 'au', t: 'AU' }, { v: 'km', t: 'million km' }], S.unit, v => { S.unit = v; refresh(); });
+}
+function speedCtl(parent) {
+  const sp = el('span'); parent.appendChild(sp);
+  K.seg(sp, [{ v: '0.5', t: '½×' }, { v: '1', t: '1×' }, { v: '2', t: '2×' }, { v: '4', t: '4×' }], String(S.speed), v => { S.speed = +v; });
+}
+function eccCtl() {
+  const sl = el('div', 'kslider', '<label for="ecc">Eccentricity</label><input type="range" id="ecc" min="0" max="1000" step="1"><b></b>');
+  bar.appendChild(sl); eSlider = sl.querySelector('input'); eVal = sl.querySelector('b');
+  eSlider.value = Math.round(e2t(S.eT) * 1000);
+  eSlider.oninput = () => { S.eT = S.e = Math.round(t2e(eSlider.value / 1000) * 1000) / 1000; S.name = null; refresh(); };
+}
+function buildControls() {
+  document.body.className = 'cc-app-body tab-' + S.tab;
+  head.innerHTML = ''; bar.innerHTML = ''; eSlider = eVal = null;
+  playBtn = el('button', 'kplay', ''); playBtn.onclick = () => setPlaying(!isPlaying());
+  if (S.tab === 'areas') {
+    chipBtn(head, 'Path length', '#E8E4D9', () => S.path, v => S.path = v);
+    chipBtn(head, 'Equal-time dots', '#E8E4D9', () => S.strobe, v => S.strobe = v);
+    chipBtn(head, 'A–D', '#E8E4D9', () => S.letters, v => S.letters = v);
+    unitCtl();
+    bar.appendChild(playBtn);
+    const sn = el('div', 'ksnaps'); bar.appendChild(sn);
+    [['peri', 'At perihelion', 'A'], ['aph', 'At aphelion', 'C'], ['fill', 'Fill orbit', 'all']].forEach(([k, t, sub]) => {
+      const b = el('button', 'ksnap', t + `<small>${k === 'fill' ? 'equal times' : 'sweep'}</small>`); b.dataset.k = k; b.onclick = () => sweepSnap(k); sn.appendChild(b);
+    });
+    const clr = el('button', 'kmini', 'Clear'); clr.onclick = () => { S.sweeps = []; S.fill = false; refresh(); }; bar.appendChild(clr);
+    bar.appendChild(el('div', 'cc-scene-bar-sep'));
+    bar.appendChild(el('span', 'khead-l', 'Each sweep'));
+    const fr = el('span'); bar.appendChild(fr);
+    K.seg(fr, [6, 8, 12].map(n => ({ v: String(n), t: '1/' + n })), String(S.frac), v => { S.frac = +v; S.sweeps.forEach(w => w.M0 = w.c - Math.PI / S.frac); refresh(); });
+    fr.title = 'Fraction of the period';
+    bar.appendChild(el('span', 'khead-l', 'period'));
+    hint.innerHTML = '<b>Click the orbit</b> to sweep from that point';
+  } else if (S.tab === 'speed') {
+    chipBtn(head, 'Speed arrow', C_SPEED, () => S.arrows.v, v => S.arrows.v = v);
+    chipBtn(head, "Sun's pull arrow", C_PULL, () => S.arrows.g, v => S.arrows.g = v);
+    chipBtn(head, 'A–D', '#E8E4D9', () => S.letters, v => S.letters = v);
+    unitCtl();
+    bar.appendChild(playBtn); speedCtl(bar);
+    bar.appendChild(el('div', 'cc-scene-bar-sep'));
+    const sn = el('div', 'ksnaps'); bar.appendChild(sn);
+    LETTERS.forEach(([Ek, t]) => { const b = el('button', 'ksnap', t + `<small>${t === 'A' ? 'perihelion' : t === 'C' ? 'aphelion' : 'side'}</small>`); b.dataset.l = t; b.onclick = () => { S.M = Math.floor(S.M / TAU) * TAU + K.MfromE(Ek, S.e); setPlaying(false); refresh(); }; sn.appendChild(b); });
+    bar.appendChild(el('div', 'cc-scene-bar-sep'));
+    eccCtl();
+    hint.innerHTML = '<b>Drag the planet</b> or the graphs';
+  } else {
+    head.appendChild(el('span', 'khead-l', 'Orbit'));
+    const o = el('span'); head.appendChild(o);
+    K.seg(o, [{ v: 'earth', t: 'Earth · 2027' }, { v: 'halley', t: "Halley's Comet" }], S.real.obj, v => { S.real.obj = v; S.real.t = v === 'earth' ? EARTH.peri : HALLEY.t0; setPlaying(false); buildControls(); refresh(); });
+    unitCtl();
+    bar.appendChild(playBtn);
+    bar.appendChild(el('div', 'bdate', `<small>${S.real.obj === 'earth' ? 'Date' : 'Year'}</small><b id="bdate"></b>`));
+    bar.appendChild(el('div', 'cc-scene-bar-sep'));
+    const sn = el('div', 'ksnaps'); bar.appendChild(sn);
+    realSnaps().forEach(([t, nm, sub]) => { const b = el('button', 'ksnap', nm + `<small>${sub}</small>`); b.dataset.t = t; b.onclick = () => { S.real.t = t; setPlaying(false); refresh(); }; sn.appendChild(b); });
+    hint.innerHTML = '';
+  }
+  syncHint(); syncPlay();
+}
+function realSnaps() {
+  if (S.real.obj === 'earth') return [[EARTH.peri, 'Perihelion', fmtDate(EARTH.peri)], [EARTH.eqM, 'Equinox', fmtDate(EARTH.eqM)], [EARTH.aph, 'Aphelion', fmtDate(EARTH.aph)], [EARTH.eqS, 'Equinox', fmtDate(EARTH.eqS)]];
+  const mid = HALLEY.t0 + (HALLEY.t1 - HALLEY.t0) / 2;
+  return [[HALLEY.t0, 'Perihelion', '1986'], [mid, 'Aphelion', '2023'], [HALLEY.t1, 'Perihelion', '2061']];
+}
+function syncSnaps() {
+  bar.querySelectorAll('.ksnap[data-t]').forEach(b => b.classList.toggle('is-active', Math.abs(+b.dataset.t - S.real.t) < 12 * 3600000));
+  bar.querySelectorAll('.ksnap[data-l]').forEach(b => { const Ek = LETTERS.find(x => x[1] === b.dataset.l)[0], M = ((S.M % TAU) + TAU) % TAU; b.classList.toggle('is-active', Math.abs(M - K.MfromE(Ek, S.e)) < 1e-3); });
+  bar.querySelectorAll('.ksnap[data-k]').forEach(b => b.classList.toggle('is-active', b.dataset.k === 'fill' && S.fill));
+}
+function syncHint() { document.getElementById('hintBox').style.display = hint.innerHTML && !touched ? '' : 'none'; }
+const isPlaying = () => S.tab === 'real' ? S.real.playing : S.playing;
+function syncPlay() {
+  if (!playBtn) return;
+  if (S.tab === 'real') { const end = S.real.obj === 'earth' ? EARTH.y1 - DAY : HALLEY.t1; playBtn.innerHTML = S.real.playing ? '&#10073;&#10073; Pause' : (S.real.t >= end - 1 ? '&#8634; Replay' : '&#9654; Play'); }
+  else playBtn.innerHTML = S.playing ? '&#10073;&#10073; Pause' : '&#9654; Play';
+}
+function setPlaying(on) {
+  if (S.tab === 'real') {
+    const end = S.real.obj === 'earth' ? EARTH.y1 - DAY : HALLEY.t1;
+    if (on && S.real.t >= end - 1) S.real.t = S.real.obj === 'earth' ? EARTH.y0 : HALLEY.t0;
+    S.real.playing = on;
+  } else S.playing = on;
+  if (on) { touched = true; syncHint(); kick(); }
+  syncPlay();
+}
+function sweepSnap(k) {
+  if (k === 'fill') { S.fill = !S.fill; refresh(); return; }
+  S.fill = false;
+  const c = k === 'peri' ? 0 : Math.PI;
+  if (!S.sweeps.some(w => Math.abs(w.c - c) < 1e-6)) addSweep(c);
+  refresh();
+}
+function addSweep(c) {          // c = mean anomaly at the middle of the sweep
+  if (S.sweeps.length >= 6) S.sweeps.shift();
+  const used = S.sweeps.map(w => w.color), color = WEDGE.find(x => !used.includes(x)) || WEDGE[0];
+  S.sweeps.push({ c, M0: c - Math.PI / S.frac, color });
+}
+function buildPresets() {
+  const pre = document.getElementById('pre'); pre.innerHTML = ''; pre.classList.add('names');
+  K.BODIES.forEach(b => {
+    const btn = el('button', b.ext ? 'ext' : '', `<span><i style="background:${b.color}"></i>${b.name}</span>`);
+    btn.dataset.n = b.name; btn.title = 'e = ' + b.e.toFixed(3); btn.onclick = () => pickBody(b.name); pre.appendChild(btn);
+  });
+}
+function pickBody(n) { const b = K.body(n); if (!b) return; S.name = b.name; S.a = b.a; S.eT = b.e; if (eSlider) eSlider.value = Math.round(e2t(b.e) * 1000); kick(); refresh(); }
+function setTab(t) {
+  S.tab = t; S.playing = false; S.real.playing = false;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('is-active', b.dataset.tab === t));
+  buildControls(); resize(); refresh();
+}
+function refresh() { if (eVal) eVal.textContent = S.e.toFixed(3); syncPlay(); updateCard(); draw(); }
+
+/* ───────────────────────── animation ───────────────────────── */
+let raf = null, lastT = null;
+function kick() { if (!raf) raf = requestAnimationFrame(tick); }
+function tick(t) {
+  raf = null;
+  const dt = lastT == null ? 0 : Math.min(0.05, (t - lastT) / 1000); lastT = t;
+  let more = false;
+  if (Math.abs(S.e - S.eT) > 1e-4) { S.e += (S.eT - S.e) * Math.min(1, dt * 7); if (Math.abs(S.e - S.eT) < 1e-4) S.e = S.eT; more = true; }
+  if (S.tab !== 'real' && S.playing) { S.M += TAU * dt * S.speed / 10; more = true; }
+  if (S.tab === 'real' && S.real.playing) {
+    const earth = S.real.obj === 'earth', end = earth ? EARTH.y1 - DAY : HALLEY.t1;
+    const rate = earth ? 365 * DAY / 16 : (HALLEY.t1 - HALLEY.t0) / 25;          // whole run: 16 s (Earth), 25 s (Halley)
+    S.real.t = Math.min(end, S.real.t + rate * dt);
+    if (S.real.t >= end) S.real.playing = false; else more = true;
+  }
+  try { refresh(); } catch (e) { console.error(e); }
+  if (more) kick(); else lastT = null;
+}
+
+/* ───────────────────────── pointer ───────────────────────── */
+let drag = null;
+const local = ev => { const r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; };
+function orbitGeomNow() { return S.tab === 'speed' ? geom({ x: 0, y: 0, w: speedLayout(W, H).orbit.w, h: H }, S.e) : geom({ x: 0, y: 0, w: W, h: H }, S.e); }
+function mFromPoint(G, p) { const E = Math.atan2((G.cy - p.y) / Math.max(G.B, 1), (p.x - G.cx) / G.A); return K.MfromE(E, S.e); }
+function nearOrbit(G, p) { const E = Math.atan2((G.cy - p.y) / Math.max(G.B, 1), (p.x - G.cx) / G.A), q = posE(G, E); return Math.hypot(q.x - p.x, q.y - p.y); }
+function setMnear(M) { const base = Math.floor(S.M / TAU) * TAU; let m = base + ((M % TAU) + TAU) % TAU; if (m - S.M > Math.PI) m -= TAU; if (S.M - m > Math.PI) m += TAU; S.M = m; }
+function graphHit(p) { return graphs.find(gr => p.x >= gr.px.x - 6 && p.x <= gr.px.x + gr.px.w + 6 && p.y >= gr.px.y - 10 && p.y <= gr.px.y + gr.px.h + 10); }
+cv.addEventListener('pointerdown', ev => {
+  const p = local(ev);
+  if (S.tab === 'real') {
+    const o = realObj(), G = realGeom(W, H, o), q = posM(G, o.M(S.real.t)), flip = o.retro ? -1 : 1, qy = G.cy + (q.y - G.cy) * flip;
+    if (Math.hypot(q.x - p.x, qy - p.y) < 24) { drag = 'real'; setPlaying(false); }
+  } else {
+    const G = orbitGeomNow(), pl = posM(G, S.M);
+    if (Math.hypot(pl.x - p.x, pl.y - p.y) < 20) { drag = 'planet'; setPlaying(false); }
+    else if (S.tab === 'areas' && nearOrbit(G, p) < 30) { S.fill = false; addSweep(mFromPoint(G, p) + Math.PI / S.frac); touched = true; syncHint(); }
+    else if (S.tab === 'speed' && graphHit(p)) { drag = 'graph'; setPlaying(false); }
+    else if (S.tab === 'speed' && nearOrbit(G, p) < 30) drag = 'planet';
+  }
+  if (drag) { cv.setPointerCapture(ev.pointerId); touched = true; syncHint(); move(p); }
+  refresh();
+});
+function move(p) {
+  if (drag === 'planet') setMnear(mFromPoint(orbitGeomNow(), p));
+  else if (drag === 'graph') { const gr = graphs[0]; const f = Math.max(0, Math.min(0.9999, (p.x - gr.px.x) / gr.px.w)); S.M = Math.floor(S.M / TAU) * TAU + f * TAU; }
+  else if (drag === 'real') {
+    const o = realObj(), G = realGeom(W, H, o), flip = o.retro ? -1 : 1;
+    const E = Math.atan2(flip * (G.cy - p.y) / Math.max(G.B, 1), (p.x - G.cx) / G.A);
+    const M = ((K.MfromE(E, o.e) % TAU) + TAU) % TAU;
+    if (S.real.obj === 'earth') { let t = EARTH.peri + M / TAU * EARTH.P * DAY; if (t >= EARTH.y1) t -= EARTH.P * DAY; if (t < EARTH.y0) t += EARTH.P * DAY; S.real.t = Math.max(EARTH.y0, Math.min(EARTH.y1 - DAY, t)); }
+    else S.real.t = HALLEY.t0 + M / TAU * (HALLEY.t1 - HALLEY.t0);
+  }
+}
+cv.addEventListener('pointermove', ev => {
+  const p = local(ev);
+  if (drag) { move(p); refresh(); return; }
+  if (S.tab === 'real') { cv.style.cursor = 'default'; return; }
+  const G = orbitGeomNow(), pl = posM(G, S.M);
+  cv.style.cursor = Math.hypot(pl.x - p.x, pl.y - p.y) < 20 ? 'grab' : (S.tab === 'areas' && nearOrbit(G, p) < 30) ? 'copy' : (S.tab === 'speed' && graphHit(p)) ? 'ew-resize' : 'default';
+});
+['pointerup', 'pointercancel'].forEach(t => cv.addEventListener(t, () => { drag = null; }));
+
+/* ───────────────────────── export ───────────────────────── */
+const TITLE = "Kepler's Second Law";
+function stamp() {
+  if (S.tab === 'real') return S.real.obj === 'earth' ? 'Earth · 2027 · ' + fmtDate(S.real.t) : "Halley's Comet · " + fmtYM(S.real.t);
+  return (S.name || 'Custom orbit') + ' · e = ' + S.e.toFixed(3) + ' · period ' + periodStr() + (S.tab === 'areas' ? ' · each sweep 1/' + S.frac + ' of the period' : '');
+}
+function slug() { return 'keplers-second-law-' + (S.tab === 'real' ? S.real.obj : S.tab + '-' + (S.name ? S.name.toLowerCase() : 'e' + S.e.toFixed(3))); }
+function frameCanvas(LW, LH, s, withCard) {
+  const c = document.createElement('canvas'); c.width = LW * s; c.height = LH * s;
+  const g = c.getContext('2d', { willReadFrequently: true }), box = K.frame(g, LW, LH, s, TITLE, stamp(), srcText()), cw = withCard ? 300 : 0;
+  const sc = document.createElement('canvas'); sc.width = (box.w - cw) * s; sc.height = box.h * s;
+  return { c, g, box, cw, sc, sg: sc.getContext('2d'), s, LW, LH };
+}
+function paint(F, restamp) {
+  if (restamp) K.frame(F.g, F.LW, F.LH, F.s, TITLE, stamp(), srcText());
+  S.e = S.eT; capScale = F.s; capturing = true;
+  try { F.sg.setTransform(F.s, 0, 0, F.s, 0, 0); render(F.sg, F.box.w - F.cw, F.box.h); } finally { capturing = false; }
+  F.g.setTransform(1, 0, 0, 1, 0, 0); F.g.drawImage(F.sc, F.box.x * F.s, F.box.y * F.s);
+  if (F.cw) { F.g.setTransform(F.s, 0, 0, F.s, 0, 0); F.g.fillStyle = K.SURF; F.g.fillRect(F.LW - F.cw, F.box.y, F.cw, F.box.h); K.drawCard(F.g, F.LW - F.cw + 16, F.box.y + 4, F.cw - 32, cardModel(), null); }
+  return F.g;
+}
+async function pngWhole() { const F = frameCanvas(1280, 720, 2, true); paint(F); return K.saveCanvas(F.c, slug() + '.png'); }
+async function pngScene() { const F = frameCanvas(1280, 720, 2, false); paint(F); return K.saveCanvas(F.c, slug() + '-scene.png'); }
+async function pngCard() {
+  const s = 2, LW = 380, scratch = document.createElement('canvas').getContext('2d');
+  const h = K.drawCard(scratch, 18, 58, LW - 36, cardModel(), srcText()), LH = Math.ceil(58 + h + 24);
+  const c = document.createElement('canvas'); c.width = LW * s; c.height = LH * s;
+  const g = c.getContext('2d'); K.frame(g, LW, LH, s, TITLE, '', null); g.fillStyle = K.SURF; g.fillRect(0, 54, LW, LH - 56);
+  K.drawCard(g, 18, 58, LW - 36, cardModel(), srcText()); return K.saveCanvas(c, slug() + '-readouts.png');
+}
+
+async function anim(kind, status) {
+  const save = { M: S.M, playing: S.playing, t: S.real.t, rp: S.real.playing };
+  S.playing = false; S.real.playing = false; S.e = S.eT;
+  const s = kind === 'gif' ? 1 : 2, N = kind === 'gif' ? 160 : 240, F = frameCanvas(960, 540, s, false);
+  const real = S.tab === 'real', earth = S.real.obj === 'earth';
+  const frameAt = k => {
+    if (!real) S.M = save.M + TAU * k / N;
+    else S.real.t = earth ? EARTH.y0 + (EARTH.y1 - DAY - EARTH.y0) * k / (N - 1) : HALLEY.t0 + (HALLEY.t1 - HALLEY.t0) * k / (N - 1);
+    return paint(F, real);
+  };
+  try {
+    const blob = kind === 'gif' ? await K.encodeGIF(F.c, N, 5, frameAt, status) : await K.encodeMP4(F.c, N, 30, frameAt, status);
+    K.saveBlob(blob, slug() + '.' + (kind === 'gif' ? 'gif' : 'mp4')); return blob;
+  } finally { S.M = save.M; S.playing = save.playing; S.real.t = save.t; S.real.playing = save.rp; refresh(); }
+}
+K.exportMenu(document.getElementById('xwrap'), [
+  { label: 'PNG · Whole tool', size: '2560×1440', run: pngWhole },
+  { label: 'PNG · Orbit view', size: '2560×1440', run: pngScene },
+  { label: 'PNG · Readout card', size: '760 wide', run: pngCard },
+  'hr',
+  { label: 'GIF · One orbit', size: '960×540', run: st => anim('gif', st) },
+  { label: 'MP4 · One orbit', size: '1920×1080', run: st => anim('mp4', st) },
+], document.getElementById('xstat'));
+
+/* ───────────────────────── init ───────────────────────── */
+document.getElementById('tabs').onclick = e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); };
+K.seriesLinks(document.getElementById('series'), 1);
+buildPresets();
+addSweep(0); addSweep(Math.PI);
+(function deepLink() {
+  const p = K.params(), b = p.get('b'), t = p.get('tab');
+  if (t && ['areas', 'speed', 'real'].includes(t)) S.tab = t;
+  if (b && K.body(b)) { const q = K.body(b); S.name = q.name; S.a = q.a; S.e = S.eT = q.e; }
+})();
+document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('is-active', b.dataset.tab === S.tab));
+buildControls();
+new ResizeObserver(() => resize()).observe(stage);
+window.addEventListener('keydown', e => { if (e.key === ' ' && !e.target.closest('input')) { e.preventDefault(); setPlaying(!isPlaying()); } });
+resize(); refresh();
+if (document.fonts) document.fonts.ready.then(() => draw());
+window.__K2 = { S, refresh, setTab, pickBody, cardModel, sweptFraction, EARTH, HALLEY, earthM };
+</script>
+</body>
+</html>

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Temperature Frequency | ContextClimate</title>
+  <link rel="stylesheet" href="core-sample-tools.css">
+  <link rel="stylesheet" href="frequency-core.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="station-roster.js"></script>
+</head>
+<body class="cc-app-body">
+<div class="cc-app">
+
+  <div class="cc-app-top">
+    <h1 class="cc-app-title">Temperature Frequency</h1>
+    <div class="finder-group" id="sw">
+      <span class="search-icon">&#9906;</span>
+      <input type="text" class="search-input" id="si" placeholder="Search station ID or city..." autocomplete="off" spellcheck="false">
+      <div class="dropdown" id="dd"></div>
+      <div class="finder-sep"></div>
+      <button class="cc-btn locate-btn" id="locate-btn" title="Use my location to find the nearest station">&#128205;<span class="nm"> Near Me</span></button>
+    </div>
+    <div class="cc-segmented" id="elem-seg"></div>
+    <div class="cc-app-spacer"></div>
+    <div class="exp">
+      <button class="cc-btn" id="copy-img-btn">&#x29C9; Copy</button>
+      <button class="cc-btn" id="png-btn">&#x2193; PNG</button>
+    </div>
+  </div>
+
+  <div class="cc-app-main">
+
+    <div class="cc-scene">
+      <div class="cc-scene-head">
+        <div class="stn-block"><span class="stn-name" id="stn-name"></span><span class="stn-meta" id="stn-meta"></span></div>
+        <div class="series-legend" id="series-legend"></div>
+        <div class="now-pill" id="now-pill" hidden></div>
+      </div>
+      <div class="fetch-notice" id="fetch-notice" hidden>
+        <span id="fetch-notice-text"></span>
+        <button class="cc-btn" id="fetch-retry-btn">Retry</button>
+      </div>
+      <div class="cc-scene-stage">
+        <div class="view" id="view-dist">
+          <div class="main-wrap"><canvas id="main-chart"></canvas></div>
+          <div class="diff-wrap" id="diff-wrap" hidden><canvas id="diff-chart"></canvas></div>
+        </div>
+        <div class="view view-months" id="view-months" hidden>
+          <canvas id="ridge-canvas"></canvas>
+          <div class="ridge-tip" id="ridge-tip" hidden></div>
+        </div>
+        <div class="state-overlay" id="state-overlay"></div>
+      </div>
+      <div class="cc-scene-bar">
+        <div class="cc-segmented" id="view-seg">
+          <button class="cc-segmented-btn is-active" data-view="dist">Distribution</button>
+          <button class="cc-segmented-btn" data-view="months">By Month</button>
+        </div>
+        <div class="bar-slider dimmed" id="bar-slider">
+          <span class="bar-lbl">30-yr</span>
+          <input type="range" id="period-slider" min="1990" max="2010" value="2005" step="1" aria-label="30-year window">
+          <span class="slider-window" id="slider-window-label">—</span>
+        </div>
+        <div class="bar-tools">
+          <span class="bar-hint" id="months-hint" hidden>Click a month to open it</span>
+          <button class="cc-btn" id="curve-btn">&#x223C;<span class="lbl"> KDE</span></button>
+          <button class="cc-btn" id="obs-btn"><span class="obs-pulse"></span><span id="obs-btn-label">&#x2295; Current obs</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="cc-card">
+      <div class="cc-card-eb">Period</div>
+      <div class="cc-card-grp">
+        <div class="card-row">
+          <div class="cc-segmented" id="mode-seg">
+            <button class="cc-segmented-btn is-active" data-mode="single">Single</button>
+            <button class="cc-segmented-btn" data-mode="compare">Compare</button>
+          </div>
+        </div>
+        <div class="card-row" id="single-periods"><div class="chip-grid" id="single-period-btns"></div></div>
+        <div id="cmp-periods" hidden>
+          <div class="card-row"><span class="row-lbl a">Period A</span><div class="chip-grid" id="period-a-btns"></div></div>
+          <div class="card-row"><span class="row-lbl b">Period B</span><div class="chip-grid" id="period-b-btns"></div></div>
+        </div>
+      </div>
+
+      <div id="toy-grp">
+        <div class="cc-card-eb">Time of year</div>
+        <div class="cc-card-grp">
+          <div class="card-row"><div class="chip-grid g4" id="toy-btns"></div></div>
+          <div class="card-row" id="toy-sub"></div>
+        </div>
+      </div>
+
+      <div class="cc-card-eb">Summary<span class="eb-sub" id="sum-sub"></span></div>
+      <div id="summary"></div>
+
+      <div class="cc-card-eb">Time in each zone<span class="eb-sub" id="zone-sub"></span></div>
+      <div id="zones"></div>
+
+      <div class="cc-card-src" id="src"></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+window.FREQ_CONFIG = {
+  title: 'Temperature Frequency',
+  fileSlug: 'temperature-frequency',
+  idbName: 'cc-temp-frequency',
+  emptyMsg: 'No temperature data for this station',
+  defaultElem: 'maxt',
+  elems: {
+    maxt: {
+      label: 'Daily High', src: 'acis', obs: 'high', obsField: 'temperature',
+      unit: 'days', per: 'days/yr', noun: 'Daily high', cov: 0.9, headline: 1,
+      thresholds: [
+        { key: 'a', label: '≥ 95°F', lo: 95, test10: t => t >= 950 },
+        { key: 'b', label: '≥ 90°F', lo: 90, test10: t => t >= 900 },
+        { key: 'c', label: '≤ 32°F', hi: 32, test10: t => t <= 320 },
+      ],
+    },
+    mint: {
+      label: 'Daily Low', src: 'acis', obs: 'low', obsField: 'temperature',
+      unit: 'days', per: 'days/yr', noun: 'Daily low', cov: 0.9, headline: 1,
+      thresholds: [
+        { key: 'a', label: '≥ 70°F', lo: 70, test10: t => t >= 700 },
+        { key: 'b', label: '≤ 32°F', hi: 32, test10: t => t <= 320 },
+        { key: 'c', label: '≤ 10°F', hi: 10, test10: t => t <= 100 },
+      ],
+    },
+    hourly: {
+      label: 'Hourly', src: 'iem', iemVar: 'tmpf', obs: 'now', obsField: 'temperature',
+      unit: 'hours', per: 'hrs/yr', noun: 'Hourly temperature', cov: 0.75, headline: 1,
+      thresholds: [
+        { key: 'a', label: '≥ 90°F', lo: 90, test10: t => t >= 900 },
+        { key: 'b', label: '≥ 80°F', lo: 80, test10: t => t >= 800 },
+        { key: 'c', label: '≤ 32°F', hi: 32, test10: t => t <= 320 },
+      ],
+    },
+  },
+  zones: [
+    { lo: -999, hi: 10,  label: 'Extreme Cold', range: '< 10°'  },
+    { lo: 10,   hi: 32,  label: 'Cold',         range: '10–31°' },
+    { lo: 32,   hi: 50,  label: 'Cool',         range: '32–49°' },
+    { lo: 50,   hi: 65,  label: 'Comfortable',  range: '50–64°' },
+    { lo: 65,   hi: 78,  label: 'Warm',         range: '65–77°' },
+    { lo: 78,   hi: 88,  label: 'Hot',          range: '78–87°' },
+    { lo: 88,   hi: 96,  label: 'Very Hot',     range: '88–95°' },
+    { lo: 96,   hi: 999, label: 'Extreme Heat', range: '96°+'   },
+  ],
+  zoneMidLo: -2, zoneMidHi: 102,
+  // Temperature colour ramp (content colours — do not normalise)
+  ramp: [
+    { t: -20, c: [20, 50, 200]  },
+    { t:  10, c: [40, 110, 230] },
+    { t:  32, c: [40, 175, 200] },
+    { t:  50, c: [60, 190, 110] },
+    { t:  65, c: [140, 200, 50] },
+    { t:  78, c: [240, 190, 20] },
+    { t:  88, c: [255, 110, 10] },
+    { t:  96, c: [210, 30, 10]  },
+    { t: 110, c: [140, 0, 0]    },
+  ],
+};
+</script>
+<script src="hourly-qc.js"></script>
+<script src="hourly-archive.js"></script>
+<script src="frequency-core.js"></script>
+</body>
+</html>

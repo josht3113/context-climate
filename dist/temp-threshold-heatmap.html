@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Temperature Threshold Heatmap | ContextClimate</title>
+<link rel="stylesheet" href="core-sample-tools.css">
+<style>
+:root {
+  --tool-accent: var(--accent-hourly);
+  --tool-accent-light: #60a8d8;
+  --type-glow: #88c4ff; /* JS overrides per threshold (cold/heat) — content-encoded */
+  --cc-card-width: 260px;
+}
+
+/* ── Top row ── */
+.cc-app-top .cc-segmented-btn { font-size:13px; padding:10px 18px; }
+.top-sel { font-family:var(--font-body); font-size:15px; font-weight:600; color:var(--color-text-primary); padding:8px 30px 8px 12px; }
+.station-select { min-width:230px; }
+.finder-group {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  transition: border-color .15s;
+  flex: 0 0 auto;
+}
+.finder-group:focus-within { border-color: var(--tool-accent); }
+.finder-group .search-icon { display: flex; align-items: center; padding-left: 12px; color: var(--color-text-muted); font-size: 16px; pointer-events: none; }
+.finder-group .search-input { width: 260px; background: transparent; border: none; border-radius: 0; padding: 9px 10px; color: var(--color-text-primary); font-family: var(--font-mono); font-size: 15px; outline: none; }
+.finder-group .search-input::placeholder { color: var(--color-text-muted); }
+.finder-sep { width: 1px; align-self: stretch; margin: 7px 0; background: var(--color-border); }
+.finder-group .locate-btn { border: none; border-radius: 0; background: transparent; white-space: nowrap; }
+.dropdown { position: absolute; top: calc(100% + 4px); left: 0; right: 0; background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: var(--radius-md); max-height: 272px; overflow-y: auto; z-index: 200; display: none; box-shadow: 0 10px 32px rgba(0,0,0,.6); }
+.dropdown.open { display: block; }
+.d-item { padding: 8px 12px; cursor: pointer; font-family: var(--font-mono); font-size: 14px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--color-border); transition: background .1s; }
+.d-item:last-child { border-bottom: none; }
+.d-item:hover, .d-item.hi { background: rgba(109,150,216,.18); }
+.d-item .d-id { color: var(--tool-accent); font-weight: 700; width: 46px; flex-shrink: 0; }
+.d-item .d-name { color: var(--color-text-primary); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-item .d-st { color: var(--color-text-muted); font-size: 13px; width: 22px; text-align: right; }
+.d-item .d-dist { color: var(--tool-accent); font-size: 12px; width: 46px; flex-shrink: 0; text-align: right; }
+.locate-btn.loading { opacity: .5; pointer-events: none; }
+#year-select { color:var(--tool-accent-light); min-width:96px; }
+.download-btn { padding:8px 14px; font-size:14px; font-weight:700; }
+
+/* ── Scene head: station + period, colour bar ── */
+.hm-heading { font-family:var(--font-display); font-weight:700; font-size:22px; line-height:1.15; color:var(--color-text-primary); white-space:nowrap; }
+.hm-period { font-family:var(--font-mono); font-size:15px; color:var(--color-text-secondary); white-space:nowrap; }
+.legend-row { display:flex; align-items:center; gap:12px; margin-left:auto; }
+.auto-scale-toggle {
+  display:flex; align-items:center; gap:6px; font-family:var(--font-mono); font-size:13px;
+  font-weight:700; color:var(--color-text-primary); text-transform:uppercase; letter-spacing:0.4px;
+  cursor:pointer; user-select:none;
+}
+.auto-scale-toggle input { accent-color:var(--tool-accent-light); cursor:pointer; width:15px; height:15px; }
+.legend-scale-group { display:flex; align-items:center; gap:8px; }
+.legend-end-label { font-family:var(--font-mono); font-size:14px; font-weight:700; color:var(--color-text-secondary); white-space:nowrap; }
+#legend-canvas { border-radius:3px; border:1px solid var(--color-border); display:block; width:220px; height:14px; }
+
+/* ── Heatmap stage ── */
+.hm { position:absolute; inset:0; padding:12px 16px 8px 4px; display:flex; }
+.heatmap-inner { display:flex; flex:1; min-width:0; min-height:0; }
+.hour-labels { flex-shrink:0; width:86px; display:flex; flex-direction:column; }
+.hour-labels-spacer { height:28px; order:1; flex-shrink:0; }
+.hour-label {
+  font-family:var(--font-mono); font-size:14px; font-weight:700; color:#C4C0B4;
+  text-align:right; padding-right:10px; display:flex; align-items:center; justify-content:flex-end; flex-shrink:0;
+}
+.canvas-area { flex:1; min-width:0; display:flex; flex-direction:column; }
+.canvas-container { position:relative; flex:1; min-height:0; }
+#heatmap-canvas { position:absolute; left:0; top:0; display:block; cursor:crosshair; }
+.month-label-bar { position:relative; height:28px; flex-shrink:0; user-select:none; }
+.month-label {
+  position:absolute; font-family:var(--font-mono); font-size:15px; font-weight:700;
+  color:#C4C0B4; transform:translateX(-50%); white-space:nowrap; line-height:28px;
+}
+
+/* ── Bar: thresholds ── */
+.threshold-row { display:flex; align-items:center; gap:6px 8px; flex-wrap:wrap; flex:1; min-width:0; }
+.thresh-group-label {
+  font-family:var(--font-mono); font-size:12px; font-weight:700;
+  text-transform:uppercase; letter-spacing:0.8px; color:var(--color-text-secondary); white-space:nowrap;
+}
+.thresh-group { display:flex; gap:4px; flex-wrap:wrap; }
+.thresh-divider { width:1px; align-self:stretch; background:var(--color-border); margin:2px 6px; }
+.thresh-btn {
+  font-family:var(--font-mono); font-size:15px; font-weight:700;
+  padding:6px 9px; border-radius:var(--radius-md);
+  border:1px solid var(--color-border-hover); background:transparent;
+  color:var(--color-text-primary); cursor:pointer; transition:all 0.15s; white-space:nowrap;
+}
+.thresh-btn:hover:not([class*="thresh-active"]) { border-color:var(--color-text-muted); background:var(--color-surface-2); }
+.thresh-btn.thresh-active-cold { background:#0a1828; border-color:#2258cc; color:#6aabf0; }
+.thresh-btn.thresh-active-heat { background:#200800; border-color:#aa4400; color:#ff8833; }
+
+/* ── Card: readouts ── */
+.card-eb-v { margin-left:auto; color:var(--type-glow); letter-spacing:.02em; text-transform:none; }
+.ro { padding:9px 0 8px; border-bottom:1px solid var(--color-border); }
+.ro .cc-stat-label { display:block; font-family:var(--font-mono); font-size:12px; letter-spacing:.07em; text-transform:uppercase; color:var(--color-text-secondary); }
+.ro .cc-stat-value { display:block; font-family:var(--font-display); font-weight:700; font-size:28px; line-height:1.15; color:var(--type-glow); }
+
+/* ── Loading overlay ── */
+.loading-overlay {
+  position:absolute; inset:0; background:rgba(30,35,32,0.9); display:flex;
+  flex-direction:column; align-items:center; justify-content:center;
+  gap:14px; z-index:10; backdrop-filter:blur(4px);
+}
+.loading-text { font-family:var(--font-mono); font-size:14px; font-weight:600; letter-spacing:0.4px; color:var(--color-text-secondary); }
+.progress-track { width:280px; height:5px; background:var(--color-surface-2); border-radius:3px; overflow:hidden; }
+.progress-fill { height:100%; background:linear-gradient(90deg, #1a4080, #3a8ad0); border-radius:3px; transition:width 0.4s ease; width:0%; }
+.error-text { font-family:var(--font-mono); font-size:13px; color:#ef4444; margin-top:4px; }
+
+/* ── Tooltip ── */
+#tooltip {
+  position:fixed; background:rgba(30,35,32,0.97); border:1px solid var(--color-border-hover);
+  border-radius:var(--radius-md); padding:10px 14px; pointer-events:none; z-index:200;
+  display:none; width:230px; box-shadow:0 4px 24px rgba(0,0,0,0.5);
+}
+.tt-date { font-family:var(--font-mono); font-size:13px; font-weight:700; color:var(--color-text-secondary); letter-spacing:0.3px; margin-bottom:5px; }
+.tt-value { font-family:var(--font-mono); font-size:20px; font-weight:600; color:var(--type-glow); line-height:1; margin-bottom:4px; }
+.tt-value.has-thresh { color:var(--type-glow); }
+.tt-value.no-thresh  { color:var(--color-text-muted); }
+.tt-detail { font-family:var(--font-body); font-size:12px; color:var(--color-text-secondary); line-height:1.4; }
+
+/* ── Narrower windows ── */
+@media (max-width: 1500px) {
+  .thresh-btn { padding:6px 6px; font-size:14px; }
+}
+@media (max-width: 1280px) {
+  :root { --cc-card-width: 230px; }
+  .cc-app-title { font-size:21px; }
+  .station-select { min-width:180px; }
+  .ro .cc-stat-value { font-size:26px; }
+}
+@media (max-width: 1150px) {
+  .cc-app-title { display:none; }
+}
+@media (max-height: 760px) {
+  .ro { padding:6px 0 5px; }
+}
+@media (max-width: 760px) {
+  .cc-app-title { display:block; width:100%; font-size:20px; }
+  .station-select { flex:1 1 100%; min-width:0; }
+  .cc-app-spacer { display:none; }
+  .legend-row { margin-left:0; flex-wrap:wrap; }
+  .hour-labels { width:62px; }
+  .hour-label { font-size:11px; padding-right:6px; }
+  .month-label { font-size:12px; }
+}
+</style>
+</head>
+<body class="cc-app-body">
+<div class="cc-app">
+
+  <div class="cc-app-top">
+    <h1 class="cc-app-title">Temperature Thresholds</h1>
+    <div class="cc-segmented">
+      <button class="cc-segmented-btn active" id="tab-climo"  onclick="setMode('climatology')">Climatology</button>
+      <button class="cc-segmented-btn"        id="tab-single" onclick="setMode('single')">Single Year</button>
+    </div>
+    <div class="finder-group" id="station-finder">
+      <span class="search-icon">&#9906;</span>
+      <input type="text" class="search-input" id="station-search" placeholder="Search station ID or city..." autocomplete="off" spellcheck="false">
+      <div class="dropdown" id="station-dd"></div>
+      <div class="finder-sep"></div>
+      <button class="cc-btn cc-btn-sm locate-btn" id="locate-btn" onclick="findNearestStation()" title="Use my location to find the nearest station">&#128205; Near Me</button>
+    </div>
+    <span class="control-label" id="ctrl-label" style="display:none"></span>
+    <select id="year-select" class="cc-select top-sel" style="display:none" onchange="onYearChange()" aria-label="Year"></select>
+    <div class="cc-app-spacer"></div>
+    <button class="cc-btn download-btn" onclick="downloadPNG()" title="Download PNG">&darr; PNG</button>
+  </div>
+
+  <div class="cc-app-main">
+
+    <div class="cc-scene">
+      <div class="cc-scene-head">
+        <span class="hm-heading" id="title-station">Islip, NY</span>
+        <span class="hm-period" id="title-period">1991–2025</span>
+        <div class="legend-row">
+          <label class="auto-scale-toggle" id="auto-scale-toggle-wrap">
+            <input type="checkbox" id="auto-scale-toggle" checked onchange="toggleAutoScale()"> Auto-scale
+          </label>
+          <div class="legend-scale-group">
+            <span class="legend-end-label" id="legend-lo">0%</span>
+            <canvas id="legend-canvas" width="220" height="13"></canvas>
+            <span class="legend-end-label" id="legend-hi">100%</span>
+          </div>
+        </div>
+      </div>
+      <div class="cc-scene-stage">
+        <div class="hm">
+          <div class="heatmap-inner">
+            <div class="hour-labels" id="hour-labels">
+              <div class="hour-labels-spacer"></div>
+            </div>
+            <div class="canvas-area" id="canvas-area">
+              <div class="canvas-container" id="canvas-holder">
+                <canvas id="heatmap-canvas"></canvas>
+                <div class="loading-overlay" id="loading-overlay">
+                  <div class="loading-text" id="loading-text">Initializing…</div>
+                  <div class="progress-track">
+                    <div class="progress-fill" id="progress-fill"></div>
+                  </div>
+                  <div class="error-text" id="error-text" style="display:none"></div>
+                  <div id="obs-counter" style="font-family:var(--font-mono);font-size:12px;color:#948F82;margin-top:2px;"></div>
+                </div>
+              </div>
+              <div class="month-label-bar" id="month-label-bar"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="cc-scene-bar">
+        <div class="threshold-row">
+          <span class="thresh-group-label">Cold °F</span>
+          <div class="thresh-group">
+        <button class="thresh-btn thresh-active-cold" id="thresh-c0" onclick="setThresh('cold',0)">≤32</button>
+        <button class="thresh-btn"                    id="thresh-c1" onclick="setThresh('cold',1)">≤25</button>
+        <button class="thresh-btn"                    id="thresh-c2" onclick="setThresh('cold',2)">≤20</button>
+        <button class="thresh-btn"                    id="thresh-c3" onclick="setThresh('cold',3)">≤15</button>
+        <button class="thresh-btn"                    id="thresh-c4" onclick="setThresh('cold',4)">≤10</button>
+        <button class="thresh-btn"                    id="thresh-c5" onclick="setThresh('cold',5)">≤5</button>
+        <button class="thresh-btn"                    id="thresh-c6" onclick="setThresh('cold',6)">≤0</button>
+          </div>
+          <span class="thresh-divider"></span>
+          <span class="thresh-group-label">Heat °F</span>
+          <div class="thresh-group">
+        <button class="thresh-btn" id="thresh-h0" onclick="setThresh('heat',0)">≥70</button>
+        <button class="thresh-btn" id="thresh-h1" onclick="setThresh('heat',1)">≥75</button>
+        <button class="thresh-btn" id="thresh-h2" onclick="setThresh('heat',2)">≥80</button>
+        <button class="thresh-btn" id="thresh-h3" onclick="setThresh('heat',3)">≥85</button>
+        <button class="thresh-btn" id="thresh-h4" onclick="setThresh('heat',4)">≥90</button>
+        <button class="thresh-btn" id="thresh-h5" onclick="setThresh('heat',5)">≥95</button>
+        <button class="thresh-btn" id="thresh-h6" onclick="setThresh('heat',6)">≥100</button>
+        <button class="thresh-btn" id="thresh-h7" onclick="setThresh('heat',7)">≥110</button>
+        <button class="thresh-btn" id="thresh-h8" onclick="setThresh('heat',8)">≥120</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cc-card">
+      <div class="cc-card-eb">Hours<span class="card-eb-v" id="card-thresh">≤ 32°F</span></div>
+      <div class="ro">
+        <span class="cc-stat-label" id="sl-period">Period</span>
+        <span class="cc-stat-value" id="sv-period">–</span>
+      </div>
+      <div class="ro">
+        <span class="cc-stat-label">Peak Month</span>
+        <span class="cc-stat-value" id="sv-month">–</span>
+      </div>
+      <div class="ro">
+        <span class="cc-stat-label">Peak Hour</span>
+        <span class="cc-stat-value" id="sv-hour">–</span>
+      </div>
+      <div class="ro">
+        <span class="cc-stat-label" id="sl-annual">Avg Hrs ≤ 32°F / Yr</span>
+        <span class="cc-stat-value" id="sv-annual">–</span>
+      </div>
+      <div class="cc-card-src">
+        <span id="footer-tz">Eastern Local Time</span><br>
+        Data: IEM ASOS hourly
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="tooltip">
+  <div class="tt-date"   id="tt-date"></div>
+  <div class="tt-value"  id="tt-value"></div>
+  <div class="tt-detail" id="tt-detail"></div>
+</div>
+
+<script src="station-roster.js"></script>
+<script src="iem-climo.js"></script>
+<script src="hourly-qc.js"></script>
+<script src="hourly-archive.js"></script>
+<script>
+'use strict';
+// ═══════════════════════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════════════════════
+const CLIMO_START   = 1991;
+let CLIMO_END = new Date().getFullYear() - 1;   // last complete year; init() trims it to the hourly archive's last year
+const CLIMO_TOOL  = 'temp-threshold-heatmap';   // IndexedDB cache namespace
+let TOTAL_YEARS   = CLIMO_END - CLIMO_START + 1;
+let CANVAS_HEIGHT = 504; // on screen: fills the stage; export: fixed 21px × 24 rows
+const EXPORT_W = 1400, EXPORT_H = 504;
+
+// Threshold definitions
+const COLD_THRESHOLDS = [32, 25, 20, 15, 10, 5, 0];
+const HEAT_THRESHOLDS = [70, 75, 80, 85, 90, 95, 100, 110, 120];
+const COLD_LABELS     = ['≤ 32°F', '≤ 25°F', '≤ 20°F', '≤ 15°F', '≤ 10°F', '≤ 5°F', '≤ 0°F'];
+const HEAT_LABELS     = ['≥ 70°F', '≥ 75°F', '≥ 80°F', '≥ 85°F', '≥ 90°F', '≥ 95°F', '≥ 100°F', '≥ 110°F', '≥ 120°F'];
+
+// Stations — the shared roster (station-roster.js); every one is in the hourly archive.
+const STATIONS = Object.fromEntries(STATION_ROSTER.map(([id, name, st, lat, lon, tz]) => [id, {
+  id, name, st, lat, lon,
+  label:   `${name}, ${st}`,
+  tz:      stationIANA(id, tz),
+  tzLabel: STATION_TZ_LABEL[tz] || 'Local',
+}]));
+
+let activeStationId = 'KISP';
+function activeStation() { return STATIONS[activeStationId]; }
+
+const climoCache = new Map();
+
+const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTHS_FULL  = ['January','February','March','April','May','June',
+                      'July','August','September','October','November','December'];
+const MONTH_DAYS_LEAP   = [31,29,31,30,31,30,31,31,30,31,30,31];
+const MONTH_DAYS_NOLEAP = [31,28,31,30,31,30,31,31,30,31,30,31];
+
+const MONTH_START_DOY = (() => {
+  const arr = [0];
+  for (let m = 0; m < 11; m++) arr.push(arr[m] + MONTH_DAYS_LEAP[m]);
+  return arr;
+})();
+
+// ── Color palettes ───────────────────────────────────────────
+// Cold: dark → deep navy → royal blue → sky → ice white
+// Heat: dark → dark amber → amber → orange → red → crimson
+const COLOR_STOPS = {
+  cold: [
+    { t: 0.00, rgb: [5,    8,  16] },
+    { t: 0.06, rgb: [8,   16,  55] },
+    { t: 0.18, rgb: [15,  44, 120] },
+    { t: 0.34, rgb: [28,  85, 188] },
+    { t: 0.52, rgb: [52, 132, 228] },
+    { t: 0.68, rgb: [108, 172, 244] },
+    { t: 0.82, rgb: [170, 210, 252] },
+    { t: 0.93, rgb: [215, 234, 254] },
+    { t: 1.00, rgb: [235, 246, 255] },
+  ],
+  heat: [
+    { t: 0.00, rgb: [5,    8,  16] },
+    { t: 0.07, rgb: [30,  15,   5] },
+    { t: 0.18, rgb: [90,  42,  10] },
+    { t: 0.32, rgb: [168, 80,  20] },
+    { t: 0.50, rgb: [222, 132, 35] },
+    { t: 0.66, rgb: [238, 92,  32] },
+    { t: 0.80, rgb: [228, 45,  28] },
+    { t: 0.92, rgb: [202, 18,  18] },
+    { t: 1.00, rgb: [165,  8,  10] },
+  ],
+};
+
+// Per-threshold UI glow colors for stat chips and tooltip
+const THRESH_GLOW = {
+  cold: ['#88c4ff', '#6aabee', '#5599ee', '#4488dd', '#3366dd', '#2255cc', '#1144cc'],
+  heat: ['#ffe066', '#ffcc44', '#ffaa22', '#ff8822', '#ff6622', '#ee3322', '#dd1111', '#bb0000', '#880000'],
+};
+
+// Single-year event pixel colors
+const SINGLE_COLOR = {
+  cold: [140, 195, 248],
+  heat: [240, 90, 32],
+};
+
+function lerpColor(t, dir) {
+  const stops = COLOR_STOPS[dir];
+  t = Math.max(0, Math.min(1, t));
+  let lo = stops[0], hi = stops[stops.length - 1];
+  for (let i = 0; i < stops.length - 1; i++) {
+    if (t <= stops[i + 1].t) { lo = stops[i]; hi = stops[i + 1]; break; }
+  }
+  const span = hi.t - lo.t;
+  const f = span < 1e-6 ? 0 : (t - lo.t) / span;
+  return [
+    Math.round(lo.rgb[0] + f * (hi.rgb[0] - lo.rgb[0])),
+    Math.round(lo.rgb[1] + f * (hi.rgb[1] - lo.rgb[1])),
+    Math.round(lo.rgb[2] + f * (hi.rgb[2] - lo.rgb[2])),
+  ];
+}
+function probToRGB(prob, dir) { return lerpColor(Math.min(1, prob), dir); }
+function rgb(r, g, b) { return `rgb(${r},${g},${b})`; }
+
+function formatPct(p) {
+  if (p >= 10) return Math.round(p).toString();
+  if (p >= 1)  return p.toFixed(1);
+  return p.toFixed(2);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+let mode      = 'climatology';
+let loadToken = 0; // bumped each loadClimatology() call; lets a stale in-flight request detect it's superseded
+let tempDir   = 'cold'; // 'cold' | 'heat'
+let tempIdx   = 0;      // 0–8
+
+// Auto-scale: stretch the color gradient to this view's actual max probability
+// instead of a fixed 0–100% range, so rare extremes (e.g. ≥110°F in a cold
+// climate) don't collapse into near-black. Toggle-able from the legend row.
+let autoScale      = true;
+let currentMaxProb = 1.0; // the max probability found in the current grid (drives legend + color scale)
+
+let currentYear   = CLIMO_END;
+let singleMinGrid = null;  // Float32Array(366*24), min temp per hour (for cold)
+let singleMaxGrid = null;  // Float32Array(366*24), max temp per hour (for heat)
+
+// coldCount[threshIdx][doy][hour] — how many years was temp ≤ threshold
+// heatCount[threshIdx][doy][hour] — how many years was temp ≥ threshold
+let coldCount = null;
+let heatCount = null;
+let dataCount = null;  // years with any temperature data in that slot
+
+// ═══════════════════════════════════════════════════════════════
+// DATE UTILITIES
+// ═══════════════════════════════════════════════════════════════
+function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+
+function getDOY0(year, month, day) {
+  const md = isLeap(year) ? MONTH_DAYS_LEAP : MONTH_DAYS_NOLEAP;
+  let d = 0;
+  for (let m = 0; m < month - 1; m++) d += md[m];
+  return d + day - 1;
+}
+
+function doyToMonthDay(doy) {
+  let rem = doy;
+  for (let m = 0; m < 12; m++) {
+    if (rem < MONTH_DAYS_LEAP[m]) return { m, day: rem + 1 };
+    rem -= MONTH_DAYS_LEAP[m];
+  }
+  return { m: 11, day: 31 };
+}
+
+function fmtHour(h) {
+  if (h === 0)  return 'Midnight';
+  if (h === 12) return 'Noon';
+  return h < 12 ? `${h} AM` : `${h - 12} PM`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// IEM FETCH + PARSE
+// ═══════════════════════════════════════════════════════════════
+function buildIEMUrl(y1, y2) {
+  const st = activeStation();
+  const tz = encodeURIComponent(st.tz);
+  return `https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py?` +
+    `station=${activeStationId}&data=tmpf` +
+    `&year1=${y1}&month1=1&day1=1` +
+    // IEM's end date is exclusive (data strictly before 00:00 of that day), so
+    // end on Jan 1 of y2+1 to include all of Dec 31 of y2.
+    `&year2=${y2 + 1}&month2=1&day2=1` +
+    `&tz=${tz}&format=comma&latlon=no&missing=M&trace=T&direct=no`;
+}
+
+async function fetchRangeCSV(y1, y2) {
+  const resp = await fetch(buildIEMUrl(y1, y2));
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.text();
+}
+
+function parseIEM(text) {
+  const lines = text.split('\n');
+  const byYear = new Map();
+  let tmpfIdx = 2;
+  let inData = false;
+
+  for (const line of lines) {
+    const l = line.trim();
+    if (!l) continue;
+
+    if (l.startsWith('station,')) {
+      const h  = l.split(',');
+      const ti = h.indexOf('tmpf');
+      if (ti >= 0) tmpfIdx = ti;
+      inData = true;
+      continue;
+    }
+    if (!inData) continue;
+
+    const parts = l.split(',');
+    if (parts.length <= tmpfIdx) continue;
+
+    const valid    = parts[1].trim();
+    const spaceIdx = valid.indexOf(' ');
+    if (spaceIdx < 1) continue;
+
+    const dp = valid.substring(0, spaceIdx).split('-').map(Number);
+    if (dp.length < 3 || isNaN(dp[0])) continue;
+
+    const [yr, mo, dy] = dp;
+    const hour = parseInt(valid.substring(spaceIdx + 1));
+    if (isNaN(hour) || hour < 0 || hour > 23) continue;
+
+    const doy = getDOY0(yr, mo, dy);
+    if (doy < 0 || doy > 365) continue;
+
+    const tmpfStr = parts[tmpfIdx].trim();
+    if (!tmpfStr || tmpfStr === 'M') continue;
+    const tmpf = parseFloat(tmpfStr);
+    if (isNaN(tmpf)) continue;
+
+    if (!byYear.has(yr)) byYear.set(yr, []);
+    byYear.get(yr).push({ doy, hour, tmpf });
+  }
+  return byYear;
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// HOURLY ARCHIVE (hourly-archive.js) — every year this tool shows is archived.
+// One reading per clock hour, on this tool's hour convention: the routine ob
+// taken during hour h (e.g. 13:56 → 1 PM), which the archive files at h+1.
+// Gusts: highest gust or peak wind within hour h. Quality-controlled on load.
+// Returns obs in parseIEM's shape, or null when the archive can't supply the year
+// (the IEM path below is then used instead).
+// ═══════════════════════════════════════════════════════════════
+async function archiveObs(year, id = activeStationId) {
+  try {
+    if (!(await HourlyArchive.covers(id, year))) return null;
+    const tz = STATIONS[id].tz;
+    const cy = await HourlyArchive.clockYear(id, tz, year);
+    if (!cy) return null;
+    let nx = null;
+    try { if (await HourlyArchive.covers(id, year + 1)) nx = await HourlyArchive.clockYear(id, tz, year + 1); } catch (e) {}
+    const out = [], t0 = Date.UTC(year, 0, 1);
+    for (let i = 0; i < cy.n; i++) {
+      const x = i + 1 < cy.n ? cy.tmpf[i + 1] : (nx ? nx.tmpf[0] : NaN);
+      if (x !== x) continue;
+      const d = new Date(t0 + i * 3600000);
+      const doy = getDOY0(year, d.getUTCMonth() + 1, d.getUTCDate()), hour = d.getUTCHours();
+      out.push({ doy, hour, tmpf: x });
+    }
+    return out;
+  } catch (e) { return null; }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA AGGREGATION
+// ═══════════════════════════════════════════════════════════════
+function initGrids() {
+  coldCount = COLD_THRESHOLDS.map(() =>
+    Array.from({ length: 366 }, () => new Int16Array(24))
+  );
+  heatCount = HEAT_THRESHOLDS.map(() =>
+    Array.from({ length: 366 }, () => new Int16Array(24))
+  );
+  dataCount = Array.from({ length: 366 }, () => new Int16Array(24));
+  return { coldCount, heatCount, dataCount };
+}
+
+function processYear(obs, grids) {
+  const { coldCount, heatCount, dataCount } = grids;
+  // Per-hour min/max temperature for this year's observations
+  const minT = new Float32Array(366 * 24).fill(Infinity);
+  const maxT = new Float32Array(366 * 24).fill(-Infinity);
+  const hasD = new Uint8Array(366 * 24);
+
+  for (const { doy, hour, tmpf } of obs) {
+    const idx = doy * 24 + hour;
+    hasD[idx] = 1;
+    if (tmpf < minT[idx]) minT[idx] = tmpf;
+    if (tmpf > maxT[idx]) maxT[idx] = tmpf;
+  }
+
+  for (let d = 0; d < 366; d++) {
+    for (let h = 0; h < 24; h++) {
+      const idx = d * 24 + h;
+      if (hasD[idx]) {
+        dataCount[d][h]++;
+        // Cold: was minimum temp ≤ threshold?
+        COLD_THRESHOLDS.forEach((t, i) => { if (minT[idx] <= t) coldCount[i][d][h]++; });
+        // Heat: was maximum temp ≥ threshold?
+        HEAT_THRESHOLDS.forEach((t, i) => { if (maxT[idx] >= t) heatCount[i][d][h]++; });
+      }
+    }
+  }
+}
+
+// ── Active-type helpers ──────────────────────────────────────
+function getCount(d, h) {
+  return tempDir === 'cold' ? coldCount[tempIdx][d][h] : heatCount[tempIdx][d][h];
+}
+
+function getSingleHas(doy, h) {
+  const idx = doy * 24 + h;
+  if (tempDir === 'cold') {
+    const t = singleMinGrid[idx];
+    return (!isNaN(t) && t <= COLD_THRESHOLDS[tempIdx]) ? 1 : 0;
+  } else {
+    const t = singleMaxGrid[idx];
+    return (!isNaN(t) && t >= HEAT_THRESHOLDS[tempIdx]) ? 1 : 0;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CANVAS SETUP
+// ═══════════════════════════════════════════════════════════════
+const canvas = document.getElementById('heatmap-canvas');
+const ctx    = canvas.getContext('2d');
+let dpr = window.devicePixelRatio || 1;
+
+function setupCanvas(expW, expH) {
+  const holder = document.getElementById('canvas-holder');
+  const W = expW || holder.clientWidth;
+  const H = expH || Math.max(192, holder.clientHeight);
+  if (!expH) CANVAS_HEIGHT = H;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  canvas.width  = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.scale(dpr, dpr);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RENDER – HEATMAP
+// ═══════════════════════════════════════════════════════════════
+function renderHeatmap() {
+  const W = canvas.width  / dpr;
+  const H = canvas.height / dpr;
+  const cellW = W / 366;
+  const cellH = H / 24;
+  const pw = Math.round(W * dpr);
+  const ph = Math.round(H * dpr);
+
+  const imgData = ctx.createImageData(pw, ph);
+  const data    = imgData.data;
+  const dir     = tempDir;
+
+  // Determine the color-scale ceiling. In climatology mode with auto-scale on,
+  // stretch the gradient to the actual max probability in this view so rare
+  // extremes (e.g. ≥110°F) don't collapse into near-black. Fixed 0–100% otherwise.
+  let scaleMax = 1.0;
+  const min = Math.ceil(TOTAL_YEARS / 3);
+  if (mode === 'climatology') {
+    if (autoScale) {
+      let maxP = 0;
+      for (let doy = 0; doy < 366; doy++) {
+        for (let h = 0; h < 24; h++) {
+          if (dataCount[doy][h] >= min) {
+            const p = getCount(doy, h) / dataCount[doy][h];
+            if (p > maxP) maxP = p;
+          }
+        }
+      }
+      scaleMax = maxP > 0 ? maxP : 1.0;
+    }
+    currentMaxProb = scaleMax;
+  }
+
+  for (let doy = 0; doy < 366; doy++) {
+    const x0 = Math.round(doy       * cellW * dpr);
+    const x1 = Math.round((doy + 1) * cellW * dpr);
+
+    for (let h = 0; h < 24; h++) {
+      const y0 = Math.round(h       * cellH * dpr);
+      const y1 = Math.round((h + 1) * cellH * dpr);
+
+      let r, g, b;
+      if (mode === 'climatology') {
+        const dc   = dataCount[doy][h];
+        const prob = (dc >= min) ? getCount(doy, h) / dc : 0;
+        const t    = scaleMax > 0 ? prob / scaleMax : 0;
+        [r, g, b] = probToRGB(t, dir);
+      } else {
+        if (getSingleHas(doy, h)) { [r, g, b] = SINGLE_COLOR[dir]; }
+        else                      { [r, g, b] = [5, 8, 16]; }
+      }
+
+      for (let py = y0; py < y1 && py < ph; py++) {
+        for (let px = x0; px < x1 && px < pw; px++) {
+          const i = (py * pw + px) * 4;
+          data[i] = r; data[i+1] = g; data[i+2] = b; data[i+3] = 255;
+        }
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+
+  // Month dividers
+  ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1;
+  for (let m = 1; m < 12; m++) {
+    const x = Math.round(MONTH_START_DOY[m] * cellW) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  // Noon divider
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  const noonY = Math.round(12 * cellH) + 0.5;
+  ctx.beginPath(); ctx.moveTo(0, noonY); ctx.lineTo(W, noonY); ctx.stroke();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RENDER – LEGEND
+// ═══════════════════════════════════════════════════════════════
+function renderLegend() {
+  const lc = document.getElementById('legend-canvas');
+  const lx = lc.getContext('2d');
+  const W  = lc.width, H = lc.height;
+  lx.clearRect(0, 0, W, H);
+
+  if (mode === 'climatology') {
+    const grad = lx.createLinearGradient(0, 0, W, 0);
+    for (const s of COLOR_STOPS[tempDir]) {
+      const [r, g, b] = lerpColor(s.t, tempDir);
+      grad.addColorStop(s.t, `rgb(${r},${g},${b})`);
+    }
+    lx.fillStyle = grad;
+    lx.fillRect(0, 0, W, H);
+    document.getElementById('legend-lo').textContent = '0%';
+    const hiPct = autoScale ? currentMaxProb * 100 : 100;
+    document.getElementById('legend-hi').textContent = formatPct(hiPct) + '%';
+  } else {
+    lx.fillStyle = rgb(5, 8, 16);
+    lx.fillRect(0, 0, W / 2, H);
+    const [r, g, b] = SINGLE_COLOR[tempDir];
+    lx.fillStyle = rgb(r, g, b);
+    lx.fillRect(W / 2, 0, W / 2, H);
+    document.getElementById('legend-lo').textContent = 'None';
+    document.getElementById('legend-hi').textContent = tempDir === 'cold'
+      ? COLD_LABELS[tempIdx] : HEAT_LABELS[tempIdx];
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RENDER – HOUR & MONTH LABELS
+// ═══════════════════════════════════════════════════════════════
+function renderHourLabels() {
+  const container = document.getElementById('hour-labels');
+  while (container.children.length > 1) container.removeChild(container.lastChild);
+  const cellH = CANVAS_HEIGHT / 24;
+  for (let h = 0; h < 24; h++) {
+    const el = document.createElement('div');
+    el.className    = 'hour-label';
+    el.style.height = cellH + 'px';
+    el.textContent  = h === 0 ? 'Midnight' : h === 12 ? 'Noon' : h < 12 ? h : h - 12;
+    container.appendChild(el);
+  }
+}
+
+function renderMonthLabels() {
+  const bar   = document.getElementById('month-label-bar');
+  bar.innerHTML = '';
+  const W     = document.getElementById('canvas-area').clientWidth;
+  const cellW = W / 366;
+  for (let m = 0; m < 12; m++) {
+    const s   = MONTH_START_DOY[m];
+    const e   = m < 11 ? MONTH_START_DOY[m + 1] : 366;
+    const mid = (s + e) / 2;
+    const el  = document.createElement('div');
+    el.className   = 'month-label';
+    el.textContent = MONTHS_SHORT[m];
+    el.style.left  = (mid * cellW) + 'px';
+    bar.appendChild(el);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STATS
+// ═══════════════════════════════════════════════════════════════
+function activeLabel() {
+  return tempDir === 'cold' ? COLD_LABELS[tempIdx] : HEAT_LABELS[tempIdx];
+}
+
+function updateStats() {
+  const lbl = activeLabel();
+
+  if (mode === 'climatology' && coldCount) {
+    document.getElementById('sv-period').textContent = `${CLIMO_START}–${CLIMO_END}`;
+    document.getElementById('sl-period').textContent = 'Period';
+    document.getElementById('sl-annual').textContent = `Avg Hrs ${lbl} / Yr`;
+
+    // Peak month
+    const monthAvg = MONTHS_SHORT.map((_, m) => {
+      const s = MONTH_START_DOY[m];
+      const e = m < 11 ? MONTH_START_DOY[m + 1] : 366;
+      let sum = 0, n = 0;
+      for (let d = s; d < e; d++)
+        for (let h = 0; h < 24; h++)
+          if (dataCount[d][h] > 2) { sum += getCount(d, h) / dataCount[d][h]; n++; }
+      return n ? sum / n : 0;
+    });
+    const peakM = monthAvg.indexOf(Math.max(...monthAvg));
+    document.getElementById('sv-month').textContent = MONTHS_FULL[peakM];
+
+    // Peak hour
+    const hourAvg = Array.from({ length: 24 }, (_, h) => {
+      let sum = 0, n = 0;
+      for (let d = 0; d < 366; d++)
+        if (dataCount[d][h] > 2) { sum += getCount(d, h) / dataCount[d][h]; n++; }
+      return n ? sum / n : 0;
+    });
+    const peakH = hourAvg.indexOf(Math.max(...hourAvg));
+    document.getElementById('sv-hour').textContent = fmtHour(peakH);
+
+    // Avg hours per year
+    let total = 0;
+    for (let d = 0; d < 366; d++)
+      for (let h = 0; h < 24; h++)
+        total += getCount(d, h);
+    document.getElementById('sv-annual').textContent = (total / TOTAL_YEARS).toFixed(1);
+
+  } else if (mode === 'single' && singleMinGrid) {
+    document.getElementById('sv-period').textContent = currentYear;
+    document.getElementById('sl-period').textContent = 'Year';
+    document.getElementById('sl-annual').textContent = `Total Hrs ${lbl}`;
+
+    let total = 0;
+    for (let d = 0; d < 366; d++)
+      for (let h = 0; h < 24; h++)
+        if (getSingleHas(d, h)) total++;
+    document.getElementById('sv-annual').textContent = total;
+
+    const byMonth = Array(12).fill(0);
+    for (let d = 0; d < 366; d++) {
+      const { m } = doyToMonthDay(d);
+      for (let h = 0; h < 24; h++) if (getSingleHas(d, h)) byMonth[m]++;
+    }
+    const peakM = byMonth.indexOf(Math.max(...byMonth));
+    document.getElementById('sv-month').textContent = byMonth[peakM] ? MONTHS_FULL[peakM] : '–';
+
+    const byHour = Array(24).fill(0);
+    for (let d = 0; d < 366; d++)
+      for (let h = 0; h < 24; h++)
+        if (getSingleHas(d, h)) byHour[h]++;
+    const peakH = byHour.indexOf(Math.max(...byHour));
+    document.getElementById('sv-hour').textContent = byHour[peakH] ? fmtHour(peakH) : '–';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOADING UI
+// ═══════════════════════════════════════════════════════════════
+let totalObsParsed = 0;
+
+function showLoading(txt) {
+  document.getElementById('loading-overlay').style.display = 'flex';
+  document.getElementById('loading-text').textContent = txt;
+  document.getElementById('progress-fill').style.width = '0%';
+  document.getElementById('error-text').style.display = 'none';
+  const ctr = document.getElementById('obs-counter');
+  if (ctr) ctr.textContent = '';
+  totalObsParsed = 0;
+}
+
+function setProgress(pct, txt) {
+  document.getElementById('progress-fill').style.width = pct + '%';
+  if (txt) document.getElementById('loading-text').textContent = txt;
+  const ctr = document.getElementById('obs-counter');
+  if (ctr && totalObsParsed > 0)
+    ctr.textContent = `${totalObsParsed.toLocaleString()} temperature observations parsed`;
+}
+
+function hideLoading() { document.getElementById('loading-overlay').style.display = 'none'; }
+
+function showError(msg) {
+  document.getElementById('loading-text').textContent = 'Failed to load data.';
+  const et = document.getElementById('error-text');
+  et.textContent = msg; et.style.display = 'block';
+  setTimeout(hideLoading, 3000);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// TOOLTIP
+// ═══════════════════════════════════════════════════════════════
+const tooltip = document.getElementById('tooltip');
+
+canvas.addEventListener('mousemove', (e) => {
+  if (!coldCount && mode === 'climatology') { tooltip.style.display = 'none'; return; }
+  if (mode === 'single' && !singleMinGrid)  { tooltip.style.display = 'none'; return; }
+
+  const rect = canvas.getBoundingClientRect();
+  const doy  = Math.min(365, Math.max(0, Math.floor((e.clientX - rect.left) / rect.width  * 366)));
+  const h    = Math.min(23,  Math.max(0, Math.floor((e.clientY - rect.top)  / rect.height * 24)));
+
+  const { m, day } = doyToMonthDay(doy);
+  document.getElementById('tt-date').textContent = `${MONTHS_FULL[m]} ${day}  ·  ${fmtHour(h)}`;
+
+  const val = document.getElementById('tt-value');
+  const det = document.getElementById('tt-detail');
+  val.className = 'tt-value';
+
+  if (mode === 'climatology') {
+    const dc  = dataCount[doy][h];
+    const min = Math.ceil(TOTAL_YEARS / 3);
+    if (dc < min) {
+      val.textContent = '–';
+      det.textContent = 'Insufficient data';
+    } else {
+      const cnt = getCount(doy, h);
+      val.textContent = (cnt / dc * 100).toFixed(1) + '%';
+      det.textContent = `${cnt} of ${dc} years — temp ${activeLabel()} this hour`;
+    }
+  } else {
+    const has = getSingleHas(doy, h);
+    val.textContent = has ? activeLabel() : 'Not reached';
+    val.classList.add(has ? 'has-thresh' : 'no-thresh');
+    // Show actual temp if available
+    const idx  = doy * 24 + h;
+    const minT = singleMinGrid[idx];
+    const maxT = singleMaxGrid[idx];
+    if (!isNaN(minT)) {
+      det.textContent = has
+        ? `${tempDir === 'cold' ? minT.toFixed(0) : maxT.toFixed(0)}°F observed`
+        : `${tempDir === 'cold' ? minT.toFixed(0) : maxT.toFixed(0)}°F — threshold not reached`;
+    } else {
+      det.textContent = 'No data';
+    }
+  }
+
+  tooltip.style.display = 'block';
+  const TW = 230, TH = 95;
+  let tx = e.clientX + 16;
+  let ty = e.clientY - 10;
+  if (tx + TW > window.innerWidth  - 10) tx = e.clientX - TW - 12;
+  if (ty + TH > window.innerHeight - 10) ty = window.innerHeight - TH - 10;
+  tooltip.style.left = tx + 'px';
+  tooltip.style.top  = ty + 'px';
+});
+canvas.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+
+// ═══════════════════════════════════════════════════════════════
+// LOAD – CLIMATOLOGY
+// ═══════════════════════════════════════════════════════════════
+async function loadClimatology() {
+  const st = activeStation();
+  const requestStationId = activeStationId;
+  const myToken = ++loadToken;
+
+  document.getElementById('title-station').textContent = st.label;
+  document.getElementById('title-period').textContent  = `${CLIMO_START}–${CLIMO_END}`;
+  document.getElementById('footer-tz').textContent     = `${st.tzLabel} Local Time`;
+
+  if (!climoCache.has(requestStationId) && await HourlyArchive.station(requestStationId).catch(() => null)) {
+    const g = initGrids();
+    showLoading(`Loading ${CLIMO_START}–${CLIMO_END}…`);
+    let ok = true;
+    for (let y = CLIMO_START; y <= CLIMO_END && ok; y++) {
+      const obs = await archiveObs(y, requestStationId);
+      if (myToken !== loadToken) return;
+      if (obs) processYear(obs, g); else ok = await HourlyArchive.lstYear(requestStationId, y).then(L => !L).catch(() => false);   // a year the archive has no record for (e.g. a station gap) is not a failure
+      setProgress(Math.round(100 * (y - CLIMO_START + 1) / TOTAL_YEARS), `Loading ${CLIMO_START}–${CLIMO_END}… ${y - CLIMO_START + 1} of ${TOTAL_YEARS} years`);
+    }
+    if (ok) {
+      const c = {}; for (const k in g) c[k] = g[k];
+      climoCache.set(requestStationId, c);
+      hideLoading();
+    }
+  }
+  if (!climoCache.has(requestStationId)) {
+    const saved = await IEMClimo.cacheGet(CLIMO_TOOL, requestStationId, CLIMO_START, CLIMO_END);
+    if (myToken !== loadToken) return;
+    if (saved) { climoCache.set(requestStationId, saved); hideLoading(); }
+  }
+  if (climoCache.has(requestStationId)) {
+    const c = climoCache.get(requestStationId);
+    coldCount = c.coldCount; heatCount = c.heatCount; dataCount = c.dataCount;
+    renderHeatmap(); renderLegend(); updateStats();
+    return;
+  }
+
+  // Request-local grids so a slower/older request can't clobber a newer one.
+  const reqGrids = initGrids();
+  showLoading(`Fetching ${CLIMO_START}–${CLIMO_END} from IEM…`);
+
+  try {
+    const csv = await IEMClimo.fetchRangeChunked(fetchRangeCSV, CLIMO_START, CLIMO_END, {
+      isStale: () => myToken !== loadToken,
+      onProgress: (done, total) => setProgress(Math.round(55 * done / total),
+        `Fetching ${CLIMO_START}–${CLIMO_END} from IEM… ${done} of ${total} years`),
+    });
+    if (csv === null) return; // superseded while fetching
+    if (myToken !== loadToken) return; // superseded by a later station switch
+    setProgress(55, 'Parsing temperature observations…');
+    await sleep(30);
+    if (myToken !== loadToken) return;
+    const byYear = parseIEM(csv);
+    // Count total observations
+    for (const obs of byYear.values()) totalObsParsed += obs.length;
+    setProgress(80, 'Aggregating by year…');
+    await sleep(30);
+    if (myToken !== loadToken) return;
+    for (const obs of byYear.values()) processYear(obs, reqGrids);
+
+    climoCache.set(requestStationId, {
+      coldCount: reqGrids.coldCount.map(arr => arr.map(r => Int16Array.from(r))),
+      heatCount: reqGrids.heatCount.map(arr => arr.map(r => Int16Array.from(r))),
+      dataCount: reqGrids.dataCount.map(r => Int16Array.from(r)),
+    });
+    IEMClimo.cacheSet(CLIMO_TOOL, requestStationId, CLIMO_START, CLIMO_END, climoCache.get(requestStationId));
+
+    if (myToken !== loadToken) return; // abandoned while we were caching
+    coldCount = reqGrids.coldCount; heatCount = reqGrids.heatCount; dataCount = reqGrids.dataCount;
+    setProgress(100);
+    hideLoading();
+  } catch (e) {
+    if (myToken !== loadToken) return; // ignore errors from abandoned requests
+    showError(`Failed to load: ${e.message}`);
+    console.error('Climatology load failed:', e);
+    return;
+  }
+
+  renderHeatmap(); renderLegend(); updateStats();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOAD – SINGLE YEAR
+// ═══════════════════════════════════════════════════════════════
+async function loadSingleYear(year) {
+  const st = activeStation();
+  document.getElementById('title-station').textContent = st.label;
+  document.getElementById('title-period').textContent  = year;
+  document.getElementById('footer-tz').textContent     = `${st.tzLabel} Local Time`;
+  showLoading(`Loading ${year} data…`);
+
+  try {
+    let obs = await archiveObs(year);
+    if (!obs) {
+      const csv = await IEMClimo.fetchRangeChunked(fetchRangeCSV, year, year);
+      const byYear = parseIEM(csv);
+      obs = byYear.get(year) || [];
+    }
+
+    const INF = Infinity;
+    singleMinGrid = new Float32Array(366 * 24).fill(INF);
+    singleMaxGrid = new Float32Array(366 * 24).fill(-INF);
+
+    for (const { doy, hour, tmpf } of obs) {
+      const idx = doy * 24 + hour;
+      if (tmpf < singleMinGrid[idx]) singleMinGrid[idx] = tmpf;
+      if (tmpf > singleMaxGrid[idx]) singleMaxGrid[idx] = tmpf;
+    }
+    // Replace Infinity with NaN for missing-data detection
+    for (let i = 0; i < singleMinGrid.length; i++) {
+      if (singleMinGrid[i] === INF)  singleMinGrid[i] = NaN;
+      if (singleMaxGrid[i] === -INF) singleMaxGrid[i] = NaN;
+    }
+
+    hideLoading();
+    renderHeatmap(); renderLegend(); updateStats();
+  } catch (err) {
+    showError(err.message);
+    console.error(err);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MODE / THRESHOLD / NAV
+// ═══════════════════════════════════════════════════════════════
+function setMode(m) {
+  mode = m;
+  document.getElementById('tab-climo').classList.toggle('active', m === 'climatology');
+  document.getElementById('tab-single').classList.toggle('active', m === 'single');
+
+  const showYear = m === 'single';
+  document.getElementById('ctrl-label').style.display  = showYear ? 'inline' : 'none';
+  document.getElementById('year-select').style.display = showYear ? 'inline' : 'none';
+  document.getElementById('auto-scale-toggle-wrap').style.display = m === 'climatology' ? 'flex' : 'none';
+
+  if (m === 'climatology') loadClimatology();
+  else {
+    currentYear = parseInt(document.getElementById('year-select').value);
+    loadSingleYear(currentYear);
+  }
+}
+
+function setThresh(dir, idx) {
+  tempDir = dir;
+  tempIdx = idx;
+
+  // Update CSS glow variable
+  document.documentElement.style.setProperty('--type-glow', THRESH_GLOW[dir][idx]);
+
+  // Update all button states (cold + heat lists can have different lengths)
+  for (let i = 0; i < COLD_THRESHOLDS.length; i++) {
+    document.getElementById('thresh-c' + i).className =
+      'thresh-btn' + (dir === 'cold' && i === idx ? ' thresh-active-cold' : '');
+  }
+  for (let i = 0; i < HEAT_THRESHOLDS.length; i++) {
+    document.getElementById('thresh-h' + i).className =
+      'thresh-btn' + (dir === 'heat' && i === idx ? ' thresh-active-heat' : '');
+  }
+
+  document.getElementById('card-thresh').textContent = activeLabel();
+  renderHeatmap();
+  renderLegend();
+  updateStats();
+}
+
+function toggleAutoScale() {
+  autoScale = document.getElementById('auto-scale-toggle').checked;
+  if (mode === 'climatology' && coldCount) {
+    renderHeatmap();
+    renderLegend();
+  }
+}
+
+function onYearChange() {
+  currentYear  = parseInt(document.getElementById('year-select').value);
+  singleMinGrid = null; singleMaxGrid = null;
+  loadSingleYear(currentYear);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STATION SEARCH / NEAR-ME — same finder as the Smoke heatmap
+// ═══════════════════════════════════════════════════════════════
+let ddIdx = -1;
+
+function haversineMiles(lat1,lon1,lat2,lon2){
+  const R=3958.8,toRad=d=>d*Math.PI/180;
+  const dLat=toRad(lat2-lat1),dLon=toRad(lon2-lon1);
+  const a=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+  return R*2*Math.asin(Math.sqrt(a));
+}
+
+function selectStation(id) {
+  activeStationId = id;
+  document.getElementById('station-search').value = '';
+  document.getElementById('station-dd').classList.remove('open');
+  singleMinGrid = null; singleMaxGrid = null;
+  coldCount = null; heatCount = null; dataCount = null;
+  if (mode === 'climatology') loadClimatology();
+  else loadSingleYear(currentYear);
+}
+
+// "Near Me": rank the roster by distance and offer the closest in the dropdown.
+function findNearestStation(){
+  const btn=document.getElementById('locate-btn');
+  if(!navigator.geolocation){alert('Geolocation is not supported by this browser.');return;}
+  const orig=btn.innerHTML;btn.classList.add('loading');btn.innerHTML='&#8987; Locating…';
+  navigator.geolocation.getCurrentPosition(pos=>{
+    btn.classList.remove('loading');btn.innerHTML=orig;
+    const{latitude:lat,longitude:lon}=pos.coords;
+    const ranked=Object.values(STATIONS).map(s=>({s,dist:haversineMiles(lat,lon,s.lat,s.lon)})).sort((a,b)=>a.dist-b.dist).slice(0,8);
+    document.getElementById('station-search').value='';
+    renderDD(ranked.map(r=>r.s),ranked.map(r=>r.dist));
+  },err=>{
+    btn.classList.remove('loading');btn.innerHTML=orig;
+    alert('Could not get your location: '+(err&&err.message?err.message:'permission denied or unavailable.'));
+  },{enableHighAccuracy:false,timeout:8000,maximumAge:600000});
+}
+
+function initSearch(){
+  const inp=document.getElementById('station-search'),dd=document.getElementById('station-dd');
+  const all=Object.values(STATIONS);
+  inp.addEventListener('input',()=>{
+    ddIdx=-1;const q=inp.value.trim().toLowerCase();
+    if(!q){dd.classList.remove('open');return;}
+    renderDD(all.filter(s=>s.id.toLowerCase().startsWith(q)||s.id.slice(1).toLowerCase().startsWith(q)||
+                           s.name.toLowerCase().includes(q)||s.st.toLowerCase()===q).slice(0,18));
+  });
+  inp.addEventListener('keydown',e=>{
+    const items=dd.querySelectorAll('.d-item');
+    if(e.key==='ArrowDown'){e.preventDefault();ddIdx=Math.min(ddIdx+1,items.length-1);highlightDD(items);}
+    else if(e.key==='ArrowUp'){e.preventDefault();ddIdx=Math.max(ddIdx-1,0);highlightDD(items);}
+    else if(e.key==='Enter'){e.preventDefault();if(ddIdx>=0&&items[ddIdx])items[ddIdx].click();}
+    else if(e.key==='Escape'){dd.classList.remove('open');}
+  });
+  document.addEventListener('click',e=>{if(!document.getElementById('station-finder').contains(e.target))dd.classList.remove('open');});
+}
+function highlightDD(items){items.forEach((el,i)=>{el.classList.toggle('hi',i===ddIdx);if(i===ddIdx)el.scrollIntoView({block:'nearest'});});}
+function renderDD(matches,dists){
+  const dd=document.getElementById('station-dd');
+  if(!matches.length){dd.classList.remove('open');return;}
+  dd.innerHTML=matches.map((s,i)=>`<div class="d-item"><span class="d-id">${s.id}</span><span class="d-name">${s.name}</span>${dists?`<span class="d-dist">${dists[i].toFixed(0)}mi</span>`:''}<span class="d-st">${s.st}</span></div>`).join('');
+  dd.querySelectorAll('.d-item').forEach((el,i)=>el.addEventListener('click',()=>selectStation(matches[i].id)));
+  dd.classList.add('open');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOWNLOAD PNG
+// ═══════════════════════════════════════════════════════════════
+function downloadPNG() {
+  const st       = activeStation();
+  const period   = mode === 'single' ? String(currentYear) : `${CLIMO_START}–${CLIMO_END}`;
+  const lbl      = activeLabel();
+  const subtitle = mode === 'climatology'
+    ? `Probability of hourly temperature ${lbl} by hour and day of year  ·  ${CLIMO_START}–${CLIMO_END}`
+    : `Hours with temperature ${lbl}  ·  ${currentYear}`;
+
+  const EXPORT_SCALE = 3;
+  const origDpr = dpr;
+  dpr = EXPORT_SCALE;
+  setupCanvas(EXPORT_W, EXPORT_H);
+  renderHeatmap();
+
+  const cw = canvas.width  / dpr;
+  const ch = canvas.height / dpr;
+  const PAD = 24, HDR = 86, FTR = 28, MONTH_H = 22;
+  const ow = cw + PAD * 2;
+  const oh = HDR + MONTH_H + ch + FTR;
+
+  const off = document.createElement('canvas');
+  off.width  = ow * EXPORT_SCALE; off.height = oh * EXPORT_SCALE;
+  const oc = off.getContext('2d');
+  oc.scale(EXPORT_SCALE, EXPORT_SCALE);
+
+  oc.fillStyle = '#1E2320';
+  oc.fillRect(0, 0, ow, oh);
+
+  // Accent bar
+  oc.fillStyle = THRESH_GLOW[tempDir][tempIdx];
+  oc.fillRect(0, 0, ow, 3);
+
+  oc.fillStyle = '#E8E4D9';
+  oc.font = 'bold 20px "Zilla Slab", serif';
+  oc.fillText(`${st.label}  ·  Temperature Threshold Heatmap  ·  ${period}`, PAD, 28);
+
+  oc.fillStyle = '#A6A499';
+  oc.font = '14px "Public Sans", sans-serif';
+  oc.fillText(subtitle, PAD, 48);
+
+  if (mode === 'climatology' && coldCount) {
+    const peak = document.getElementById('sv-month').textContent;
+    const hr   = document.getElementById('sv-hour').textContent;
+    const avg  = document.getElementById('sv-annual').textContent;
+    oc.fillStyle = THRESH_GLOW[tempDir][tempIdx];
+    oc.font = 'bold 13px "Courier Prime", monospace';
+    oc.fillText(`Peak month: ${peak}   Peak hour: ${hr}   Avg hrs/yr: ${avg}`, PAD, 68);
+  }
+
+  oc.fillStyle = '#948F82';
+  oc.font = '13px "Courier Prime", monospace';
+  oc.textAlign = 'right';
+  oc.fillText('contextclimate.io', ow - PAD, 28);
+  oc.textAlign = 'left';
+
+  // Color legend bar
+  const lc  = document.getElementById('legend-canvas');
+  const loT = document.getElementById('legend-lo').textContent;
+  const hiT = document.getElementById('legend-hi').textContent;
+  oc.font = '11px "Courier Prime", monospace';
+  oc.textBaseline = 'middle';
+  const loW  = oc.measureText(loT).width + 4;
+  const hiW  = oc.measureText(hiT).width;
+  const barW = ow - PAD * 2 - loW - hiW - 12;
+  oc.fillStyle = '#948F82';
+  oc.fillText(loT, PAD, 79);
+  oc.drawImage(lc, PAD + loW, 74, barW, 8);
+  oc.strokeStyle = 'rgba(232,228,217,0.14)';
+  oc.lineWidth = 0.5;
+  oc.strokeRect(PAD + loW, 74, barW, 8);
+  oc.fillText(hiT, PAD + loW + barW + 4, 79);
+  oc.textBaseline = 'alphabetic';
+
+  // Month labels strip
+  oc.fillStyle = '#948F82';
+  oc.font = '12px "Courier Prime", monospace';
+  oc.textAlign = 'center';
+  const cellW = cw / 366;
+  for (let m = 0; m < 12; m++) {
+    const s   = MONTH_START_DOY[m];
+    const e   = m < 11 ? MONTH_START_DOY[m + 1] : 366;
+    const mid = (s + e - 1) / 2;
+    oc.fillText(MONTHS_SHORT[m], PAD + mid * cellW, HDR + MONTH_H - 6);
+  }
+  oc.textAlign = 'left';
+
+  oc.drawImage(canvas, PAD, HDR + MONTH_H, cw, ch);
+
+  dpr = origDpr;
+  setupCanvas();
+  renderHeatmap();
+
+  oc.fillStyle = '#948F82';
+  oc.font = '12px "Courier Prime", monospace';
+  oc.fillText(`${st.tzLabel} Local Time  ·  Data: IEM ASOS hourly  ·  contextclimate.io`, PAD, HDR + MONTH_H + ch + 18);
+
+  oc.fillStyle = THRESH_GLOW[tempDir][tempIdx];
+  oc.fillRect(0, oh - 2, ow, 2);
+
+  const dlbl  = tempDir === 'cold' ? 'cold' : 'heat';
+  const tlbl  = tempDir === 'cold' ? COLD_THRESHOLDS[tempIdx] : HEAT_THRESHOLDS[tempIdx];
+  const link  = document.createElement('a');
+  link.download = `temp-heatmap-${activeStationId}-${dlbl}${tlbl}-${period}.png`;
+  link.href = off.toDataURL('image/png');
+  link.click();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UTIL + INIT
+// ═══════════════════════════════════════════════════════════════
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function init() {
+  // The archive gains the year that just ended each January (its Jan 6 update); until then the climatology stops a year earlier.
+  try { const t = await HourlyArchive.through(); if (t >= CLIMO_START && t < CLIMO_END) { CLIMO_END = t; TOTAL_YEARS = CLIMO_END - CLIMO_START + 1; } } catch (e) {}
+  currentYear = CLIMO_END;
+  const sel = document.getElementById('year-select');
+  for (let y = CLIMO_END; y >= CLIMO_START; y--) {
+    const opt = document.createElement('option');
+    opt.value = y; opt.textContent = y;
+    sel.appendChild(opt);
+  }
+  sel.value = currentYear;
+
+  // Set initial glow
+  document.documentElement.style.setProperty('--type-glow', THRESH_GLOW[tempDir][tempIdx]);
+
+  initSearch();
+  { const q = (new URLSearchParams(location.search).get('st') || '').toUpperCase(); if (STATIONS[q]) activeStationId = q; }   // ?st= from other tools
+
+  requestAnimationFrame(() => {
+    setupCanvas();
+    renderHourLabels();
+    renderMonthLabels();
+    renderLegend();
+    loadClimatology();
+  });
+
+  const relayout = () => {
+    dpr = window.devicePixelRatio || 1;
+    setupCanvas();
+    renderHourLabels();
+    renderMonthLabels();
+    const hasData = (mode === 'climatology' && coldCount) ||
+                    (mode === 'single' && singleMinGrid);
+    if (hasData) renderHeatmap();
+  };
+  window.addEventListener('resize', relayout);
+  if (window.ResizeObserver) new ResizeObserver(relayout).observe(document.getElementById('canvas-holder'));
+}
+
+init();
+</script>
+</body>
+</html>
