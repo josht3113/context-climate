@@ -68,6 +68,13 @@
 .xmenu button:hover { background: rgba(60,163,174,0.16); }
 .xmenu hr { border: 0; border-top: 1px solid var(--color-border); margin: 4px 2px; }
 body.capturing .cc-app { pointer-events: none; }
+.dir-panel { width: min(400px, calc(100% - 24px)); }
+.dir-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.dir-h b { font-family: var(--font-display); font-size: 19px; color: var(--color-text-primary); }
+.dir-h .cc-btn { padding: 5px 10px; font-size: 13px; }
+.dir-panel ol { margin: 0; padding-left: 22px; }
+.dir-panel li { font-size: 16px; line-height: 1.4; color: var(--color-text-primary); padding: 4px 0; }
+.dir-panel li::marker { font-family: var(--font-mono); font-weight: 700; color: var(--tool-accent); }
 .src-panel { position: absolute; right: 12px; top: 54px; z-index: 20; width: min(460px, calc(100% - 24px)); max-height: 72%; overflow: auto; background: var(--color-surface); border: 1px solid var(--color-border-hover); border-radius: var(--radius-lg); padding: 12px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
 .src-panel .cc-card-src { margin: 0; border: 0; padding: 0; font-size: 14px; line-height: 1.45; color: var(--color-text-primary); }
 .cc-app-main { --cc-card-width: 324px; }
@@ -89,11 +96,16 @@ body.capturing .cc-app { pointer-events: none; }
     <div class="cc-segmented top-tabs" id="tabSeg"><button class="cc-segmented-btn is-active" data-tab="wind">Wind</button><button class="cc-segmented-btn" data-tab="surge">Storm surge</button><button class="cc-segmented-btn" data-tab="rain">Rain</button></div>
     <div class="cc-app-spacer"></div>
     <span class="xstat" id="expStatus" aria-live="polite"></span>
+    <button class="cc-btn" id="bDir" aria-expanded="false">Directions</button>
     <button class="cc-btn" id="bSrc" aria-expanded="false">Method and sources</button>
     <div class="xwrap">
       <button class="xbtn" id="xbtn" aria-haspopup="true" aria-expanded="false">&#8681; Export</button>
       <div class="xmenu" id="xmenu"></div>
     </div>
+  </div>
+  <div class="src-panel dir-panel" id="dirPanel" hidden>
+    <div class="dir-h"><b id="dirTitle">Directions</b><button class="cc-btn" id="dirClose" aria-label="Close directions">Close</button></div>
+    <ol id="dirList"></ol>
   </div>
   <div class="src-panel" id="srcPanel" hidden>
     <div class="cc-card-src" id="srcWind">Sustained wind is the storm's 1-minute wind over open water, as in the Saffir-Simpson scale. Peak gust on land = 1.1 × that (ASCE 7 Table C26.5-2). Forces: wind pressure at the peak gust, 15 ft up over open ground, with ASCE 7 building coefficients: upwind wall +0.8, roof −0.9 to −0.3 from the upwind edge back, inside air +0.18 closed and +0.55 after a window or door fails. House 52 × 28 ft, roof 12 lb/ft². Damage: gust speeds for each degree of damage (roof covering and gutters, glass, roof deck with garage door, porch and chimney, roof frame, walls) in the Enhanced Fujita scale indicators for wood-frame houses, hardwood and softwood trees and wood utility poles (Texas Tech, 2006). Each home falls somewhere in the published range; the single house sits toward the sturdy end. Real damage also depends on how long the wind lasts, flying debris and how a house was built.</div>
@@ -1153,7 +1165,7 @@ for (const [id, key] of [['rvR', 'v'], ['rU', 'U'], ['rW', 'W'], ['rR', 'rate']]
 $('rGround').addEventListener('click', e => { const k = +e.target.dataset.cn; if (k) { RG.cn = k; rainSet(true); } });
 $('rPlay').addEventListener('click', () => { if (!RG.playing && (RG.tt >= .999 || Math.abs(RG.tt - RS.ip / (RN - 1)) < .002)) RG.tt = 0; RG.playing = !RG.playing; rainUI(); });
 function setTab(tab) {
-  S.tab = tab; S.playing = false; SG.playing = false; RG.playing = false; parts.length = 0;
+  S.tab = tab; S.playing = false; SG.playing = false; RG.playing = false; parts.length = 0; if (!$('dirPanel').hidden) setTimeout(dirFill, 0);
   for (const b of $('tabSeg').children) b.classList.toggle('is-active', b.dataset.tab === tab);
   $('barWind').hidden = $('cardWind').hidden = $('srcWind').hidden = tab !== 'wind'; $('barSurge').hidden = $('cardSurge').hidden = $('srcSurge').hidden = tab !== 'surge'; $('barRain').hidden = $('cardRain').hidden = $('srcRain').hidden = tab !== 'rain';
   cvS.setAttribute('aria-label', tab === 'wind' ? 'Scene: a house and yard in hurricane wind.' : tab === 'surge' ? 'Scene: cross-section of a barrier island, bay and mainland during storm surge.' : 'Scene: cross-section of a river valley with homes during hurricane rain.');
@@ -1165,7 +1177,28 @@ let sDrag = null;
 cvS.addEventListener('pointerdown', e => { if (S.tab === 'surge' && SG.narrow) { sDrag = [e.clientX, SG.pan]; cvS.setPointerCapture(e.pointerId); } });
 cvS.addEventListener('pointermove', e => { if (sDrag) SG.pan = sDrag[1] - (e.clientX - sDrag[0]) / SG.s; });
 cvS.addEventListener('pointerup', () => { sDrag = null; });
-$('bSrc').addEventListener('click', () => { const pn = $('srcPanel'); pn.hidden = !pn.hidden; $('bSrc').setAttribute('aria-expanded', String(!pn.hidden)); $('bSrc').classList.toggle('is-active', !pn.hidden); });
+
+/* ═════════ DIRECTIONS ═════════
+   Steps only: each line starts with a verb and names a control. A link with ?guide=<id> loads that lesson's steps from
+   guides/hurricane-hazards.json ({ "<id>": { "title", "tab", "steps": [] } }) and opens the panel. */
+const DIRS = {
+  wind: ['Drag the Sustained wind slider slowly from left to right.', 'Watch the arrows, the readouts and the House and yard list as you go.', 'Switch to Neighborhood and sweep the slider again.', 'Choose Storm passage and press Play.', 'Turn on Cutaway, Curve or Sound.'],
+  surge: ['Press Play to watch one storm come ashore.', 'Drag across the chart to stop at any hour.', 'Change one slider at a time: wind, reach, forward speed, shelf or high tide.', 'Compare the ocean, the bay and each home\'s floor on the chart.', 'Switch to Across the shelf.'],
+  rain: ['Press Play to watch the rain arrive and the river respond.', 'Drag across the chart to stop at any hour.', 'Move the wind slider, then the forward speed slider, one at a time.', 'Try Woods, Suburb and City.', 'Read each home\'s water and damage in the table.']
+};
+let lesson = null;
+function dirFill() { const g = lesson && (!lesson.tab || lesson.tab === S.tab) ? lesson : null; $('dirTitle').textContent = g && g.title ? g.title : 'Directions';
+  const ol = $('dirList'); ol.textContent = ''; for (const t of (g ? g.steps : DIRS[S.tab]).slice(0, 8)) { const li = document.createElement('li'); li.textContent = String(t); ol.appendChild(li); } }
+function panelOpen(which, open) { for (const [btn, pn] of [['bDir', 'dirPanel'], ['bSrc', 'srcPanel']]) { const on = btn === which && open; $(pn).hidden = !on; $(btn).setAttribute('aria-expanded', String(on)); $(btn).classList.toggle('is-active', on); } if (which === 'bDir' && open) dirFill(); }
+$('bDir').addEventListener('click', () => panelOpen('bDir', $('dirPanel').hidden));
+$('dirClose').addEventListener('click', () => panelOpen('bDir', false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape') panelOpen(null, false); });
+async function loadGuide(id) {
+  try { const r = await fetch('guides/hurricane-hazards.json', { cache: 'no-cache' }); if (!r.ok) return; const g = (await r.json())[id];
+    if (!g || !Array.isArray(g.steps) || !g.steps.length) return; lesson = { title: g.title, tab: DIRS[g.tab] ? g.tab : null, steps: g.steps };
+    if (lesson.tab && lesson.tab !== S.tab) setTab(lesson.tab); panelOpen('bDir', true); } catch (e) {}
+}
+$('bSrc').addEventListener('click', () => panelOpen('bSrc', $('srcPanel').hidden));
 $('tabSeg').addEventListener('click', e => { const k = e.target.dataset.tab; if (k && k !== S.tab) setTab(k); });
 
 
@@ -1433,6 +1466,7 @@ if (q.get('tab') === 'surge') { setTab('surge'); if (q.get('st') != null) { SG.t
 window.__hw.exp = { exportPNG, exportGIF, exportMP4, compose, cardModel }; window.__hw.capturing = () => capturing;
 window.__hw.RG = RG; window.__hw.rain = () => RS; window.__hw.riverQ = riverQ;
 window.__hw.SG = SG; window.__hw.surge = () => SS;
+if (q.get('guide')) loadGuide(q.get('guide'));
 requestAnimationFrame(frame);
 </script>
 </body>
