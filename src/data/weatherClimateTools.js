@@ -391,8 +391,8 @@ export const WC_SECTIONS = [
       {
         tags:       ['Tropical Cyclones', 'Updates Daily'],
         title:      'Tropical ACE Tracker',
-        description:'Cumulative Accumulated Cyclone Energy for every basin, each season plotted against the whole satellite-era record and against its closest analog seasons.',
-        footerTags: ['All Basins', 'Global', 'ACE', 'Analogs'],
+        description:'Accumulated Cyclone Energy for every basin: this season against the 1991–2020 range and its closest analogs, each season built storm by storm, a daily heatmap of every season since 1966, and global ACE by basin.',
+        footerTags: ['All Basins', 'ACE', 'By Storm', 'ENSO'],
         to:         '/tropical-ace',
         thumb:      '/thumbs/tropical-ace.webp',
       },
