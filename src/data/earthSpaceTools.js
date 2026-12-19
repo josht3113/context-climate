@@ -773,6 +773,15 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Carbon Cycle', 'Real Data'],
+            title:       'The Carbon Cycle',
+            description: 'Watch carbon move between the air, plants, soils, oceans and rocks, follow one atom on its trip, run three million years of volcanoes and weathering, then add fossil fuels and land clearing from 1750 to 2100 and see where the carbon goes.',
+            footerTags:  ['Fast and Slow Cycles', 'Ocean Acidification', 'Carbon Removal'],
+            to:          '/earthandspace/carbon-cycle',
+            thumb:       '/thumbs/carbon-cycle.webp',
+            status:      'live',
+          },
+          {
             tags:        ['Climographs', 'Real Data'],
             title:       'Climographs',
             description: 'Monthly temperature and precipitation normals for 300+ U.S. cities. Compare two climates on the same axes, explore Köppen types and temperature ranges on a map, load contrast pairs for each climate factor, or guess a mystery city from its climograph.',

@@ -141,6 +141,7 @@ import AtmosphereLayers            from './pages/AtmosphereLayers'
 import AtmosphericDensity          from './pages/AtmosphericDensity'
 import SeaLandBreezes              from './pages/SeaLandBreezes'
 import EarthsEnergyBudget          from './pages/EarthsEnergyBudget'
+import CarbonCycle                 from './pages/CarbonCycle'
 import ContactMetamorphism         from './pages/ContactMetamorphism'
 import DopplerShiftChallenge       from './pages/DopplerShiftChallenge'
 import FoucaultPendulum            from './pages/FoucaultPendulum'
@@ -340,6 +341,7 @@ export default function App() {
           <Route path="/earthandspace/atmospheric-density"         element={<AtmosphericDensity />}         />
           <Route path="/earthandspace/sea-land-breezes"            element={<SeaLandBreezes />}             />
           <Route path="/earthandspace/earths-energy-budget"        element={<EarthsEnergyBudget />}         />
+          <Route path="/earthandspace/carbon-cycle"                element={<CarbonCycle />}                />
           <Route path="/earthandspace/station-model-builder"       element={<Navigate to="/ESSRT_18?step=build" replace />} />
           <Route path="/earthandspace/contact-metamorphism"        element={<ContactMetamorphism />}        />
           <Route path="/earthandspace/weathering"                  element={<Weathering />}                 />
