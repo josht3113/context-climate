@@ -42,8 +42,21 @@ def tracks():
     if text is None:
         raise RuntimeError("no SPC actual_tornadoes CSV found")
     log("SPC", url, len(text), "bytes")
+    # tolerate the odd malformed row (e.g. non-numeric event ids) instead of failing the whole file
+    import csv, io, re
+    rows = list(csv.DictReader(io.StringIO(text))); good = []; bad = 0
+    for row in rows:
+        m = re.match(r"\d+", row.get("om", "") or "")
+        row["om"] = m.group() if m else "0"
+        try:
+            int(row["yr"]); int(row["mo"]); int(row["dy"]); int(row["mag"]); int(row["fc"]); float(row["slat"]); float(row["slon"])
+            good.append(row)
+        except Exception:
+            bad += 1
+    log("rows", len(rows), "skipped", bad)
+    buf = io.StringIO(); w = csv.DictWriter(buf, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(good)
     tmp = "/tmp/tornado-tracks.json"
-    ftd.build(text, tmp)
+    ftd.build(buf.getvalue(), tmp)
     new = json.load(open(tmp))
     new["source_file"] = url.rsplit("/", 1)[1]
     dst = "public/tornado-tracks.json"
@@ -51,7 +64,7 @@ def tracks():
     if old.get("records") == new["records"]:
         log("tracks unchanged", new["coverage_end"], new["record_count"]); return
     json.dump(new, open(dst, "w"), separators=(",", ":"))
-    log("tracks written", new["coverage_start"], new["coverage_end"], new["record_count"])
+    log("tracks written", new["coverage_start"], new["coverage_end"], new["record_count"], new["mag_counts"])
 
 
 LAT1, LON0, LAT0, LON1 = 55, -130, 20, -60
