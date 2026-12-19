@@ -100,6 +100,7 @@ import InverseSquareLaw            from './pages/InverseSquareLaw'
 import HurricaneSteering           from './pages/HurricaneSteering'
 import HurricaneClimatology        from './pages/HurricaneClimatology'
 import HurricaneHazards            from './pages/HurricaneHazards'
+import TornadoClimatology          from './pages/TornadoClimatology'
 import SurfaceMap                     from './pages/SurfaceMap'
 import SurfaceAnalysis               from './pages/SurfaceAnalysis'
 import SeafloorSpreading               from './pages/SeafloorSpreading'
@@ -130,7 +131,7 @@ import TemperatureClimatology      from './pages/TemperatureClimatology'
 import DewpointClimatology         from './pages/DewpointClimatology'
 import TornadoTrackExplorer        from './pages/TornadoTrackExplorer'
 import TornadoHistoryNearYou       from './pages/TornadoHistoryNearYou'
-import TornadoClimatology          from './pages/TornadoClimatology'
+import TornadoRecordsTrends        from './pages/TornadoRecordsTrends'
 import OutbreakExplorer            from './pages/OutbreakExplorer'
 import GlobalTemperatureContext    from './pages/GlobalTemperatureContext'
 import GreenhouseGasTracker        from './pages/GreenhouseGasTracker'
@@ -298,6 +299,7 @@ export default function App() {
           <Route path="/earthandspace/hurricane-steering"     element={<HurricaneSteering />}       />
           <Route path="/earthandspace/hurricane-climatology" element={<HurricaneClimatology />}    />
           <Route path="/earthandspace/hurricane-hazards"     element={<HurricaneHazards />}        />
+          <Route path="/earthandspace/tornado-climatology"   element={<TornadoClimatology />}      />
           <Route path="/earthandspace/planetary-retrograde"         element={<PlanetaryRetrograde />}       />
           <Route path="/earthandspace/mission-to-mars"               element={<MissionToMars />}             />
           <Route path="/earthandspace/planet-formation"              element={<PlanetFormation />}           />
@@ -329,7 +331,7 @@ export default function App() {
           <Route path="/earthandspace/hubbles-law-explorer"        element={<HubblesLawExplorer />}        />
           <Route path="/tornado-track-explorer"                    element={<TornadoTrackExplorer />}      />
           <Route path="/tornado-history-near-you"                  element={<TornadoHistoryNearYou />}     />
-          <Route path="/us-tornado-climatology"                    element={<TornadoClimatology />}        />
+          <Route path="/us-tornado-climatology"                    element={<TornadoRecordsTrends />}      />
           <Route path="/tornado-outbreak-explorer"                 element={<OutbreakExplorer />}          />
           <Route path="/global-temperature-context"                element={<GlobalTemperatureContext />}  />
           <Route path="/greenhouse-gas-tracker"                     element={<GreenhouseGasTracker />}       />

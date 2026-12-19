@@ -618,6 +618,15 @@ export const ES_SECTIONS = [
             thumb:       '/thumbs/hurricane-hazards.webp',
             status:      'live',
           },
+          {
+            tags:        ['Tornadoes', 'Climatology'],
+            title:       'Tornado Climatology',
+            description: 'Where tornado days are most common in each month, beside the Gulf moisture and jet stream that set the stage; the hours of day they strike in each region; how rare the strongest tornadoes are; and every year since 1950, track by track.',
+            footerTags:  ['Tornadoes', 'EF Scale', 'Jet Stream', 'Dew Point'],
+            to:          '/earthandspace/tornado-climatology',
+            thumb:       '/thumbs/tornado-climatology.webp',
+            status:      'live',
+          },
         ],
       },
       {

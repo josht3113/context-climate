@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import tornadoMeta from '../data/tornadoMeta.json'
 
 export default function TornadoTrackExplorer() {
   return (
@@ -33,7 +34,7 @@ export default function TornadoTrackExplorer() {
         color:    'var(--color-text-muted)',
         margin:   '1rem 0 0',
       }}>
-        Source: NOAA/NWS Storm Prediction Center severe weather database, 1950–2022 ·{' '}
+        Source: NOAA/NWS Storm Prediction Center severe weather database, {tornadoMeta.coverage_start}–{tornadoMeta.coverage_end} ·{' '}
         <Link to="/weatherandclimate" style={{ color: 'inherit' }}>back to all tools</Link>
       </p>
 
