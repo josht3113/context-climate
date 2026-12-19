@@ -36,6 +36,7 @@
   .sw-line.dash { border-top-style: dashed; border-top-width: 1.5px; }
   .sw-grad { width: 64px; height: 8px; border-radius: 2px; flex-shrink: 0; }
   .sw-box { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  .sw-dot { width: 9px; height: 9px; border: 1.6px solid; border-radius: 50%; flex-shrink: 0; }
   .sw-hollow { width: 10px; height: 10px; border: 1.5px solid; border-radius: 1px; flex-shrink: 0; }
 
   /* ── Stage ── */
@@ -64,7 +65,7 @@
   .rd-head { display: flex; align-items: baseline; gap: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--color-border); flex-shrink: 0; }
   .rd-date { font-family: var(--font-display); font-weight: 700; font-size: 24px; color: var(--color-text-primary); line-height: 1.1; white-space: nowrap; }
   .rd-tag { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--tool-accent); font-weight: 700; white-space: nowrap; }
-  .rd-hint { margin-left: auto; font-family: var(--font-mono); font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }
+  .rd-hint { margin-left: auto; font-family: var(--font-mono); font-size: 12px; color: var(--color-text-muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .sc-wrap { position: relative; flex: 1 1 auto; min-height: 140px; margin-top: 6px; }
   #sc { position: absolute; left: 0; top: 0; display: block; cursor: pointer; }
   .sc-read { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-secondary); min-height: 20px; padding-top: 2px; flex-shrink: 0; }
@@ -239,7 +240,7 @@ const divRGB = u => DIV[Math.round((Math.max(-1, Math.min(1, u)) + 1) / 2 * 511)
 
 // ── State ──────────────────────────────────────────────────────────────
 const S = { view: 'daily', ref: '1850', sm: 5, u: 'c', col: 'year', focus: null, day: null, pins: [] };
-let D, YEARS = [], CY, LATEST, RAW = {}, M = null;
+let D, YEARS = [], CY, LATEST, RAW = {}, M = null, PF = null;
 let hover = { day: null, year: null, zone: null, px: 0, py: 0 };
 let scHover = null, dpr = window.devicePixelRatio || 1, LO = null;
 const gridCanvas = document.createElement('canvas');
@@ -250,6 +251,16 @@ const isLeap = y => { y = +y; return (y % 4 === 0 && y % 100 !== 0) || y % 400 =
 const ok = v => v === v && v !== null && v !== undefined;
 function slotMD(i) { let m = 11; while (MSTART[m] > i) m--; return [m, i - MSTART[m] + 1]; }
 const slotLabel = i => { const [m, d] = slotMD(i); return MONTHS[m] + ' ' + d; };
+// preliminary (not yet final) ERA5 days: from D.preliminary_from to the end
+function preIdx(y) {
+  if (!PF) return null;
+  const py = PF.getUTCFullYear();
+  if (+y < py) return null;
+  if (+y > py) return 0;
+  const i = MSTART[PF.getUTCMonth()] + PF.getUTCDate() - 1;
+  return i;
+}
+const isPre = (y, i) => { const p = preIdx(y); return p !== null && i >= p && ok(RAW[y] && RAW[y][i]); };
 const valid = (y, i) => !(i === FEB29 && !isLeap(y)) && (y !== CY || i <= LATEST);
 function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 const absRef = () => S.ref === 'abs';
@@ -289,6 +300,7 @@ function init(json) {
   YEARS = Object.keys(D.years).sort();
   CY = String(D.current_year);
   YEARS.forEach(y => { RAW[y] = D.years[y].t.map(v => ok(v) ? v : NaN); });
+  PF = D.preliminary_from ? new Date(D.preliminary_from + 'T00:00:00Z') : null;
   LATEST = 0;
   RAW[CY].forEach((v, i) => { if (ok(v)) LATEST = i; });
 
@@ -384,12 +396,12 @@ function buildGrid() {
   gridCanvas.width = N; gridCanvas.height = n;
   const g = gridCanvas.getContext('2d'), img = g.createImageData(N, n);
   for (let r = 0; r < n; r++) {
-    const row = M.sdisp[YEARS[n - 1 - r]];
+    const yr = YEARS[n - 1 - r], row = M.sdisp[yr], pre = preIdx(yr);
     for (let i = 0; i < N; i++) {
       const p = (r * N + i) * 4, v = row[i];
       if (!ok(v)) { img.data[p + 3] = 0; continue; }
       const c = divRGB(v / M.sScale);
-      img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = 255;
+      img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = pre !== null && i >= pre ? 110 : 255;
     }
   }
   g.putImageData(img, 0, 0);
@@ -467,14 +479,24 @@ function drawAll() {
 
 // ── Daily view ─────────────────────────────────────────────────────────
 function haloText(c, t, x, y, color, w) { c.save(); c.lineWidth = w || 4; c.lineJoin = 'round'; c.strokeStyle = C.surface; c.strokeText(t, x, y); c.restore(); c.fillStyle = color; c.fillText(t, x, y); }
-function tracePath(c, L, row) {
+function tracePath(c, L, row, i0, i1) {
   c.beginPath(); let pen = false;
-  for (let i = 0; i < N; i++) { const v = row[i]; if (!ok(v)) { pen = false; continue; } const x = fx(L, i), y = fy(L, v); if (pen) c.lineTo(x, y); else { c.moveTo(x, y); pen = true; } }
+  for (let i = i0 || 0; i <= (i1 ?? N - 1); i++) { const v = row[i]; if (!ok(v)) { pen = false; continue; } const x = fx(L, i), y = fy(L, v); if (pen) c.lineTo(x, y); else { c.moveTo(x, y); pen = true; } }
 }
 function strokeYear(c, L, y, color, w) {
   c.lineJoin = 'round'; c.lineCap = 'round';
   c.strokeStyle = C.surface; c.lineWidth = w + 3.2; tracePath(c, L, M.disp[y]); c.stroke();
-  c.strokeStyle = color; c.lineWidth = w; tracePath(c, L, M.disp[y]); c.stroke();
+  const p = preIdx(y), row = M.disp[y];
+  if (p === null || lastIdx(row) === null || lastIdx(row) < p) { c.strokeStyle = color; c.lineWidth = w; tracePath(c, L, row); c.stroke(); return; }
+  c.strokeStyle = color; c.lineWidth = w;
+  if (p > 0) { tracePath(c, L, row, 0, p - 1); c.stroke(); }
+  c.setLineDash([w * 1.3, w * 1.6]); tracePath(c, L, row, Math.max(0, p - 1)); c.stroke(); c.setLineDash([]);
+}
+// end/day marker; hollow on a preliminary day
+function dayDot(c, x, y, col, r, pre) {
+  c.fillStyle = C.surface; c.beginPath(); c.arc(x, y, r + 2, 0, 7); c.fill();
+  if (pre) { c.strokeStyle = col; c.lineWidth = 1.6; c.beginPath(); c.arc(x, y, r - 0.4, 0, 7); c.stroke(); }
+  else { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
 }
 function lastIdx(row) { for (let i = row.length - 1; i >= 0; i--) if (ok(row[i])) return i; return null; }
 
@@ -521,8 +543,7 @@ function drawDaily(c, L) {
   const li = lastIdx(M.disp[CY]);
   if (li !== null) {
     const ex = fx(L, li), ey = fy(L, M.disp[CY][li]);
-    c.fillStyle = C.surface; c.beginPath(); c.arc(ex, ey, 5.5, 0, 7); c.fill();
-    c.fillStyle = C.ink; c.beginPath(); c.arc(ex, ey, 3.5, 0, 7); c.fill();
+    dayDot(c, ex, ey, C.ink, 3.5, isPre(CY, li));
     c.font = '700 13px ' + MONO; c.textBaseline = 'middle'; c.textAlign = 'left';
     haloText(c, CY, ex + 9, ey - 12, C.ink);
   }
@@ -573,15 +594,14 @@ function drawDailyOverlay(c, L, h) {
   // day markers on the lines for focus + pins
   [S.focus, ...S.pins].forEach(y => {
     const v = M.disp[y][day]; if (!ok(v)) return;
-    c.fillStyle = C.surface; c.beginPath(); c.arc(fx(L, day), fy(L, v), 5, 0, 7); c.fill();
-    c.fillStyle = y === S.focus ? (y === CY ? C.ink : C.accent) : pinColor(y); c.beginPath(); c.arc(fx(L, day), fy(L, v), 3.2, 0, 7); c.fill();
+    dayDot(c, fx(L, day), fy(L, v), y === S.focus ? (y === CY ? C.ink : C.accent) : pinColor(y), 3.2, isPre(y, day));
   });
 
   if (h.year && (h.zone === 'lines' || h.zone === 'grid')) {
     const v = h.zone === 'grid' ? M.sdisp[h.year][day] : M.disp[h.year][day];
     if (ok(v)) {
       const isAbs = h.zone === 'lines' && absRef();
-      tooltip(c, L, h, [h.year + '  ' + slotLabel(day), fmt(v, 2, isAbs) + (h.zone === 'grid' ? '  ' + (M.stripeRef === '1850' ? 'vs 1850–1900' : 'vs 1991–2020') : '') + (S.sm > 1 ? '  ·  ' + S.sm + '-day' : '')]);
+      tooltip(c, L, h, [h.year + '  ' + slotLabel(day), fmt(v, 2, isAbs) + (h.zone === 'grid' ? '  ' + (M.stripeRef === '1850' ? 'vs 1850–1900' : 'vs 1991–2020') : '') + (S.sm > 1 ? '  ·  ' + S.sm + '-day' : '') + (isPre(h.year, day) ? '  ·  preliminary' : '')]);
     }
   }
 }
@@ -795,7 +815,7 @@ function renderHead() {
     $('hd').textContent = date + ', ' + S.focus;
     $('hd-p').textContent = 'ERA5 daily · ' + YEARS[0] + '–' + CY + ' · ' + refLabel();
     $('ro').innerHTML =
-      ro(date, fmt(st.value, 2, isAbs), refLabel()) +
+      ro(date, fmt(st.value, 2, isAbs), refLabel() + (isPre(S.focus, d) ? ' · preliminary' : '')) +
       ro('Rank · ' + date, st.rank ? ordinal(st.rank) : '–', 'warmest of ' + st.of) +
       ro('Record days', String(st.records), 'of ' + st.days + ' through ' + date) +
       ro('Year to date', st.ytdRank ? ordinal(st.ytdRank) : '–', 'Jan 1–' + date + (st.ytdRank > 1 ? ' · ' + st.ytdLeader + ' 1st' : ''));
@@ -806,7 +826,7 @@ function renderHead() {
     let first, second;
     if (Y === CY) {
       const st = stats(CY, LATEST);
-      first = ro(CY + ' to date', fmt(a.v, 2, isAbs), 'Jan 1–' + slotLabel(LATEST));
+      first = ro(CY + ' to date', fmt(a.v, 2, isAbs), 'Jan 1–' + slotLabel(LATEST) + (isPre(CY, LATEST) ? ' · incl. preliminary' : ''));
       second = ro('Rank to date', st.ytdRank ? ordinal(st.ytdRank) : '–', 'of ' + st.ytdOf + ' years, same dates');
     } else {
       const k = rk.findIndex(p => p[0] === Y);
@@ -827,6 +847,7 @@ function legendItems() {
   const grad = () => `<span class="sw-grad" style="background:linear-gradient(90deg,${[0, .25, .5, .75, 1].map(t => rgb(yearRGB(t))).join(',')})"></span>`;
   if (S.view === 'daily') {
     items.push(`<span class="lg-item"><span class="sw-line" style="border-color:${C.ink}"></span>${CY}</span>`);
+    if (isPre(CY, LATEST)) items.push(`<span class="lg-item"><span class="sw-dot" style="border-color:${C.ink}"></span>Preliminary</span>`);
     if (S.focus !== CY) items.push(`<span class="lg-item"><span class="sw-line" style="border-color:${C.accent}"></span>${S.focus}</span>`);
     if (S.col === 'year') items.push(`<span class="lg-item">${YEARS[0]}${grad()}${YEARS[YEARS.length - 2]}</span>`);
     else ['el_nino', 'neutral', 'la_nina', 'unclassified'].forEach(k => items.push(`<span class="lg-item"><span class="sw-box" style="background:${ENSO[k].hex}"></span>${ENSO[k].label}</span>`));
@@ -859,7 +880,7 @@ function renderCard() {
   if (S.view === 'daily') {
     const d = hover.day ?? S.day, list = dayList(d);
     $('rd-date').textContent = slotLabel(d);
-    $('rd-tag').textContent = hover.day !== null && hover.day !== S.day ? 'hover' : d === LATEST && S.focus === CY ? 'latest' : 'selected';
+    $('rd-tag').textContent = (hover.day !== null && hover.day !== S.day ? 'hover' : d === LATEST && S.focus === CY ? 'latest' : 'selected') + (isPre(S.focus, d) ? ' · prelim.' : '');
     $('rk-h').textContent = 'Warmest ' + slotLabel(d) + ' · ' + list.length + ' years';
     $('rk').innerHTML = rkRows(list, v => fmt(v, 2, isAbs));
     $('pins').innerHTML = S.pins.map(y => { const v = rawA(y, d), k = list.findIndex(p => p[0] === y);
@@ -880,8 +901,10 @@ function renderCard() {
 }
 function srcLines() {
   const thr = D.data_through ? new Date(D.data_through + 'T00:00:00Z') : null;
-  const out = ['ERA5 (Copernicus C3S) via Climate Reanalyzer, Univ. of Maine' +
-    (thr ? ' · through ' + MONTHS[thr.getUTCMonth()] + ' ' + thr.getUTCDate() + ', ' + thr.getUTCFullYear() : ''),
+  const md = t => MONTHS[t.getUTCMonth()] + ' ' + t.getUTCDate();
+  const pre = PF && thr && PF <= thr ? ' (' + (+PF === +thr ? md(PF) : md(PF) + '–' + (PF.getUTCMonth() === thr.getUTCMonth() ? thr.getUTCDate() : md(thr))) + ' preliminary)' : '';
+  const out = ['ERA5 (Copernicus C3S) via ' + (D.source_id === 'cr' ? 'Climate Reanalyzer, Univ. of Maine' : 'C3S Climate Pulse') +
+    (thr ? ' · through ' + md(thr) + ', ' + thr.getUTCFullYear() + pre : ''),
     '1850–1900 = 1991–2020 − ' + D.preindustrial_offset_c.toFixed(2) + ' °C (C3S)'];
   if (S.col === 'enso' || S.view === 'annual') out.push('ENSO: ' + (D.enso_source || 'NOAA CPC ONI') + ', DJF ≥ +0.5 / ≤ −0.5');
   return out;
@@ -928,7 +951,7 @@ function drawSc() {
     c.fillStyle = col; c.beginPath(); c.arc(X(y), Y(p[1]), 3.6, 0, 7); c.fill();
   });
   const sh = scHover || hover.year || S.focus, sp = pts.find(p => p[0] === sh);
-  $('sc-read').innerHTML = sp ? `<b>${sh}</b>  ${fmt(sp[1], 2, isAbs)}  ${S.view === 'daily' ? slotLabel(hover.day ?? S.day) : (sh === CY ? 'to date' + (rv ? ` · ${rv.y} ${fmt(rv.v, 2, isAbs)}` : '') : 'annual')}` : '&nbsp;';
+  $('sc-read').innerHTML = sp ? `<b>${sh}</b>  ${fmt(sp[1], 2, isAbs)}  ${S.view === 'daily' ? slotLabel(hover.day ?? S.day) + (isPre(sh, hover.day ?? S.day) ? ' · prelim.' : '') : (sh === CY ? 'to date' + (rv ? ` · ${rv.y} ${fmt(rv.v, 2, isAbs)}` : '') : 'annual')}` : '&nbsp;';
 }
 function scHit(px, py) {
   if (!SC) return null;
@@ -987,6 +1010,7 @@ function buildPNG() {
     const sw = it.querySelector('span'), txt = it.textContent.trim();
     if (sw && sw.classList.contains('sw-box')) { c.fillStyle = sw.style.background; c.fillRect(lx, ly - 5, 10, 10); lx += 16; }
     else if (sw && sw.classList.contains('sw-line')) { c.strokeStyle = sw.style.borderColor || C.ink; c.lineWidth = 2; c.setLineDash(sw.classList.contains('dash') ? [3, 3] : []); c.beginPath(); c.moveTo(lx, ly); c.lineTo(lx + 22, ly); c.stroke(); c.setLineDash([]); lx += 28; }
+    else if (sw && sw.classList.contains('sw-dot')) { c.strokeStyle = sw.style.borderColor || C.ink; c.lineWidth = 1.6; c.beginPath(); c.arc(lx + 5, ly, 4, 0, 7); c.stroke(); lx += 16; }
     else if (sw && sw.classList.contains('sw-hollow')) { c.strokeStyle = C.ink; c.setLineDash([2, 2]); c.strokeRect(lx + 0.5, ly - 5, 10, 10); c.setLineDash([]); lx += 16; }
     else if (it.querySelector('.sw-grad')) {
       const [a, b] = txt.split(/(?=\d{4}$)/); c.fillStyle = C.ink2; c.textAlign = 'left'; c.fillText(a, lx, ly); lx += c.measureText(a).width + 6;
@@ -1023,8 +1047,9 @@ function downloadCSV() {
   const isAbs = absRef(), u = S.u === 'f' ? 'F' : 'C', tag = S.ref === 'abs' ? 'abs' : 'anom_' + (S.ref === '1850' ? '1850_1900' : '1991_2020');
   let rows;
   if (S.view === 'daily') {
-    rows = [['date', ...YEARS.map(y => y + '_' + tag + '_' + u)].join(',')];
-    for (let i = 0; i < N; i++) rows.push([slotLabel(i), ...YEARS.map(y => { const v = rawA(y, i); return ok(v) ? v.toFixed(3) : ''; })].join(','));
+    const preYears = YEARS.filter(y => RAW[y].some((v, i) => isPre(y, i)));
+    rows = [['date', ...YEARS.map(y => y + '_' + tag + '_' + u), ...preYears.map(y => y + '_status')].join(',')];
+    for (let i = 0; i < N; i++) rows.push([slotLabel(i), ...YEARS.map(y => { const v = rawA(y, i); return ok(v) ? v.toFixed(3) : ''; }), ...preYears.map(y => ok(rawA(y, i)) ? (isPre(y, i) ? 'preliminary' : 'final') : '')].join(','));
   } else {
     rows = [['year', 'mean_' + tag + '_' + u, 'days', 'complete', 'mean20_' + tag + '_' + u, 'enso_djf', 'oni_djf'].join(',')];
     YEARS.forEach(y => { const a = M.ann[y]; rows.push([y, ok(a.v) ? a.v.toFixed(3) : '', a.n, a.complete ? 1 : 0, ok(M.r20[y]) ? M.r20[y].toFixed(3) : '', D.years[y].enso, ok(D.years[y].oni_djf) ? D.years[y].oni_djf : ''].join(',')); });
