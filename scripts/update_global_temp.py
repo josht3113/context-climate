@@ -5,15 +5,26 @@ update_global_temp.py
 Data pipeline for "Global Temperature in Context"
 (public/global-temperature-context.html).
 
-Source: ERA5 daily 2-metre world air temperature as published by Climate
-Reanalyzer (University of Maine) — same reanalysis and cadence as C3S's
-Climate Pulse, exposed as plain JSON:
+Primary source: C3S Climate Pulse, ERA5 daily global-mean 2-metre air
+temperature as a CSV (date, 2t, clim_91-20, ano_91-20, status):
+
+    https://sites.ecmwf.int/data/climatepulse/data/series/era5_daily_series_2t_global.csv
+
+It runs about 2 days behind real time. Days marked PRELIMINARY (usually
+the newest one) are kept and flagged in the output as `preliminary_from`.
+
+Fallback: Climate Reanalyzer (University of Maine) serves the same ERA5
+series as JSON, but about 6-7 days behind; used only if the Climate Pulse
+file fails to download or fails its sanity checks:
 
     https://climatereanalyzer.org/clim/t2_daily/json/era5_world_t2_day.json
 
-Record 1 Jan 1940 - present, ERA5 lagging today by a few days.
+Record 1 Jan 1940 - present. The two files agree to the rounding of the
+Climate Pulse values (checked Dec 2026). The 1991-2020 baseline is always
+computed here from the daily values, not taken from Climate Pulse's
+smoothed climatology, so anomalies stay on one basis whichever source ran.
 
-CALENDAR. The source arrays are 366 slots indexed from 1 Jan (slot i =
+CALENDAR. The Climate Reanalyzer arrays are 366 slots indexed from 1 Jan (slot i =
 1 Jan + i); non-leap years hold 365 values and a null in the last slot.
 Indexing by slot therefore compares 1 Mar of a non-leap year with 29 Feb
 of a leap year, and every later date is a day out. This script re-lays
@@ -30,7 +41,9 @@ on every run; if that fetch fails the static table below is used.
 Output: public/data/global-temp-daily.json
 
 Run:  python scripts/update_global_temp.py
+      python scripts/update_global_temp.py --source-file era5_daily_series_2t_global.csv
       python scripts/update_global_temp.py --source-file era5_world_t2_day.json
+      python scripts/update_global_temp.py --source cr     (force the fallback)
 Requires: numpy
 """
 
@@ -44,7 +57,19 @@ from pathlib import Path
 
 import numpy as np
 
-SOURCE_URL = "https://climatereanalyzer.org/clim/t2_daily/json/era5_world_t2_day.json"
+CP_URL = "https://sites.ecmwf.int/data/climatepulse/data/series/era5_daily_series_2t_global.csv"
+CR_URL = "https://climatereanalyzer.org/clim/t2_daily/json/era5_world_t2_day.json"
+SOURCES = {
+    "cp": {
+        "name": "ECMWF ERA5 (Copernicus C3S) via C3S Climate Pulse",
+        "url": "https://pulse.climate.copernicus.eu/",
+    },
+    "cr": {
+        "name": "ECMWF ERA5 (Copernicus C3S) via Climate Reanalyzer, University of Maine",
+        "url": "https://climatereanalyzer.org/clim/t2_daily/?dm_id=world",
+    },
+}
+MAX_LAG_DAYS = 21  # a source further behind than this is treated as broken
 ONI_URL = "https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt"
 OUTPUT_PATH = Path(__file__).resolve().parent.parent / "public" / "data" / "global-temp-daily.json"
 
@@ -188,6 +213,97 @@ def parse_series(raw):
     return years
 
 
+def slot_of(d):
+    """Slot of a calendar date on the 366-day calendar (29 Feb = 59)."""
+    return (date(2024, d.month, d.day) - date(2024, 1, 1)).days
+
+
+def parse_climate_pulse(text):
+    """Climate Pulse CSV -> ({year: [366 floats-or-None]}, preliminary_from
+    date or None). Lines starting with '#' are comments; columns are found
+    by name so a reordering upstream doesn't silently shift values."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    if not lines:
+        raise ValueError("Climate Pulse CSV has no data lines")
+    head = [h.strip().lower() for h in lines[0].split(",")]
+    try:
+        i_date, i_t = head.index("date"), head.index("2t")
+    except ValueError:
+        raise ValueError(f"Climate Pulse CSV header not recognised: {lines[0]!r}")
+    i_status = head.index("status") if "status" in head else None
+
+    years, prelim, prev, last_valid = {}, [], None, None
+    for ln in lines[1:]:
+        parts = [p.strip() for p in ln.split(",")]
+        if len(parts) <= max(i_date, i_t):
+            continue
+        try:
+            d = date.fromisoformat(parts[i_date])
+        except ValueError:
+            continue
+        if prev is not None and d <= prev:
+            raise ValueError(f"Climate Pulse dates out of order at {d}")
+        prev = d
+        try:
+            v = float(parts[i_t])
+        except ValueError:
+            v = None
+        if v is not None and not (-40.0 < v < 40.0):
+            v = None
+        if d.year < 1940:
+            continue
+        years.setdefault(d.year, [None] * N_DAYS)[slot_of(d)] = v
+        if v is not None:
+            last_valid = d
+        status = parts[i_status].upper() if i_status is not None and len(parts) > i_status else "FINAL"
+        if v is not None and status.startswith("PRELIM"):
+            prelim.append(d)
+    if prelim:
+        # PRELIMINARY must be a block at the end; anything else is a format change
+        if max(prelim) != last_valid or (last_valid - min(prelim)).days + 1 != len(prelim):
+            raise ValueError("Climate Pulse PRELIMINARY rows are not a block at the end of the file")
+    return years, (min(prelim) if prelim else None)
+
+
+def last_date(years):
+    cy = max(years)
+    filled = [i for i, v in enumerate(years[cy]) if v is not None]
+    if not filled:
+        return None
+    d = date(2024, 1, 1) + timedelta(days=filled[-1])
+    return date(cy, d.month, d.day)
+
+
+def check_years(years, label):
+    """Reject truncated or stale files (Climate Pulse has once been served
+    ending in 1967)."""
+    if not years or min(years) > 1940:
+        raise ValueError(f"{label}: record does not start in 1940")
+    missing = [y for y in range(1940, max(years)) if y not in years
+               or sum(v is not None for v in years[y]) < 365]
+    if missing:
+        raise ValueError(f"{label}: incomplete years {missing[:5]}")
+    end = last_date(years)
+    lag = (datetime.now(timezone.utc).date() - end).days if end else None
+    if lag is None or lag > MAX_LAG_DAYS:
+        raise ValueError(f"{label}: last date {end} is {lag} days old")
+    return end, lag
+
+
+def load_climate_pulse(source_file=None):
+    text = Path(source_file).read_text() if source_file else http_get(CP_URL, timeout=120).decode("utf-8", "replace")
+    years, prelim = parse_climate_pulse(text)
+    end, lag = check_years(years, "Climate Pulse")
+    return years, prelim, end, lag
+
+
+def load_climate_reanalyzer(source_file=None):
+    raw = json.loads(Path(source_file).read_text()) if source_file else json.loads(http_get(CR_URL))
+    years = parse_series(raw)
+    end, lag = check_years(years, "Climate Reanalyzer")
+    return years, None, end, lag
+
+
 def fetch_oni():
     """{year: [12 seasonal ONI values]} from CPC, or None on failure."""
     try:
@@ -225,7 +341,7 @@ def r3(a):
     return [None if np.isnan(v) else round(float(v), 3) for v in a]
 
 
-def build_output(years, oni, oni_source):
+def build_output(years, oni, oni_source, src="cp", prelim_from=None):
     ys = sorted(years)
     if not ys:
         raise RuntimeError("No valid year rows parsed from source JSON")
@@ -243,12 +359,11 @@ def build_output(years, oni, oni_source):
     base[FEB29] = (base[FEB29 - 1] + base[FEB29 + 1]) / 2
 
     cy = ys[-1]
-    filled = np.where(~np.isnan(arr[cy]))[0]
-    last = int(filled[-1]) if len(filled) else None
-    data_through = None
-    if last is not None:
-        d = date(2024, 1, 1) + timedelta(days=last)  # 366-day calendar
-        data_through = date(cy, d.month, d.day).isoformat()
+    end = last_date(years)
+    data_through = end.isoformat() if end else None
+    final_through = data_through
+    if prelim_from is not None and end is not None:
+        final_through = (prelim_from - timedelta(days=1)).isoformat()
 
     out_years = {}
     for y in ys:
@@ -262,11 +377,14 @@ def build_output(years, oni, oni_source):
 
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "source": "ECMWF ERA5 (Copernicus C3S) via Climate Reanalyzer, University of Maine",
-        "source_url": "https://climatereanalyzer.org/clim/t2_daily/?dm_id=world",
+        "source": SOURCES[src]["name"],
+        "source_url": SOURCES[src]["url"],
+        "source_id": src,
         "calendar": "366 slots from 1 Jan; slot 59 = 29 Feb, null in non-leap years",
         "period_of_record": f"{ys[0]}-{cy}",
         "data_through": data_through,
+        "final_through": final_through,
+        "preliminary_from": prelim_from.isoformat() if prelim_from else None,
         "units": "C",
         "baseline_1991_2020": r3(base),
         "baseline_1850_1900": r3(base - PREINDUSTRIAL_OFFSET_C),
@@ -280,27 +398,54 @@ def build_output(years, oni, oni_source):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--source-file", help="read the Climate Reanalyzer JSON from disk instead of fetching it")
+    ap.add_argument("--source-file", help="read the source from disk instead of fetching it (.csv = Climate Pulse, .json = Climate Reanalyzer)")
+    ap.add_argument("--source", choices=["auto", "cp", "cr"], default="auto",
+                    help="auto (default): Climate Pulse, falling back to Climate Reanalyzer")
     args = ap.parse_args()
 
     if args.source_file:
-        raw = json.loads(Path(args.source_file).read_text())
+        src = "cr" if args.source_file.lower().endswith(".json") else "cp"
+        loader = load_climate_reanalyzer if src == "cr" else load_climate_pulse
+        years, prelim, end, lag = loader(args.source_file)
     else:
-        print(f"Fetching {SOURCE_URL} ...")
-        raw = json.loads(http_get(SOURCE_URL))
-    years = parse_series(raw)
-    print(f"Parsed {len(years)} year rows ({min(years)}-{max(years)})")
+        years = None
+        if args.source in ("auto", "cp"):
+            try:
+                print(f"Fetching {CP_URL} ...")
+                years, prelim, end, lag = load_climate_pulse()
+                src = "cp"
+            except Exception as e:
+                if args.source == "cp":
+                    raise
+                print(f"::warning::Climate Pulse unusable ({e}); falling back to Climate Reanalyzer")
+        if years is None:
+            print(f"Fetching {CR_URL} ...")
+            years, prelim, end, lag = load_climate_reanalyzer()
+            src = "cr"
+    print(f"Parsed {len(years)} year rows ({min(years)}-{max(years)}) from {src}")
+    print(f"  last date {end} (lag {lag} days), preliminary from {prelim}")
+
+    # never step backwards: keep the file we have if the new data ends earlier
+    if OUTPUT_PATH.exists():
+        try:
+            old = json.loads(OUTPUT_PATH.read_text()).get("data_through")
+            if old and end and date.fromisoformat(old) > end:
+                print(f"::warning::Source ends {end}, before the committed file's {old}; keeping the committed file")
+                return
+        except Exception:
+            pass
 
     oni = fetch_oni()
     oni_source = "NOAA CPC ONI (oni.ascii.txt)"
     if oni is None:
         oni, oni_source = ONI_FALLBACK, "NOAA CPC ONI (static snapshot 2026-07-27)"
 
-    output = build_output(years, oni, oni_source)
+    output = build_output(years, oni, oni_source, src, prelim)
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_PATH.write_text(json.dumps(output, separators=(",", ":")))
     print(f"Wrote {OUTPUT_PATH} ({OUTPUT_PATH.stat().st_size / 1024:.1f} KB)")
-    print(f"  data_through={output['data_through']}  enso_source={oni_source}")
+    print(f"  data_through={output['data_through']}  final_through={output['final_through']}  "
+          f"preliminary_from={output['preliminary_from']}  source={src}  enso_source={oni_source}")
 
 
 if __name__ == "__main__":
