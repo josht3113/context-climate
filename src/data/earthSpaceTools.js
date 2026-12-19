@@ -782,6 +782,15 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Water Budget', 'Human Impacts'],
+            title:       'The Water Budget',
+            description: 'Change the land from forest to city and watch rain split into evapotranspiration, runoff and infiltration, then send a storm down the stream. Pump a Long Island aquifer through a drought until wells go dry and salt water moves in, and run a river through wet and dry years with a dam, farms and a town.',
+            footerTags:  ['Runoff and Infiltration', 'Groundwater', 'Dams and Drought'],
+            to:          '/earthandspace/water-budget',
+            thumb:       '/thumbs/water-budget.webp',
+            status:      'live',
+          },
+          {
             tags:        ['Climographs', 'Real Data'],
             title:       'Climographs',
             description: 'Monthly temperature and precipitation normals for 300+ U.S. cities. Compare two climates on the same axes, explore Köppen types and temperature ranges on a map, load contrast pairs for each climate factor, or guess a mystery city from its climograph.',
