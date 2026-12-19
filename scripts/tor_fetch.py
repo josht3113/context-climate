@@ -59,6 +59,9 @@ def tracks():
     ftd.build(buf.getvalue(), tmp)
     new = json.load(open(tmp))
     new["source_file"] = url.rsplit("/", 1)[1]
+    meta = {"coverage_start": new["coverage_start"], "coverage_end": new["coverage_end"], "record_count": new["record_count"]}
+    with open("src/data/tornadoMeta.json", "w") as f:               # read by the hub cards and page footers
+        json.dump(meta, f, indent=1); f.write("\n")
     dst = "public/tornado-tracks.json"
     old = json.load(open(dst)) if os.path.exists(dst) else {}
     if old.get("records") == new["records"]:

@@ -3,6 +3,11 @@
 // site header. Thumbnails: public/thumbs/<slug>.webp, 900×600 (see
 // claude/rebuild-checklist.md, thumbnail standard).
 
+import tornadoMeta from './tornadoMeta.json'
+
+// Year range of the SPC tornado file; src/data/tornadoMeta.json is rewritten by the Tornado data workflow.
+const TORNADO_YEARS = `${tornadoMeta.coverage_start}–${tornadoMeta.coverage_end}`
+
 // ── Section & card data ───────────────────────────────────────────────────────
 // To add a card: drop a new object into the cards array of the right section.
 // To add a section: add a new object to SECTIONS.
@@ -541,15 +546,15 @@ export const WC_SECTIONS = [
         thumb:      '/thumbs/thunderstorm-heatmap.webp',
       },
       {
-        tags:       ['1950–2022', 'Interactive Map'],
+        tags:       [TORNADO_YEARS, 'Interactive Map'],
         title:      'Tornado Track Explorer',
         description:'Every confirmed tornado track in the NOAA/SPC severe weather database — filter by year, month, and EF rating, and click any track for its full record.',
-        footerTags: ['EF Scale', 'Path Data', '68,701 Tracks'],
+        footerTags: ['EF Scale', 'Path Data', `${tornadoMeta.record_count.toLocaleString('en-US')} Tracks`],
         to:         '/tornado-track-explorer',
         thumb:      '/thumbs/tornado-track-explorer.webp',
       },
       {
-        tags:       ['1950–2022', 'Any City'],
+        tags:       [TORNADO_YEARS, 'Any City'],
         title:      'Tornado History Near You',
         description:'Search any U.S. city or airport station to see every tornado on record within a chosen radius — monthly frequency, strength breakdown, and a full nearby-track log.',
         footerTags: ['Radius Search', 'EF Scale', 'Monthly Frequency'],
@@ -557,15 +562,15 @@ export const WC_SECTIONS = [
         thumb:      '/thumbs/tornado-history-near-you.webp',
       },
       {
-        tags:       ['1950–2022', 'National Dashboard'],
-        title:      'U.S. Tornado Climatology',
-        description:'Annual trends, seasonal and time-of-day patterns, state-by-state rankings, and the records that define the historical database — all in one dashboard.',
+        tags:       [TORNADO_YEARS, 'National Dashboard'],
+        title:      'U.S. Tornado Records & Trends',
+        description:'Tornadoes per year by rating, by month and by hour of day, state-by-state rankings, and the records that define the historical database — each chart with a readout and a black-and-white PDF.',
         footerTags: ['Annual Trend', 'State Rankings', 'Records & Extremes'],
         to:         '/us-tornado-climatology',
-        thumb:      '/thumbs/tornado-climatology.webp',
+        thumb:      '/thumbs/tornado-records-trends.webp',
       },
       {
-        tags:       ['1950–2022', 'Outbreak Days'],
+        tags:       [TORNADO_YEARS, 'Outbreak Days'],
         title:      'Tornado Outbreak Explorer',
         description:'Any tornado outbreak on one screen: every track on the map by rating, a timing chart you can drag to step through the day, each year’s biggest day, and ranked days by tornado count, severity or deaths.',
         footerTags: ['Outbreak Rankings', 'Step Through Time', '13 Named Outbreaks'],
