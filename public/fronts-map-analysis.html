@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="cc-print.js"></script>
 <title>Find the Front — ContextClimate</title>
 <style>
 :root { --tool-accent: var(--accent-earth); --f-cold: #6D96D8; --f-warm: #D9603F; --f-low: #E36A5C; }
@@ -1359,11 +1360,125 @@ const QS = new URLSearchParams(location.search), LAB = QS.get('lab') === '1';
 if (LAB) document.body.classList.add('lab');
 { const mi = SCEN.findIndex(sc => sc.id === QS.get('map')); if (mi > 0) document.querySelector(`#scns [data-scn="${mi}"]`).click(); }
 buildField(); buildIso(); syncControls();
+/* ═══════════════════════════════════════════════════════════════════
+   BLACK & WHITE PDF (shared cc-print.js)
+   Station-model map with 4-mb isobars; the teacher copy adds the analyzed
+   fronts and low. Portrait letter, one scenario per page.
+   ═══════════════════════════════════════════════════════════════════ */
+const CP = window.CCPrint, PGW = 612, PGH = 792;
+function pdfStation(d, cx, cy, o, r, fs){
+  const K = CP.K, lw = Math.max(0.6, r*0.14);
+  if (o.ws >= 3){
+    const a = (o.wd - 90)*Math.PI/180, dx = Math.cos(a), dy = Math.sin(a), L = r*2.9;
+    const bx = cx + dx*r, by = cy + dy*r, ex = cx + dx*(r + L), ey = cy + dy*(r + L), px = -dy, py = dx, step = r*0.44;
+    CP.pen(d, { w: lw, c: K, cap: 'round' }); d.moveTo(bx, by); d.lineTo(ex, ey); d.stroke();
+    let rem = Math.round(o.ws/5)*5, pos = 0; d.setFillColor(K);
+    while (rem >= 50 && pos < 4){ const p0 = [ex - dx*step*pos, ey - dy*step*pos], p1 = [ex - dx*step*(pos + 1), ey - dy*step*(pos + 1)];
+      d.moveTo(p0[0], p0[1]); d.lineTo(p0[0] + px*r*0.95, p0[1] + py*r*0.95); d.lineTo(p1[0], p1[1]); d.close(); d.fill(); rem -= 50; pos += 1.2; }
+    while (rem >= 10 && pos < 6){ const p0 = [ex - dx*step*pos, ey - dy*step*pos]; d.moveTo(p0[0], p0[1]); d.lineTo(p0[0] + px*r*0.95, p0[1] + py*r*0.95); d.stroke(); rem -= 10; pos += 1; }
+    if (rem >= 5){ const q = Math.max(pos, 0.9), p0 = [ex - dx*step*q, ey - dy*step*q]; d.moveTo(p0[0], p0[1]); d.lineTo(p0[0] + px*r*0.5, p0[1] + py*r*0.5); d.stroke(); }
+    d.setLineCap('butt');
+  }
+  /* sky cover (ESSRT p. 18, 2026) */
+  const cat = skyCat(o.sky), A = Math.PI/2, bw = r*0.27;
+  d.setFillColor('#ffffff'); d.circle(cx, cy, r, 'F'); d.setFillColor(K);
+  const pie = (a0, a1) => { d.moveTo(cx, cy); for (let k = 0; k <= 18; k++){ const an = a0 + (a1 - a0)*k/18; d.lineTo(cx + Math.cos(an)*r, cy + Math.sin(an)*r); } d.close(); d.fill(); };
+  if (cat === '1_10') d.rect(cx - bw/2, cy - r, bw, 2*r, 'F');
+  else if (cat === '1_4') pie(-A, 0);
+  else if (cat === '1_2') pie(-A, A);
+  else if (cat === '3_4') pie(-A, 2*A);
+  else if (cat === '9_10' || cat === '10'){ d.circle(cx, cy, r, 'F'); if (cat === '9_10'){ d.setFillColor('#ffffff'); d.rect(cx - bw/2, cy - r + 0.4, bw, 2*r - 0.8, 'F'); } }
+  CP.pen(d, { w: lw, c: K }); d.circle(cx, cy, r, 'S');
+  /* numbers and present weather in the p. 18 positions */
+  const G = stnGeom(r, fs), tf = { f: 'CourierPrime', b: true, s: fs };
+  CP.text(d, String(o.T), cx - r*1.45, cy + G.tB, Object.assign({ a: 'right' }, tf));
+  CP.text(d, String(o.Td), cx - r*1.45, cy + G.dB, Object.assign({ a: 'right' }, tf));
+  CP.text(d, String(Math.round(o.P*10) % 1000).padStart(3, '0'), cx + r*1.45, cy + G.tB, tf);
+  if (o.wx === 'rain'){ const x = cx - r*1.45 - fs*0.6, dr = Math.max(0.8, r*0.24); d.setFillColor(K);
+    [[0, -0.36], [-0.4, 0.32], [0.4, 0.32]].forEach(([u, v]) => d.circle(x + u*r, cy + v*r, dr, 'F')); }
+}
+/* front polyline with ESSRT symbols in black (same side convention as frontLine) */
+function pdfFront(d, pts, kind, side){
+  if (pts.length < 2) return; const s = 4.6, spacing = s*3.4; CP.line(d, pts, { w: 1.6, c: CP.K }); d.setFillColor(CP.K);
+  let carry = spacing*0.6;
+  for (let i = 0; i < pts.length - 1; i++){
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); if (L < 1e-6) continue;
+    const ux = dx/L, uy = dy/L, nx = -uy*side, ny = ux*side;
+    for (let t = carry; t < L; t += spacing){ const cx = x1 + ux*t, cy = y1 + uy*t;
+      if (kind === 'cold'){ d.moveTo(cx - ux*s, cy - uy*s); d.lineTo(cx + nx*s*1.4, cy + ny*s*1.4); d.lineTo(cx + ux*s, cy + uy*s); d.close(); d.fill(); }
+      else { const a = Math.atan2(ny, nx); for (let k = 0; k <= 10; k++){ const an = a - Math.PI/2 + Math.PI*k/10, X = cx + Math.cos(an)*s, Y = cy + Math.sin(an)*s; k ? d.lineTo(X, Y) : d.moveTo(X, Y); } d.close(); d.fill(); } }
+    carry = spacing - ((L - carry) % spacing); if (carry >= spacing) carry -= spacing; }
+}
+function pdfMapPage(d, scn, teacher, names){
+  const keep = S.scn; S.scn = scn; buildField(); buildIso();
+  const sc = SCEN[scn], F = CP.fit((DOM.lon1 - DOM.lon0)*KLON/(DOM.lat1 - DOM.lat0), 36, 84, PGW - 72, 600); F.x = (PGW - F.w)/2;
+  const k = F.w/((DOM.lon1 - DOM.lon0)*KLON), P = (lon, lat) => [F.x + (lon - DOM.lon0)*KLON*k, F.y + (DOM.lat1 - lat)*k];
+  CP.page(d, PGW, PGH, { title: 'Find the Front · ' + sc.name, sub: 'Station models with isobars every 4 mb' + (teacher ? ' · analyzed fronts and low' : ''), teacher,
+    src: 'Station models per NYS ESSRT p. 18 (2026); sky cover from eighths, 3/8 and 5/8 rounded up. Isobars analyzed from the station pressures (Barnes).' + (sc.id === 'midwest' ? ' Adapted from the Synoptic Meteorology pre-lab map.' : '') + ' ContextClimate · Find the Front.' });
+  CP.clipRect(d, F);
+  CP.pen(d, { w: 0.55, c: '#555555' }); WATER.forEach(poly => { poly.forEach((q, i) => { const p = P(q[0], q[1]); i ? d.lineTo(p[0], p[1]) : d.moveTo(p[0], p[1]); }); d.close(); }); d.stroke();
+  CP.pen(d, { w: 0.45, c: '#8a8a8a' }); GEO.forEach(seg => seg.forEach((q, i) => { const p = P(q[0], q[1]); i ? d.lineTo(p[0], p[1]) : d.moveTo(p[0], p[1]); })); d.stroke();
+  /* isobars */
+  const stPx = sc.st.map(s => P(s.lon, s.lat)), placed = [], lines = [];
+  ISO.forEach(({ lev, lines: ls }) => ls.forEach(ln => { const px = ln.map(q => P(q[0], q[1])); lines.push({ lev, px }); CP.line(d, px, { w: 0.85, c: '#2a2a2a' }); }));
+  /* analyzed answer (teacher) */
+  if (teacher){ pdfFront(d, sc.cf.map(p => P(p[0], p[1])), 'cold', sideOf(sc.cf, 'cold')); pdfFront(d, sc.wf.map(p => P(p[0], p[1])), 'warm', sideOf(sc.wf, 'warm')); }
+  /* isobar labels: one per line (two on long ones), away from stations and other labels */
+  const byLev = {}; lines.forEach(l => (byLev[l.lev] = byLev[l.lev] || []).push(l.px));
+  Object.keys(byLev).forEach(lev => {
+    const cands = [];
+    byLev[lev].forEach(px => { let len = 0; const cum = [0]; for (let i = 1; i < px.length; i++){ len += Math.hypot(px[i][0] - px[i-1][0], px[i][1] - px[i-1][1]); cum.push(len); }
+      if (len < 60) return;
+      for (let f = 0.1; f <= 0.9; f += 0.05){ const t = len*f; let i = 1; while (i < cum.length - 1 && cum[i] < t) i++;
+        const mx = (px[i-1][0] + px[i][0])/2, my = (px[i-1][1] + px[i][1])/2;
+        if (mx < F.x + 16 || mx > F.x + F.w - 16 || my < F.y + 12 || my > F.y + F.h - 12) continue;
+        let dSt = 1e9; stPx.forEach(q => { dSt = Math.min(dSt, Math.hypot(q[0] - mx, q[1] - my)); }); cands.push({ mx, my, len, dSt }); } });
+    const want = cands.some(c => c.len > 420) ? 2 : 1;
+    for (let n = 0; n < want; n++){ let best = null, bs = -1e9;
+      cands.forEach(c => { let dl = 1e9; placed.forEach(q => { dl = Math.min(dl, Math.hypot(q[0] - c.mx, q[1] - c.my)); }); const sc2 = Math.min(c.dSt, 34)*2.2 + Math.min(dl, 80) + c.len*0.01; if (sc2 > bs){ bs = sc2; best = c; } });
+      if (!best) break; placed.push([best.mx, best.my]); CP.knock(d, String(lev), best.mx, best.my + 2.7, { f: 'CourierPrime', b: true, s: 7.5, a: 'center' }); }
+  });
+  /* stations */
+  const r = 5.2, fs = 7.2, boxes = [];
+  sc.st.forEach(s => { const p = P(s.lon, s.lat); pdfStation(d, p[0], p[1], s, r, fs);
+    if (names){ const ny = p[1] + 17, tw = CP.textW(d, s.name, { s: 6 }), bx = [p[0] - tw/2 - 2, ny - 6, p[0] + tw/2 + 2, ny + 2];
+      if (boxes.some(q => bx[0] < q[2] && bx[2] > q[0] && bx[1] < q[3] && bx[3] > q[1])) return; boxes.push(bx); CP.knock(d, s.name, p[0], ny, { s: 6, a: 'center', c: '#333333' }); } });
+  if (teacher){ const l = P(sc.L[0], sc.L[1]); d.setFillColor('#ffffff'); CP.pen(d, { w: 1, c: CP.K }); d.circle(l[0], l[1], 9, 'FD'); CP.text(d, 'L', l[0], l[1] + 5.6, { f: 'ZillaSlab', b: true, s: 16, a: 'center' }); }
+  d.restoreGraphicsState();
+  CP.pen(d, { w: 0.8, c: CP.K }); d.rect(F.x, F.y, F.w, F.h, 'S');
+  /* key: example station model and line symbols */
+  const ky = F.y + F.h + 30, ex = F.x + 92, eg = { T: 46, Td: 38, P: 1013.6, sky: 4, wd: 225, ws: 15, wx: 'rain' };
+  pdfStation(d, ex, ky, eg, 7.5, 9.5);
+  const G = stnGeom(7.5, 9.5), lab = { s: 7.2, c: '#222222' };
+  CP.text(d, 'Temperature (°F)', ex - 34, ky + G.tB - 1, Object.assign({ a: 'right' }, lab));
+  CP.text(d, 'Weather (rain)', ex - 34, ky + 2.5, Object.assign({ a: 'right' }, lab));
+  CP.text(d, 'Dew point (°F)', ex - 34, ky + G.dB, Object.assign({ a: 'right' }, lab));
+  CP.text(d, 'Sea-level pressure: 136 = 1013.6 mb', ex + 32, ky + G.tB - 1, lab);
+  CP.text(d, 'Sky cover: 1/2 · wind from the SW, 15 knots', ex + 32, ky + G.dB, lab);
+  let lx = F.x + 330; const lys = ky - 8;
+  CP.line(d, [[lx, lys], [lx + 30, lys]], { w: 0.85, c: '#2a2a2a' }); CP.knock(d, '1012', lx + 15, lys + 2.6, { f: 'CourierPrime', b: true, s: 7, a: 'center' }); CP.text(d, 'Isobar, mb (every 4 mb)', lx + 36, lys + 2.6, { s: 8 });
+  if (teacher){ const y2 = lys + 16;
+    pdfFront(d, [[lx, y2], [lx + 38, y2]], 'cold', 1); CP.text(d, 'Cold front', lx + 44, y2 + 2.6, { s: 8 });
+    pdfFront(d, [[lx + 100, y2], [lx + 138, y2]], 'warm', 1); CP.text(d, 'Warm front', lx + 144, y2 + 2.6, { s: 8 });
+    CP.text(d, 'L', lx, y2 + 20, { f: 'ZillaSlab', b: true, s: 12 }); CP.text(d, 'Analyzed low', lx + 11, y2 + 19, { s: 8 }); }
+  S.scn = keep; buildField(); buildIso();
+}
+async function pdfBuild(o){
+  const d = CP.doc('p'), list = o.pages.includes('all') ? [0, 1, 2] : [S.scn];
+  list.forEach((scn, i) => { if (i) d.addPage('letter', 'p'); pdfMapPage(d, scn, o.teacher, o.names); });
+  return d;
+}
+const printUI = CP.mount({ before: el('bPNG'), status: el('status'), teacher: true,
+  pages: [{ id: 'map', label: 'This map', checked: true }, { id: 'all', label: 'All three maps' }],
+  toggles: [{ id: 'names', label: 'Station names' }],
+  filename: o => 'find-the-front_' + (o.pages.includes('all') ? 'all-maps' : SCEN[S.scn].id), build: async o => pdfBuild(o) });
+el('bPNG').addEventListener('click', () => printUI.close());
+
 (async function init(){
   try { await Promise.all([`700 16px ${FONT.disp}`, `700 13px ${FONT.mono}`, `600 13px ${FONT.body}`, `500 14px ${FONT.body}`].map(f => document.fonts.load(f))); } catch (e){}
   resize(); renderCard();
 })();
-window.__FTF = { S, V, SCEN, evaluate, draw, compose, drawCardCanvas, exportPNG, setCardTab, zoomAt, fitView, last: () => LAST, resultsModel, stationModel, skyCat, makeView, baseScale, clampView, dims: () => [CW, CH] };
+window.__FTF = { pdfBuild, S, V, SCEN, evaluate, draw, compose, drawCardCanvas, exportPNG, setCardTab, zoomAt, fitView, last: () => LAST, resultsModel, stationModel, skyCat, makeView, baseScale, clampView, dims: () => [CW, CH] };
 
 })();
 </script>
