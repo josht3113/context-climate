@@ -1,0 +1,67 @@
+name: Update Climate Trends Data
+
+# TEMPORARY probe form: downloads every candidate source for the Climate
+# Trends Lab and commits the raw files to this branch so the parser can be
+# written against the real files. Replaced by the real workflow before merge.
+
+on:
+  push:
+    branches: [climate-trends]
+    paths:
+      - '.github/workflows/update-climate-trends.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download
+        run: |
+          D=scripts/data/climate-trends-raw
+          mkdir -p $D
+          UA="Mozilla/5.0 (X11; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/115.0"
+          fetch () {
+            name="$1"; url="$2"
+            if curl -fsSL --retry 3 --retry-delay 5 --max-time 120 --connect-timeout 25 \
+                 -H "User-Agent: $UA" -o "$D/$name" "$url"; then
+              echo "OK   $name $(wc -c < $D/$name) bytes  $url" | tee -a $D/_log.txt
+            else
+              echo "FAIL $name (curl $?)  $url" | tee -a $D/_log.txt
+              rm -f "$D/$name"
+            fi
+          }
+          : > $D/_log.txt
+          fetch co2_annmean_mlo.txt  https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_annmean_mlo.txt
+          fetch gistemp.csv          "https://data.giss.nasa.gov/gistemp/tabledata_v4/GLB.Ts+dSST.csv"
+          fetch star_free_ref_90.csv https://www.star.nesdis.noaa.gov/socd/lsa/SeaLevelRise/slr/slr_sla_gbl_free_ref_90.csv
+          fetch star_free_txj1j2_90.csv https://www.star.nesdis.noaa.gov/socd/lsa/SeaLevelRise/slr/slr_sla_gbl_free_txj1j2_90.csv
+          fetch frederikse.xlsx      https://zenodo.org/records/3862995/files/global_basin_timeseries.xlsx
+          fetch ohc_pent_2000.dat    https://www.ncei.noaa.gov/data/oceans/woa/DATA_ANALYSIS/3M_HEAT_CONTENT/DATA/basin/pentad/pent_h22-w0-2000m.dat
+          fetch ohc_year_2000.dat    https://www.ncei.noaa.gov/data/oceans/woa/DATA_ANALYSIS/3M_HEAT_CONTENT/DATA/basin/yearly/h22-w0-2000m.dat
+          fetch ohc_year_700.dat     https://www.ncei.noaa.gov/data/oceans/woa/DATA_ANALYSIS/3M_HEAT_CONTENT/DATA/basin/yearly/h22-w0-700m.dat
+          fetch hot_surface_co2.txt  https://hahana.soest.hawaii.edu/hot/hotco2/HOT_surface_CO2.txt
+          fetch battery_meantrend.csv https://tidesandcurrents.noaa.gov/sltrends/data/8518750_meantrend.csv
+          fetch battery_meantrend.txt https://tidesandcurrents.noaa.gov/sltrends/data/8518750_meantrend.txt
+          fetch nsidc_n09.csv        https://noaadata.apps.nsidc.org/NOAA/G02135/north/monthly/data/N_09_extent_v4.0.csv
+          fetch svs_greenland.txt    https://svs.gsfc.nasa.gov/webapps/sealevelgraphs/Updated/data/greenland_mass_200204_202404.txt
+          fetch svs_antarctica.txt   https://svs.gsfc.nasa.gov/webapps/sealevelgraphs/Updated/data/antarctica_mass_200204_202404.txt
+          for src in GFZ COST-G; do for reg in GIS AIS; do
+            base="ftp://isdcftp.gfz-potsdam.de/grace/GravIS/$src/Level-3/ICE/$reg/"
+            echo "== $base" | tee -a $D/_log.txt
+            curl -s --max-time 60 "$base" | tee -a $D/_log.txt || echo "list failed" | tee -a $D/_log.txt
+            for f in $(curl -s --max-time 60 -l "$base" | grep -i -E '\.(asc|csv|txt)$' | head -6); do
+              fetch "gravis_${src}_${reg}_$f" "$base$f"
+            done
+          done; done
+          ls -la $D
+      - name: Commit raw files
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add scripts/data/climate-trends-raw
+          git commit -m "tmp: raw source files for Climate Trends Lab [automated]" || exit 0
+          git push
