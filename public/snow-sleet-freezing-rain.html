@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Snow, Sleet &amp; Freezing Rain</title>
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="cc-print.js"></script>
 <style>
 :root { --tool-accent: var(--accent-hourly); }
 html, body { height: 100%; }
@@ -1309,12 +1310,120 @@ function urlParams() { const p = new URLSearchParams(location.search);
 { const p = urlParams(), t = p.get('tab'); if (t === 'front' || t === 'prof') { S.tab = t; document.querySelectorAll('#tabs [data-tab]').forEach(x => x.classList.toggle('is-active', x.dataset.tab === t)); }
   if (p.get('units') === 'us') { S.units = 'us'; document.querySelectorAll('#units [data-u]').forEach(x => x.classList.toggle('is-active', x.dataset.u === 'us')); } }
 updateModel(); GROUND.cur = M.f.type;
+/* ═══════════════════ BLACK & WHITE PDF (shared cc-print.js) ═══════════════════
+   Profiles: four temperature-vs-height panels (Snow · Sleet · Freezing rain · Rain), blank for
+   students, the snap soundings on the teacher copy; or one large graph of the current profile.
+   Warm Front: city map at the current time plus a city × time table, blank for students and
+   filled with present-weather symbols on the teacher copy. */
+const CP = window.CCPrint;
+/* ESSRT present-weather symbol in black, 62-unit box like drawSym */
+function pdfSym(d, kind, x, y, size){
+  const s = size/62, X = u => x + u*s, Y = v => y + v*s; d.setFillColor(CP.K); CP.pen(d, { w: 3.8*s, c: CP.K, cap: 'round' });
+  const dot = (u, v, r) => d.circle(X(u), Y(v), r*s, 'F');
+  const star = (u, r) => { for (let i = 0; i < 3; i++){ const a = i*Math.PI/3; d.moveTo(X(u - Math.cos(a)*r), Y(-Math.sin(a)*r)); d.lineTo(X(u + Math.cos(a)*r), Y(Math.sin(a)*r)); } d.stroke(); };
+  if (kind === 'rain'){ dot(-11, 0, 6.4); dot(11, 0, 6.4); }
+  else if (kind === 'snow'){ star(-11, 10.5); star(11, 10.5); }
+  else if (kind === 'sleet'){ d.setLineJoin('round'); d.moveTo(X(0), Y(-14)); d.lineTo(X(20), Y(22.12)); d.lineTo(X(-20), Y(22.12)); d.close(); d.stroke(); dot(0, 7, 5.8); }
+  else if (kind === 'fzra'){ d.moveTo(X(-18), Y(8)); d.curveTo(X(-18), Y(-3), X(-1), Y(-3), X(-1), Y(8)); d.curveTo(X(-1), Y(19), X(17), Y(19), X(17), Y(8)); d.stroke(); dot(0, -13, 6.2); }
+  d.setLineCap('butt');
+}
+function pdfSymKey(d, x, y){ let cx = x; CP.text(d, 'Present weather', cx, y + 3, { s: 8, b: true }); cx += 76;
+  for (const k of ORDER){ pdfSym(d, k, cx + 9, y, 15); CP.text(d, TYPES[k].n, cx + 21, y + 3, { s: 8 }); cx += 21 + CP.textW(d, TYPES[k].n, { s: 8 }) + 18; } }
+/* one temperature-vs-height graph; returns the mapping */
+function pdfProfAxes(d, F, small){
+  const us = isUS(), zTop = us ? ZTOP*3280.84 : ZTOP;
+  const ax = us ? { min: TMIN*9/5 + 32, max: TMAX*9/5 + 32, step: 10, minor: 5, title: small ? '°F' : 'Temperature (°F)' }
+               : { min: TMIN, max: TMAX, step: 4, minor: 2, fmt: v => String(v).replace('-', MINUS), title: small ? '°C' : 'Temperature (°C)' };
+  const ay = us ? { min: 0, max: zTop, step: 2000, minor: 1000, fmt: v => v ? (v/1000) + 'k' : '0', title: small ? null : 'Height (ft)' }
+               : { min: 0, max: zTop, step: 1, minor: 0.5, title: small ? null : 'Height (km)' };
+  const A = CP.axes(d, F, { x: ax, y: ay, yTitleGap: small ? 26 : 34 });
+  if (small) CP.text(d, us ? 'ft' : 'km', F.x - 4, F.y - 6, { f: 'CourierPrime', b: true, s: 8, a: 'right' });
+  /* freezing line and pressure scale */
+  const x0 = A.X(us ? 32 : 0); CP.line(d, [[x0, F.y], [x0, F.y + F.h]], { w: 1.3, c: CP.K, dash: [5, 3] });
+  CP.text(d, us ? '32 °F' : '0 °C', x0, F.y - 5, { f: 'CourierPrime', b: true, s: 8, a: 'center' });
+  for (const p of [1000, 900, 800, 700]){ const y = A.Y(us ? zAtP(p)*3280.84 : zAtP(p)); CP.line(d, [[F.x + F.w, y], [F.x + F.w + 4, y]], { w: 0.6 }); CP.text(d, String(p), F.x + F.w + 6, y + 2.8, { f: 'CourierPrime', b: true, s: 7.5 }); }
+  CP.text(d, 'mb', F.x + F.w + 6, F.y - 6, { f: 'CourierPrime', b: true, s: 8 });
+  const plot = T => { const pts = []; for (let i = 0; i <= 160; i++){ const z = i/160*ZTOP; pts.push([A.X(us ? T(z)*9/5 + 32 : T(z)), A.Y(us ? z*3280.84 : z)]); }
+    CP.clipRect(d, F); CP.line(d, pts, { w: 2, c: CP.K }); d.restoreGraphicsState(); };
+  return { A, plot };
+}
+function pdfProfiles(d, teacher){
+  const W = 792, H = 612; CP.page(d, W, H, { title: 'Temperature profiles', sub: 'Snow · sleet · freezing rain · rain' + (teacher ? ' · the tool’s snap profiles' : ''), teacher,
+    src: 'Idealized soundings (the tool’s snap profiles); pressure from the standard atmosphere. Precipitation type from the energy-area method of Bourgouin (2000). Symbols per NYS ESSRT p. 18 (2026). ContextClimate · Snow, Sleet & Freezing Rain.' });
+  const gap = 46, x0 = 70, w = (W - x0 - 40 - gap*3)/4, y0 = 130, h = 330;
+  ORDER.forEach((k, i) => { const F = { x: x0 + i*(w + gap), y: y0, w, h };
+    pdfSym(d, k, F.x + 10, F.y - 30, 17); CP.text(d, TYPES[k].n, F.x + 24, F.y - 26, { f: 'ZillaSlab', b: true, s: 12 });
+    const g = pdfProfAxes(d, F, true); if (teacher) g.plot(profileFromParams(SNAPS[k]).T); });
+  pdfSymKey(d, x0, y0 + h + 52);
+}
+function pdfCurrent(d, teacher){
+  const W = 792, H = 612; CP.page(d, W, H, { title: 'Temperature profile', sub: (teacher ? 'Current profile · ground: ' + TYPES[M.f.type].n : 'Blank graph'), teacher,
+    src: 'Idealized sounding; pressure from the standard atmosphere. Precipitation type from the energy-area method of Bourgouin (2000). ContextClimate · Snow, Sleet & Freezing Rain.' });
+  const F = { x: 150, y: 104, w: 470, h: 410 }, g = pdfProfAxes(d, F, false); if (teacher) g.plot(M.T);
+  pdfSymKey(d, 150, F.y + F.h + 50);
+}
+function pdfFrontLine(d, pts, kind, side){
+  if (pts.length < 2) return; const s = 4.2, spacing = s*3.6; CP.line(d, pts, { w: 1.4, c: CP.K }); d.setFillColor(CP.K); let carry = spacing*0.6;
+  for (let i = 0; i < pts.length - 1; i++){ const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); if (L < 1e-6) continue;
+    const ux = dx/L, uy = dy/L, nx = -uy*side, ny = ux*side;
+    for (let t = carry; t < L; t += spacing){ const cx = x1 + ux*t, cy = y1 + uy*t;
+      if (kind === 'cold'){ d.moveTo(cx - ux*s, cy - uy*s); d.lineTo(cx + nx*s*1.35, cy + ny*s*1.35); d.lineTo(cx + ux*s, cy + uy*s); d.close(); d.fill(); }
+      else { const a = Math.atan2(ny, nx); for (let k = 0; k <= 10; k++){ const an = a - Math.PI/2 + Math.PI*k/10; const X = cx + Math.cos(an)*s, Y = cy + Math.sin(an)*s; k ? d.lineTo(X, Y) : d.moveTo(X, Y); } d.close(); d.fill(); } }
+    carry = spacing - ((L - carry) % spacing); if (carry >= spacing) carry -= spacing; }
+}
+function pdfFrontPage(d, teacher){
+  const W = 792, H = 612; CP.page(d, W, H, { title: 'Warm front · ' + clockLabel(S.t, true), sub: 'Idealized warm front' + (teacher ? ' · precipitation types filled in' : ''), teacher,
+    src: 'Idealized warm front moving north at 48 km/h (30 mph). Precipitation type from the energy-area method of Bourgouin (2000). Symbols per NYS ESSRT p. 18 (2026). ContextClimate · Snow, Sleet & Freezing Rain.' });
+  /* map */
+  const F = CP.fit((MAPV.x1 - MAPV.x0)/(MAPV.y1 - MAPV.y0), 40, 92, 300, 436), sc = F.w/(MAPV.x1 - MAPV.x0);
+  const P = (x, y) => [F.x + (x - MAPV.x0)*sc, F.y + (MAPV.y1 - y)*sc], LL = (lon, lat) => { const q = LCC(lon, lat); return P(q[0], q[1]); };
+  CP.clipRect(d, F);
+  CP.pen(d, { w: 0.4, c: '#8a8a8a' }); for (const ln of GEO.borders) ln.forEach(([x, y], i) => { const q = P(x, y); i ? d.lineTo(q[0], q[1]) : d.moveTo(q[0], q[1]); }); d.stroke();
+  CP.pen(d, { w: 0.6, c: CP.K }); for (const ring of GEO.land){ ring.forEach(([x, y], i) => { const q = P(x, y); i ? d.lineTo(q[0], q[1]) : d.moveTo(q[0], q[1]); }); d.close(); } d.stroke();
+  const latF = latOfS(frontS(S.t)), Lp = LL(-77.9, latF);
+  if (teacher){ /* precipitation-type bands: boundaries and a symbol in each band */
+    const fc = frontCache(S.t), cols = fc.cols; let i0 = 0;
+    while (i0 < cols.length){ let i1 = i0; while (i1 + 1 < cols.length && cols[i1 + 1].type === cols[i0].type) i1++;
+      const sA = cols[i0].s - fc.step/2, sB = cols[i1].s + fc.step/2, ty = cols[i0].type;
+      if (i1 + 1 < cols.length){ const pts = []; for (let k = 0; k <= 40; k++) pts.push(LL(lerp(-80.5, -67.5, k/40), latOfS(sB))); CP.line(d, pts, { w: 0.7, c: '#555555', dash: [3, 2] }); }
+      /* symbol in the middle of the band's visible part */
+      const yA = Math.min(F.y + F.h, LL(-77.3, latOfS(sA))[1]), yB = Math.max(F.y, LL(-77.3, latOfS(sB))[1]);
+      if (yA - yB > 30){ const q = LL(-77.3, latOfS((sA + sB)/2)); pdfSym(d, ty, q[0], (yA + yB)/2, 18); }
+      i0 = i1 + 1; } }
+  const cf = [Lp]; for (let k = 1; k <= 6; k++) cf.push([Lp[0] - k*24*sc*0.55, Lp[1] + k*70*sc]);
+  pdfFrontLine(d, cf, 'cold', -1);
+  const wp = []; for (let i = 0; i <= 40; i++) wp.push(LL(lerp(-77.9, -67.5, i/40), latF)); pdfFrontLine(d, wp, 'warm', -1);
+  CP.knock(d, 'L', Lp[0], Lp[1] - 9, { f: 'ZillaSlab', b: true, s: 16, a: 'center' });
+  for (const ct of CITIES){ const q = LL(ct.lon, ct.lat); d.setFillColor(CP.K); d.circle(q[0], q[1], 2.4, 'F');
+    const left = ct.k === 'nyc' || ct.k === 'phl'; CP.knock(d, ct.n, q[0] + (left ? -5 : 5), q[1] + (ct.k === 'isp' ? 10 : -3), { s: 8, b: true, a: left ? 'right' : 'left' }); }
+  d.restoreGraphicsState(); CP.pen(d, { w: 0.8, c: CP.K }); d.rect(F.x, F.y, F.w, F.h, 'S');
+  /* city × time table */
+  const tx = 370, tw = W - 40 - tx, c0 = 92, cw = (tw - c0)/TIMES.length, ty0 = 120, rh = 54;
+  CP.text(d, 'Precipitation at the ground', tx, ty0 - 22, { f: 'ZillaSlab', b: true, s: 12 });
+  TIMES.forEach((t, j) => CP.text(d, clockLabel(t), tx + c0 + cw*(j + 0.5), ty0 - 4, { f: 'CourierPrime', b: true, s: 8.5, a: 'center' }));
+  CP.pen(d, { w: 0.4, c: CP.M });
+  for (let i = 0; i <= CITIES.length; i++){ d.moveTo(tx, ty0 + i*rh); d.lineTo(tx + tw, ty0 + i*rh); }
+  for (let j = 0; j <= TIMES.length; j++){ d.moveTo(tx + c0 + j*cw, ty0); d.lineTo(tx + c0 + j*cw, ty0 + CITIES.length*rh); } d.stroke();
+  CP.pen(d, { w: 0.8, c: CP.K }); d.rect(tx, ty0, tw, CITIES.length*rh, 'S');
+  CITIES.forEach((ct, i) => { CP.text(d, ct.n, tx + 6, ty0 + i*rh + rh/2 + 3, { s: 9, b: true });
+    if (teacher) TIMES.forEach((t, j) => { const ty = TL[i][j], cx = tx + c0 + cw*(j + 0.5), cy = ty0 + i*rh + rh/2 - 5;
+      pdfSym(d, ty, cx, cy, 20); CP.text(d, TYPES[ty].n, cx, cy + 19, { s: 6.4, a: 'center', c: '#333333' }); }); });
+  pdfSymKey(d, tx, ty0 + CITIES.length*rh + 30);
+}
+async function pdfBuild(o){ const d = CP.doc('l'); let first = true;
+  for (const id of o.pages){ if (!first) d.addPage('letter', 'l'); first = false;
+    if (id === 'four') pdfProfiles(d, o.teacher); else if (id === 'current') pdfCurrent(d, o.teacher); else pdfFrontPage(d, o.teacher); }
+  return d; }
+const printUI = CP.mount({ before: document.getElementById('bPNG'), status: document.getElementById('status'), teacher: true,
+  pages: [{ id: 'four', label: 'Profiles · four types', checked: true }, { id: 'current', label: 'Profile · one large graph' }, { id: 'front', label: 'Warm front · map + city table', checked: true }],
+  filename: () => 'snow-sleet-freezing-rain', build: async o => pdfBuild(o) });
+document.getElementById('bPNG').addEventListener('click', () => printUI.close());
 (async function init() {
   renderControls(); renderCard(); updatePngMenu();
   try { await Promise.all([`700 20px ${FD}`, `700 27px ${FD}`, `600 13px ${FB}`, `700 13px ${FM}`, `500 13px ${FM}`].map(f => document.fonts.load(f))); } catch (e) {}
   resize(); requestAnimationFrame(loop);
 })();
-window.__SSF = { S, M: () => M, hit: () => HIT, last: () => LAST, fall, profileFromParams, layers, wfT, frontS, CITIES, TL, TIMES, cityAt, updateModel, refresh, draw, compose, renderControls, setT, goSnap, dropFlake, selectCity, exportPNG, exportGIF, exportMP4, lzw, buildPalette, gifBytes, advance, stepFrame, sweep, SNAPS, TYPES };
+window.__SSF = { pdfBuild, S, M: () => M, hit: () => HIT, last: () => LAST, fall, profileFromParams, layers, wfT, frontS, CITIES, TL, TIMES, cityAt, updateModel, refresh, draw, compose, renderControls, setT, goSnap, dropFlake, selectCity, exportPNG, exportGIF, exportMP4, lzw, buildPalette, gifBytes, advance, stepFrame, sweep, SNAPS, TYPES };
 </script>
 </body>
 </html>
