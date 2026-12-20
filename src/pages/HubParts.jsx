@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import ToolCard from '../components/ToolCard'
 import HeroMeta from './HeroMeta'
 import { countCards } from './toolSearch'
@@ -12,6 +13,9 @@ export function HubHero({ purpose, title, toolCount, children }) {
       <p className={styles.purpose}>{purpose}</p>
       <h1 className={styles.title}>{title}</h1>
       {children}
+      <p className={styles.teachers}>
+        <Link to="/teachers">For teachers: downloads, printables and classroom use →</Link>
+      </p>
     </section>
   )
 }
