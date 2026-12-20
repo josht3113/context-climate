@@ -1,54 +1,100 @@
 name: Update Climate Trends Data
 
-# TEMPORARY probe form: downloads every candidate source for the Climate
-# Trends Lab and commits the raw files to this branch so the parser can be
-# written against the real files. Replaced by the real workflow before merge.
+# Rebuilds public/data/climate-trends.json for the Climate Trends Lab
+# (public/climate-trends.html) from nine public records. Each source is
+# downloaded and validated on its own: a source that fails keeps the series
+# already committed, the good ones are still committed, and the run then goes
+# red so the failure is seen. Listed in deploy.yml's workflow_run list.
 
 on:
-  push:
-    branches: [climate-trends]
-    paths:
-      - '.github/workflows/update-climate-trends.yml'
+  schedule:
+    # Weekly. The records update monthly or yearly, on different days.
+    - cron: '23 9 * * 3'
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: climate-trends-data
+  cancel-in-progress: false
+
 jobs:
-  probe:
+  update:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Download
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Download sources
         run: |
-          D=scripts/data/climate-trends-raw
+          D=/tmp/climate-trends
           mkdir -p $D
           UA="Mozilla/5.0 (X11; Linux x86_64; rv:109.0) Gecko/20100101 Firefox/115.0"
           fetch () {
             name="$1"; url="$2"
             if curl -fsSL --retry 3 --retry-delay 5 --max-time 120 --connect-timeout 25 \
                  -H "User-Agent: $UA" -o "$D/$name" "$url"; then
-              echo "OK   $name $(wc -c < $D/$name) bytes  $url" | tee -a $D/_log.txt
+              echo "ok   $name $(wc -c < $D/$name) bytes"
             else
-              echo "FAIL $name (curl $?)  $url" | tee -a $D/_log.txt
+              echo "FAIL $name (curl exit $?)"
               rm -f "$D/$name"
             fi
           }
-          : > $D/_log.txt
-          rm -f $D/bats_ph.txt $D/coops_battery_2010s.csv $D/psmsl_12_monthly.txt
+          # NOAA GML: Mauna Loa annual mean CO2
+          fetch co2_annmean_mlo.txt https://gml.noaa.gov/webdata/ccgg/trends/co2/co2_annmean_mlo.txt
+          # NASA GISTEMP v4 global means
+          fetch gistemp.csv "https://data.giss.nasa.gov/gistemp/tabledata_v4/GLB.Ts+dSST.csv"
+          # AVISO reference global mean sea level (altimetry, GIA applied). NOAA STAR's
+          # series stopped in Feb 2025, so it is not used.
           fetch aviso_gmsl.txt "https://data.aviso.altimetry.fr/aviso-gateway/data/indicators/msl/MSL_Serie_MERGED_Global_AVISO_GIA_Adjust_Filter2m.txt"
-          fetch aviso_gmsl_tds.txt "https://tds-odatis.aviso.altimetry.fr/thredds/fileServer/msl/MSL_Serie_MERGED_Global_AVISO_GIA_Adjust_Filter2m.txt"
-          fetch aviso_readme.txt "https://data.aviso.altimetry.fr/aviso-gateway/data/indicators/msl/AVISO_readme_msl_files.txt"
-          fetch cu_gmsl.txt "https://sealevel.colorado.edu/files/2026_rel1/gmsl_2026rel1_seasons_rmvd.txt"
-          fetch hot_wayback.txt "https://web.archive.org/web/2026id_/https://hahana.soest.hawaii.edu/hot/hotco2/HOT_surface_CO2.txt"
-          fetch hot_wayback_products.txt "https://web.archive.org/web/2026id_/https://hahana.soest.hawaii.edu/hot/products/HOT_surface_CO2.txt"
-          curl -sIL -m 60 "https://web.archive.org/web/2026id_/https://hahana.soest.hawaii.edu/hot/hotco2/HOT_surface_CO2.txt" | grep -i -E "^HTTP|^location|memento-datetime" | tee -a $D/_log.txt || true
-          echo | openssl s_client -connect hahana.soest.hawaii.edu:443 -servername hahana.soest.hawaii.edu 2>/dev/null | openssl x509 -noout -dates -subject 2>&1 | tee -a $D/_log.txt || true
-          ls -la $D
-      - name: Commit raw files
+          # NOAA CO-OPS: The Battery, monthly mean sea level, whole record in one request
+          fetch coops_battery_all.csv "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?begin_date=18560101&end_date=$(date -u +%Y)1231&station=8518750&product=monthly_mean&datum=MSL&units=metric&time_zone=gmt&format=csv&application=contextclimate"
+          # NOAA NCEI: 0-2000 m ocean heat content, pentadal
+          fetch ohc_pent_2000.dat https://www.ncei.noaa.gov/data/oceans/woa/DATA_ANALYSIS/3M_HEAT_CONTENT/DATA/basin/pentad/pent_h22-w0-2000m.dat
+          # NSIDC Sea Ice Index: September extent
+          fetch nsidc_n09.csv https://noaadata.apps.nsidc.org/NOAA/G02135/north/monthly/data/N_09_extent_v4.0.csv
+          # GFZ GravIS ice mass. The version number is part of the file name, so read
+          # it from the directory listing.
+          G=https://isdc-data.gfz.de/grace/GravIS/GFZ/Level-3/ICE
+          for reg in GIS AIS; do
+            curl -sL --max-time 60 -H "User-Agent: $UA" "$G/$reg/" -o /tmp/idx_$reg.html || true
+            f=$(grep -o "GRAVIS-3_GFZOP_0600_${reg}_BAVE_AWI_[0-9]*\.asc" /tmp/idx_$reg.html | sort -u | tail -1)
+            if [ -n "$f" ]; then fetch "gravis_${reg}.asc" "$G/$reg/$f"; else echo "FAIL gravis_${reg}.asc (no file in the listing)"; fi
+          done
+          # HOT Station ALOHA surface CO2 product. In Dec 2026 the server's TLS
+          # certificate had expired; certificate checks stay on, and the Internet
+          # Archive's latest copy is the fallback.
+          fetch hot_surface_co2.txt https://hahana.soest.hawaii.edu/hot/hotco2/HOT_surface_CO2.txt
+          [ -s $D/hot_surface_co2.txt ] || fetch hot_surface_co2.txt "https://web.archive.org/web/2id_/https://hahana.soest.hawaii.edu/hot/hotco2/HOT_surface_CO2.txt"
+
+      - name: Validate and build
+        run: python3 scripts/build_climate_trends_data.py /tmp/climate-trends
+
+      - name: Commit if data changed
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add scripts/data/climate-trends-raw
-          git commit -m "tmp: raw source files for Climate Trends Lab [automated]" || exit 0
-          git push
+          git add public/data/climate-trends.json
+          if git diff --staged --quiet; then
+            echo "No change — nothing to commit."
+          else
+            git commit -m "chore: update climate trends data [automated]"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi
+
+      - name: Report source failures
+        if: always()
+        run: |
+          if [ -f /tmp/climate-trends/FAILURES ]; then
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error::$line"
+            done < /tmp/climate-trends/FAILURES
+            exit 1
+          fi
+          echo "All sources validated."

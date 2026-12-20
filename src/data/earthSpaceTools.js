@@ -800,6 +800,15 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Climate Change', 'Real Data'],
+            title:       'Climate Trends Lab',
+            description: 'Nine measured climate records: carbon dioxide, global temperature, sea level, ocean heat, ocean pH, ice sheets and sea ice. Set two points on a record, find its rate of change, extend the line to a later year and compare it with what was measured. Then cut emissions in a scenario and follow temperature and sea level to 2100.',
+            footerTags:  ['Rate of Change', 'Extrapolation', 'Emissions Scenarios'],
+            to:          '/earthandspace/climate-trends',
+            thumb:       '/thumbs/climate-trends.webp',
+            status:      'live',
+          },
+          {
             tags:        ['Climographs', 'Real Data'],
             title:       'Climographs',
             description: 'Monthly temperature and precipitation normals for 300+ U.S. cities. Compare two climates on the same axes, explore Köppen types and temperature ranges on a map, load contrast pairs for each climate factor, or guess a mystery city from its climograph.',
