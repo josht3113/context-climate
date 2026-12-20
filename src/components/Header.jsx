@@ -22,7 +22,7 @@ const HUBS = [
 ]
 
 function hubFor(pathname) {
-  if (pathname === '/') return null
+  if (pathname === '/' || pathname === '/teachers') return null
   if (pathname === '/earthandspace' || pathname.startsWith('/earthandspace/')) return 'earth'
   if (EARTH_SPACE_PATHS.has(pathname)) return 'earth'
   return 'wx'
@@ -83,6 +83,12 @@ export default function Header() {
           </nav>
 
           <div className={styles.utility}>
+            <NavLink
+              to="/teachers"
+              className={({ isActive }) => `${styles.textLink} ${isActive ? styles.textLinkActive : ''}`}
+            >
+              For teachers
+            </NavLink>
             <a href="#" onClick={handleContactClick} className={styles.iconLink} aria-label="Email Josh" title="Email">
               <MailIcon />
             </a>
@@ -112,6 +118,10 @@ export default function Header() {
             {hub.label}
           </NavLink>
         ))}
+
+        <NavLink to="/teachers" className={styles.drawerItem} onClick={() => setOpen(false)}>
+          For teachers
+        </NavLink>
 
         <div className={styles.drawerUtility}>
           <a href="#" onClick={handleContactClick} className={styles.drawerIconLink}>

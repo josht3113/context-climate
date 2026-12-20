@@ -31,6 +31,7 @@ import SolarOutput                  from './pages/SolarOutput'
 import Igneous                     from './pages/Igneous'
 import ScrollToTop                 from './components/ScrollToTop'
 import EarthAndSpace               from './pages/EarthAndSpace'
+import Teachers                    from './pages/Teachers'
 import Bowens                      from './pages/Bowens'
 import Metamorphic                 from './pages/Metamorphic'
 import SedimentTransport           from './pages/SedimentTransport'
@@ -233,6 +234,7 @@ export default function App() {
           <Route path="/solar-output"                        element={<SolarOutput />}             />
           <Route path="/igneous"                             element={<Igneous />}                 />
           <Route path="/earthandspace"                       element={<EarthAndSpace />}           />
+          <Route path="/teachers"                            element={<Teachers />}                />
           <Route path="/bowens"                              element={<Bowens />}                  />
           <Route path="/metamorphic"                         element={<Metamorphic />}             />
           <Route path="/stream-transport"                    element={<Navigate to="/earthandspace/sediment-transport" replace />} />
@@ -397,7 +399,7 @@ export default function App() {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
           <a
-            href="/context-climate/privacy.html"
+            href="/privacy.html"
             style={{
               fontFamily: 'var(--font-mono)',
               fontSize: '11px',
