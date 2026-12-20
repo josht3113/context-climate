@@ -1,15 +1,19 @@
 import { useEffect, useRef } from 'react'
 import styles from './AdUnit.module.css'
-
-// AdSense publisher ID — matches the loader script in index.html.
-const AD_CLIENT = 'ca-pub-7204677737254346'
+import { ADS_ENABLED, AD_CLIENT } from '../config/ads'
 
 // One manual AdSense slot with a small "Advertisement" label above it.
 //   Fixed size  → pass width + height (e.g. the 160×600 side rail).
 //   Responsive  → omit width/height; `format` sets the shape (default 'auto').
 // The whole block (label included) collapses when AdSense reports the slot
 // as unfilled, so an empty labeled box never sits on the page.
-export default function AdUnit({ slot, width, height, format = 'auto', className = '' }) {
+export default function AdUnit(props) {
+  // Ads switched off site-wide: render nothing (no label, no <ins>, no push).
+  if (!ADS_ENABLED) return null
+  return <AdSlot {...props} />
+}
+
+function AdSlot({ slot, width, height, format = 'auto', className = '' }) {
   const insRef = useRef(null)
 
   useEffect(() => {
