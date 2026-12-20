@@ -32,6 +32,7 @@ import Igneous                     from './pages/Igneous'
 import ScrollToTop                 from './components/ScrollToTop'
 import EarthAndSpace               from './pages/EarthAndSpace'
 import Teachers                    from './pages/Teachers'
+import Links                       from './pages/Links'
 import Bowens                      from './pages/Bowens'
 import Metamorphic                 from './pages/Metamorphic'
 import SedimentTransport           from './pages/SedimentTransport'
@@ -235,6 +236,7 @@ export default function App() {
           <Route path="/igneous"                             element={<Igneous />}                 />
           <Route path="/earthandspace"                       element={<EarthAndSpace />}           />
           <Route path="/teachers"                            element={<Teachers />}                />
+          <Route path="/links"                               element={<Links />}                   />
           <Route path="/bowens"                              element={<Bowens />}                  />
           <Route path="/metamorphic"                         element={<Metamorphic />}             />
           <Route path="/stream-transport"                    element={<Navigate to="/earthandspace/sediment-transport" replace />} />
