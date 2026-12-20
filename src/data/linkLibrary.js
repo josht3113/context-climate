@@ -16,6 +16,7 @@ export const LINK_SECTIONS = [
             { title: "forecast.city", url: "https://forecast.city/" },
             { title: "celsius.earth", url: "https://celsius.earth/" },
             { title: "Squall Cloud", url: "https://squall.cloud/" },
+            { title: "Forecast Eagle", url: "https://forecasteagle.com/" },
           ] },
         ],
         videos: [
