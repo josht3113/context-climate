@@ -7,11 +7,13 @@
  * CCPrint.ready()          loads jsPDF and the embedded fonts (mount calls it for you)
  * CCPrint.doc(orient)      new letter-size jsPDF document in points, fonts registered
  * Drawing helpers: page, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside,
- *   hatch, shape, legend, table, kv, geoBase, fit.  Colors: CCPrint.K / S / M / L.
+ *   hatch, shape, legend, table, kv, geoBase, fit, axes, line.  Colors: CCPrint.K / S / M / L.
+ * jsPDF is served from vendor/ (self-hosted so school filters that block CDNs don't break printing);
+ * the jsDelivr copy is only a fallback.
  */
 (function(){
 'use strict';
-const LIB='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+const LIB='vendor/jspdf.umd.min.js', LIB_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 const FONTS=[['PublicSans-Regular.ttf','PublicSans','normal'],['PublicSans-Bold.ttf','PublicSans','bold'],['ZillaSlab-Bold.ttf','ZillaSlab','bold'],
   ['CourierPrime-Regular.ttf','CourierPrime','normal'],['CourierPrime-Bold.ttf','CourierPrime','bold']];
 const K='#111111', S='#555555', M='#8a8a8a', L='#c4c4c4';
@@ -20,7 +22,7 @@ let libP=null, fontData=null;
 function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load '+src)); document.head.appendChild(s); }); }
 function ab2b64(buf){ const u=new Uint8Array(buf); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
 async function ready(fontDir){ fontDir=fontDir||'fonts/pdf/';
-  if(!window.jspdf){ if(!libP) libP=loadScript(LIB); await libP; }
+  if(!window.jspdf){ if(!libP) libP=loadScript(LIB).catch(()=>loadScript(LIB_CDN)); await libP; }
   if(!fontData){ const d={}; await Promise.all(FONTS.map(async f=>{ const r=await fetch(fontDir+f[0]); if(!r.ok) throw new Error('font '+f[0]); d[f[0]]=ab2b64(await r.arrayBuffer()); })); fontData=d; } }
 function doc(orient){ const d=new window.jspdf.jsPDF({unit:'pt',format:'letter',orientation:orient||'l',compress:true});
   for(const f of FONTS){ d.addFileToVFS(f[0],fontData[f[0]]); d.addFont(f[0],f[1],f[2]); } d.setLineJoin('round'); return d; }
@@ -100,6 +102,32 @@ function geoBase(d,F,p,praw,base,o){ o=o||{}; const step=o.step||10, lab=o.labSt
   for(let lo=Math.ceil(LO[0]/lab)*lab;lo<=LO[1];lo+=lab){ const q=praw([lo,mid[1]]); if(q[0]<F.x+8||q[0]>F.x+F.w-8) continue; text(d,ew(lo),q[0],F.y+F.h+9,{f:'CourierPrime',b:true,s:7.5,c:S,a:'center'}); }
   pen(d,{w:0.8,c:K}); d.rect(F.x,F.y,F.w,F.h,'S'); }
 
+/* ── graph axes ──
+ * axes(d, F, {x:{min,max,step,minor,fmt,title,ticks}, y:{...}, y2:{fmt,title}, grid:true})
+ *   ticks: optional [{v,t}] replacing the stepped labels. y2 labels the right edge at the y major ticks with y2.fmt(v).
+ *   Returns {X(v), Y(v)} mapping data to page points. Light minor grid, darker major grid, black frame. */
+function axes(d,F,o){ const ax=o.x, ay=o.y, X=v=>F.x+(v-ax.min)/(ax.max-ax.min)*F.w, Y=v=>F.y+F.h-(v-ay.min)/(ay.max-ay.min)*F.h;
+  const seq=(a,lo,hi,st)=>{ const out=[]; if(!(st>0)) return out; for(let v=Math.ceil(lo/st-1e-9)*st;v<=hi+1e-9;v+=st) out.push(+v.toFixed(6)); return out; };
+  if(o.grid!==false){
+    if(ax.minor){ pen(d,{w:0.2,c:L}); seq(0,ax.min,ax.max,ax.minor).forEach(v=>{ d.moveTo(X(v),F.y); d.lineTo(X(v),F.y+F.h); }); d.stroke(); }
+    if(ay.minor){ pen(d,{w:0.2,c:L}); seq(0,ay.min,ay.max,ay.minor).forEach(v=>{ d.moveTo(F.x,Y(v)); d.lineTo(F.x+F.w,Y(v)); }); d.stroke(); }
+    pen(d,{w:0.45,c:M}); seq(0,ax.min,ax.max,ax.step).forEach(v=>{ d.moveTo(X(v),F.y); d.lineTo(X(v),F.y+F.h); });
+    seq(0,ay.min,ay.max,ay.step).forEach(v=>{ d.moveTo(F.x,Y(v)); d.lineTo(F.x+F.w,Y(v)); }); d.stroke(); }
+  pen(d,{w:0.8,c:K}); d.rect(F.x,F.y,F.w,F.h,'S');
+  const fx=ax.fmt||(v=>String(v)), fy=ay.fmt||(v=>String(v)), tf={f:'CourierPrime',b:true,s:8,c:K};
+  (ax.ticks||seq(0,ax.min,ax.max,ax.step).map(v=>({v,t:fx(v)}))).forEach(t=>text(d,t.t,X(t.v),F.y+F.h+11,Object.assign({a:'center'},tf)));
+  (ay.ticks||seq(0,ay.min,ay.max,ay.step).map(v=>({v,t:fy(v)}))).forEach(t=>text(d,t.t,F.x-4,Y(t.v)+2.8,Object.assign({a:'right'},tf)));
+  if(o.y2) seq(0,ay.min,ay.max,ay.step).forEach(v=>{ const t=o.y2.fmt(v); if(t!=null&&t!=='') text(d,t,F.x+F.w+4,Y(v)+2.8,tf); });
+  if(ax.title) text(d,ax.title,F.x+F.w/2,F.y+F.h+25,{s:9,b:true,a:'center'});
+  /* rotated titles, centered by hand (jsPDF ignores align on rotated text) */
+  const vt=(s,x,up)=>{ d.setFont('PublicSans','bold'); d.setFontSize(9); d.setTextColor(K); const w=d.getTextWidth(String(s));
+    d.text(String(s),x,F.y+F.h/2+(up?w/2:-w/2),{angle:up?90:-90}); };
+  if(ay.title) vt(ay.title,F.x-(o.yTitleGap||30),true);
+  if(o.y2&&o.y2.title) vt(o.y2.title,F.x+F.w+(o.y2Gap||34),false);
+  return {X,Y}; }
+/* polyline through page points with a pen {w,c,dash} */
+function line(d,pts,o){ if(pts.length<2) return; pen(d,Object.assign({w:1,c:K},o||{})); pts.forEach((q,i)=>i?d.lineTo(q[0],q[1]):d.moveTo(q[0],q[1])); d.stroke(); d.setLineDashPattern([],0); }
+
 /* ── header button + options panel ──
  * mount({ before: element the button goes in front of, status: element for messages,
  *   pages:[{id,label,checked,show:()=>bool}], toggles:[{id,label,checked,show:()=>bool}], teacher:true|false,
@@ -138,5 +166,5 @@ function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==
 let lastBlob=null;
 function save(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
 
-window.CCPrint={K,S,M,L, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, mount, save, get lastBlob(){ return lastBlob; }};
+window.CCPrint={K,S,M,L, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, axes, line, mount, save, get lastBlob(){ return lastBlob; }};
 })();
