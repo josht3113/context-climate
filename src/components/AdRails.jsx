@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import AdUnit from './AdUnit'
+import { ADS_ENABLED } from '../config/ads'
 import styles from './AdRails.module.css'
 
 // "Side rail" ad unit in AdSense — fixed 160×600, shared by both rails.
@@ -30,7 +31,7 @@ function useMediaQuery(query) {
 // slot throws errors — and never used on tool pages.
 export default function AdRails() {
   const show = useMediaQuery(RAIL_QUERY)
-  if (!show) return null
+  if (!ADS_ENABLED || !show) return null
 
   return (
     <>
