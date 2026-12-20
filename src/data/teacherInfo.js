@@ -10,6 +10,10 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/hurricane-climatology',
   '/earthandspace/tornado-climatology',
   '/earthandspace/contact-metamorphism',
+  '/earthandspace/air-masses',
+  '/earthandspace/fronts-map-analysis',
+  '/earthandspace/snow-sleet-freezing-rain',
+  '/earthandspace/sea-land-breezes',
 ])
 
 // Tools with a lab mode → the standalone file it opens in. Lab mode is read
