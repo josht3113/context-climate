@@ -22,7 +22,7 @@ const HUBS = [
 ]
 
 function hubFor(pathname) {
-  if (pathname === '/' || pathname === '/teachers') return null
+  if (pathname === '/' || pathname === '/teachers' || pathname === '/links') return null
   if (pathname === '/earthandspace' || pathname.startsWith('/earthandspace/')) return 'earth'
   if (EARTH_SPACE_PATHS.has(pathname)) return 'earth'
   return 'wx'
