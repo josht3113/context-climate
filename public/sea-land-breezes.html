@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Sea &amp; Land Breezes — ContextClimate</title>
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="cc-print.js"></script>
 <style>
   :root{ --tool-accent:var(--accent-earth,#3CA3AE); --acc-dim:rgba(60,163,174,0.16); --acc-hi:#6FCBD3; }
   .cc-app{line-height:1.3; --cc-card-width:300px}
@@ -1193,6 +1194,87 @@ xbtn.addEventListener('click',e=>{ e.stopPropagation(); setMenu(!xmenu.classList
 document.addEventListener('click',e=>{ if(!xmenu.contains(e.target)) setMenu(false); });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') setMenu(false); });
 
+/* ═══════════════════════ BLACK & WHITE PDF (shared cc-print.js) ═══════════════════════
+   Heating: the hourly air-temperature table (beach vs ocean) and matching graph axes; the teacher
+   copy fills the table and draws both curves. Breeze: a blank shore cross-section to draw the
+   circulation, isobars and H/L on; the teacher copy shows the current time's loop, isobars, H/L
+   and surface winds. */
+const CP=window.CCPrint, PGW=792, PGH=612;
+function pdfHeat(d,teacher){ const D=heatData(), U=tUnit();
+  CP.page(d,PGW,PGH,{title:'Heating · beach and ocean', sub:'Air temperature over each surface, 6 AM to 6 AM'+(teacher?' · filled in':''), teacher,
+    src:SRC.real+' ContextClimate · Sea & Land Breezes.'});
+  /* table */
+  const tx=40, tw=232, rh=14.6, ty=104, head=['Time','Air over beach ('+U+')','Air over ocean ('+U+')'];
+  const rows=[]; for(let j=0;j<=24;j++){ const o=D[j*6]; rows.push([clockShort(HEAT.hod(j)), teacher?tStr(o.as):'', teacher?tStr(o.aw):'']); }
+  CP.pen(d,{w:0.35,c:CP.M}); for(let i=0;i<=rows.length;i++){ d.moveTo(tx,ty+18+i*rh); d.lineTo(tx+tw,ty+18+i*rh); }
+  const cx=[tx,tx+72,tx+152,tx+tw]; cx.forEach(x=>{ d.moveTo(x,ty+18); d.lineTo(x,ty+18+rows.length*rh); }); d.stroke();
+  CP.pen(d,{w:0.8,c:CP.K}); d.rect(tx,ty+18,tw,rows.length*rh,'S');
+  head.forEach((h,i)=>{ const lines=i?[h.split(' (')[0],'('+U+')']:[h]; lines.forEach((l,k)=>CP.text(d,l,(cx[i]+cx[i+1])/2,ty+(lines.length>1?4+k*9:12),{s:7.6,b:true,a:'center'})); });
+  rows.forEach((r,i)=>{ const y=ty+18+i*rh+rh*0.7; CP.text(d,r[0],cx[0]+5,y,{s:8}); if(r[1]){ CP.text(d,r[1],cx[2]-8,y,{f:'CourierPrime',b:true,s:9,a:'right'}); CP.text(d,r[2],cx[3]-8,y,{f:'CourierPrime',b:true,s:9,a:'right'}); } });
+  /* graph, on the tool's own range */
+  let lo=1e9,hi=-1e9; for(const o of D){ lo=Math.min(lo,o.as,o.aw); hi=Math.max(hi,o.as,o.aw); }
+  let a=Math.floor(tU(lo)/5)*5, b=Math.ceil(tU(hi)/5)*5; if(b-a<10) b=a+10;
+  const F={x:340,y:118,w:400,h:360};
+  CP.text(d,'Air temperature ('+U+')',F.x,F.y-14,{f:'ZillaSlab',b:true,s:12});
+  /* night (sun below the horizon) lightly shaded */
+  const X=u=>F.x+F.w*u/24; d.setFillColor('#ececec'); for(let i=0;i<48;i++){ const u=i/2; if(HEAT.sunElev(HEAT.hod(u+0.25))<0) d.rect(X(u),F.y,X(u+0.5)-X(u),F.h,'F'); }
+  const A=CP.axes(d,F,{x:{min:0,max:24,step:3,minor:1,ticks:[0,3,6,9,12,15,18,21,24].map(u=>({v:u,t:clockShort(HEAT.hod(u))})),title:'Time of day'},
+    y:{min:a,max:b,step:5,minor:1,title:'Air temperature ('+U+')'}});
+  const curve=(k,dash)=>CP.line(d,D.map(o=>[A.X(o.u),A.Y(tU(o[k]))]),{w:1.8,c:CP.K,dash});
+  if(teacher){ curve('as',[]); curve('aw',[5,3]); }
+  /* legend */
+  const ly=F.y+F.h+44; CP.line(d,[[F.x,ly-3],[F.x+30,ly-3]],{w:1.8}); CP.text(d,'Air over the beach',F.x+36,ly,{s:8.5});
+  CP.line(d,[[F.x+150,ly-3],[F.x+180,ly-3]],{w:1.8,dash:[5,3]}); CP.text(d,'Air over the ocean',F.x+186,ly,{s:8.5});
+  d.setFillColor('#ececec'); d.rect(F.x+300,ly-9,22,10,'F'); CP.text(d,'Night',F.x+328,ly,{s:8.5}); }
+function pdfBreeze(d,teacher){ if(st.exp==='coast'&&!CELLTL) buildCellTL();   /* builds from fieldsAt (shared cache), so fetch the fields after it */
+  const F0=fieldsAt(st.u,st.exp), h=HEAT.hod(st.u);
+  CP.page(d,PGW,PGH,{title:'Sea & land breeze · cross-section', sub:(st.exp==='coast'?'Shoreline':st.exp==='land'?'All land':'All ocean')+' · '+clock(h)+(teacher?' · model circulation':''), teacher,
+    src:SRC.breeze+' ContextClimate · Sea & Land Breezes.'});
+  const S={x:84,y:104,w:648,h:330}, ground=20, yg=S.y+S.h, X=km=>S.x+S.w*(km-XL)/(XR-XL), Z=m=>yg-S.h*m/ZT;
+  const exv=(S.h/ZT)/(S.w/((XR-XL)*1000));
+  /* ground strip: water (waves) and land (gray) */
+  const land=km=>st.exp==='land'||(st.exp==='coast'&&km>0);
+  const xs=st.exp==='coast'?X(0):(st.exp==='land'?S.x:S.x+S.w);
+  d.setFillColor('#d6d6d6'); if(xs<S.x+S.w) d.rect(xs,yg,S.x+S.w-xs,ground,'F');
+  CP.pen(d,{w:0.5,c:'#444444'}); for(let row=0;row<3;row++){ const yy=yg+5+row*5.5; for(let x=S.x;x<xs-4;x+=10){ d.moveTo(x,yy); d.curveTo(x+2.5,yy-2,x+5,yy-2,x+7.5,yy); } } d.stroke();
+  CP.pen(d,{w:0.8,c:CP.K}); d.rect(S.x,S.y,S.w,S.h+ground,'S'); CP.line(d,[[S.x,yg],[S.x+S.w,yg]],{w:0.9});
+  if(st.exp==='coast'){ CP.line(d,[[X(0),yg],[X(0),yg+ground]],{w:0.9}); CP.knock(d,'Water',X(-10),yg+ground-5,{s:8.5,b:true,a:'center'}); CP.knock(d,'Land',X(25),yg+ground-5,{s:8.5,b:true,a:'center'}); }
+  else CP.knock(d,st.exp==='land'?'Land':'Water',X(15),yg+ground-5,{s:8.5,b:true,a:'center'});
+  /* axes */
+  for(let km=XL;km<=XR;km+=10){ const x=X(km); CP.line(d,[[x,yg+ground],[x,yg+ground+4]],{w:0.6}); CP.text(d,km===0?'Shore':String(km).replace('-','−'),x,yg+ground+14,{f:'CourierPrime',b:true,s:8,a:'center'}); }
+  CP.text(d,'Distance from the shore (km)',S.x+S.w/2,yg+ground+28,{s:9,b:true,a:'center'});
+  for(let m=0;m<=ZT;m+=500){ const y=Z(m); CP.line(d,[[S.x-4,y],[S.x,y]],{w:0.6}); CP.text(d,(m/1000).toFixed(m%1000?1:0),S.x-6,y+2.8,{f:'CourierPrime',b:true,s:8,a:'right'}); }
+  d.setFont('PublicSans','bold'); d.setFontSize(9); d.setTextColor(CP.K); const ht='Height (km)', hw=d.getTextWidth(ht); d.text(ht,S.x-30,S.y+S.h/2+hw/2,{angle:90});
+  CP.text(d,'Height ×'+Math.round(exv)+(teacher?' · isobar bending ×'+EXI+(nightX()?' · night cooling over land ×'+MD.hj.night_x:''):''),S.x+6,S.y+12,{f:'CourierPrime',b:true,s:7.5,c:'#333333'});
+  if(teacher){ CP.clipRect(d,{x:S.x,y:S.y,w:S.w,h:S.h});
+    /* isobars, bending exaggerated as on screen */
+    for(const p of ISO){ const a=new Float32Array(MD.nx); let mm=0; for(let i=0;i<MD.nx;i++){ a[i]=isobarZ(F0,i,p); mm+=a[i]; } mm/=MD.nx; if(mm>ZT*0.98) continue;
+      const pts=[]; for(let i=0;i<MD.nx;i++) pts.push([X(MD.x0+i*MD.dx),Z(Math.max(15,mm+EXI*(a[i]-mm)))]); CP.line(d,pts,{w:0.9,c:'#333333'});
+      const yl=pts[pts.length-1][1]; CP.knock(d,p+' mb',S.x+S.w-6,yl-4,{f:'CourierPrime',b:true,s:7.5,a:'right'}); }
+    /* circulation loop with arrowheads */
+    const C=cellGeom(F0);
+    if(C){ const N=160, pts=[]; for(let i=0;i<=N;i++){ const p=cellPoint(C,-Math.PI/2+2*Math.PI*i/N); pts.push([X(p[0]),Z(p[1])]); }
+      CP.line(d,pts,{w:2.2,c:CP.K,dash:[7,4]}); const dir=C.sea?1:-1; d.setFillColor(CP.K);
+      for(const th of [-Math.PI/2,0,Math.PI/2,Math.PI]){ const p=cellPoint(C,th), q=cellPoint(C,th+dir*0.06), x1=X(p[0]), y1=Z(p[1]), ang=Math.atan2(Z(q[1])-y1,X(q[0])-x1), s=8;
+        d.moveTo(x1+Math.cos(ang)*s,y1+Math.sin(ang)*s); d.lineTo(x1-Math.cos(ang)*s*0.7+Math.cos(ang+Math.PI/2)*s*0.6,y1-Math.sin(ang)*s*0.7+Math.sin(ang+Math.PI/2)*s*0.6);
+        d.lineTo(x1-Math.cos(ang)*s*0.7-Math.cos(ang+Math.PI/2)*s*0.6,y1-Math.sin(ang)*s*0.7-Math.sin(ang+Math.PI/2)*s*0.6); d.close(); d.fill(); } }
+    /* H / L at the surface-pressure extremes */
+    let imx=0, imn=0; for(let i=0;i<MD.nx;i++){ if(F0.ps[i]>F0.ps[imx]) imx=i; if(F0.ps[i]<F0.ps[imn]) imn=i; }
+    if(F0.ps[imx]-F0.ps[imn]>0.035){ const yy=yg-30; CP.knock(d,'H',Math.max(S.x+24,Math.min(S.x+S.w-60,X(MD.x0+imx*MD.dx))),yy,{f:'ZillaSlab',b:true,s:20,a:'center'}); CP.knock(d,'L',Math.max(S.x+24,Math.min(S.x+S.w-60,X(MD.x0+imn*MD.dx))),yy,{f:'ZillaSlab',b:true,s:20,a:'center'}); }
+    d.restoreGraphicsState();
+    /* readouts at the two probes */
+    const ry=yg+ground+52; probeX().forEach((km,i)=>{ const sa=surfAt(F0,km), x0=i?S.x+S.w/2+10:S.x; let y=ry;
+      CP.text(d,probeName(i)+' ('+Math.abs(km)+' km from the shore)',x0,y,{s:9,b:true}); y+=13;
+      for(const [k,v] of [['Air temperature ('+tUnit()+')',tStr(sa.ta)],['Air pressure (mb)',sa.p.toFixed(2)],['Wind',windStr(sa.spd,sa.from)]]) y=CP.kv(d,x0,y,S.w/2-20,k,v)-2; }); }
+}
+async function pdfBuild(o){ if(!MD) throw new Error('model not loaded'); const d=CP.doc('l'); let first=true;
+  for(const id of o.pages){ if(!first) d.addPage('letter','l'); first=false; if(id==='heat') pdfHeat(d,o.teacher); else pdfBreeze(d,o.teacher); }
+  return d; }
+const printUI=CP.mount({ before:xbtn.parentNode, status:$('expStatus'), teacher:true,
+  pages:[{id:'heat',label:'Heating · table + graph',checked:true},{id:'breeze',label:'Breeze · cross-section (current time)',checked:true}],
+  filename:()=>'sea-land-breezes', build:async o=>pdfBuild(o) });
+xbtn.addEventListener('click',()=>printUI.close());
+
 /* ═══════════════════════ LOOP + INIT ═══════════════════════ */
 let last=performance.now(), cardT=0;
 function loop(t){ const dt=Math.min(0.05,(t-last)/1000); last=t;
@@ -1218,7 +1300,7 @@ sizeStage();
   requestAnimationFrame(loop);
   if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ render(); updateCard(); });
 })();
-window.SLB={st,setTab,setT,render,updateCard,readoutModel,cellGeom,phase:()=>PH,fieldsAt:(u,e)=>fieldsAt(u,e),surfAt,heatAt,HEAT,stepTracers,cloudList,MD:()=>MD,LI:()=>LI,LIready:()=>LIimgs.length&&LIimgs.every(x=>x),hourlyRows};
+window.SLB={pdfBuild,st,setTab,setT,render,updateCard,readoutModel,cellGeom,phase:()=>PH,fieldsAt:(u,e)=>fieldsAt(u,e),surfAt,heatAt,HEAT,stepTracers,cloudList,MD:()=>MD,LI:()=>LI,LIready:()=>LIimgs.length&&LIimgs.every(x=>x),hourlyRows};
 })();
 </script>
 </body>
