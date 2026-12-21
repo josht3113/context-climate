@@ -981,6 +981,15 @@ export const ES_SECTIONS = [
             status:       'live',
           },
           {
+            tags:        ['Earthquakes', 'Natural Hazards'],
+            title:       'Shake Table',
+            description: 'Shake three buildings at different speeds and measure how far each roof sways, send one earthquake through bedrock, stiff soil and soft fill, then design a building that stands up to a given earthquake within a budget.',
+            footerTags:  ['Resonance', 'Magnitude & Intensity', 'Liquefaction'],
+            to:          '/earthandspace/shake-table',
+            thumb:       '/thumbs/shake-table.webp',
+            status:      'live',
+          },
+          {
             tags:        ["Earth's Interior"],
             title:       "Earth's Interior Model",
             description: 'Probe Earth layer by layer from crust to inner core, compare what the layers are made of with how they behave, and see where magma really comes from.',

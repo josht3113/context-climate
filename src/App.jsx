@@ -143,6 +143,7 @@ import SolarWavelengthsViewer      from './pages/SolarWavelengthsViewer'
 import AtmosphereLayers            from './pages/AtmosphereLayers'
 import AtmosphericDensity          from './pages/AtmosphericDensity'
 import SeaLandBreezes              from './pages/SeaLandBreezes'
+import ShakeTable                  from './pages/ShakeTable'
 import EarthsEnergyBudget          from './pages/EarthsEnergyBudget'
 import CarbonCycle                 from './pages/CarbonCycle'
 import ClimateTrends               from './pages/ClimateTrends'
@@ -257,6 +258,7 @@ export default function App() {
           <Route path="/radioactive_decay_simulator"         element={<RadioactiveDecay />}        />
           <Route path="/earthandspace/cloud-formation-lab"   element={<CloudFormationLab />}       />
           <Route path="/earthandspace/seismic-wave-explorer" element={<SeismicWaveExplorer />}     />
+          <Route path="/earthandspace/shake-table"           element={<ShakeTable />}              />
           <Route path="/earthandspace/homerun-derby"         element={<HomerunDerby />}            />
           <Route path="/earthandspace/coriolis-effect"       element={<CoriolisEffect />}           />
           <Route path="/dewpoint-frequency"                  element={<DewpointFrequency />}       />
