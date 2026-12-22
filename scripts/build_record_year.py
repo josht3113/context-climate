@@ -11,7 +11,9 @@ BEFORE that year, so a record counts if it was a record when it was set.
 Per station and year:
   rec    every daily record: a value that set or tied the record for its
          calendar date (highest/lowest high, highest/lowest low, precipitation,
-         snowfall, snow depth), with the record it replaced
+         snowfall, snow depth), with the record it replaced and whether it
+         still stands: [day of year from 0, key, value, old record, its year,
+         1 if no later year has matched it]
   near   how many more values ranked 2nd or 3rd for their date
   mon    monthly records: the month's extreme when it ranks in the top 3 of
          that month's extremes in earlier years
@@ -29,11 +31,15 @@ from build_record_watch.py): competition ranks; a value is a record when no
 earlier year beats it and at most two tie it; a period counts with at most
 round(days/31) missing days; a station needs 30 earlier years.
 
-Highs and lows pass the Record Watch checks first, run across the whole year:
-a value is held back when it is more than 25°F out of line with at least 3
+Recent highs and lows pass the Record Watch checks first. Daily values are
+preliminary for a while, so the checks cover the last QC_DAYS days of data;
+older values are taken as ACIS has them (run over 2000–2026 the neighbor
+check held back 376 values, nearly all real chinook and arctic-front days at
+Great Falls, Havre, Colorado Springs and other mountain-front stations). A
+value is held back when it is more than 25°F out of line with at least 3
 neighbors within 150 mi (departures from each station's own 31-day median),
-beats the station's all-time extreme by more than 12°F, or the day's range
-exceeds 75°F.
+beats the all-time extreme of a record with 30+ years by more than 12°F, or
+the day's range exceeds 75°F.
 
 Modes
   --mode daily  the year of the latest data (and the year before it during
@@ -64,6 +70,7 @@ PRESETS = list(STREAKS)
 PERIODS = [f'm{m}' for m in range(1, 13)] + ['djf', 'mam', 'jja', 'son', 'yr', 'snowyr']
 MIN_STATIONS = 280
 QC_HALF = 15                             # the station's own median: 31 days centered on the day
+QC_DAYS = 60                             # preliminary window: the days the daily build refetches
 NAN = float('nan')
 
 
@@ -86,12 +93,16 @@ def period_span(year, per):
 
 
 def two_ranks(v, others):
-    """[value, rank from the top, others at least as high, rank from the bottom, others at least as low, n]."""
+    """[value, rank from the top, rank from the bottom, n, flags]. Flags: 1 = the highest on record,
+    2 = the lowest on record, 4 = in the top 3, 8 = in the bottom 3 (each with at most two earlier
+    years at least as extreme, the Record Watch tie rule)."""
     hi = sum(1 for _, x in others if x > v)
     ge = sum(1 for _, x in others if x >= v)
     lo = sum(1 for _, x in others if x < v)
     le = sum(1 for _, x in others if x <= v)
-    return [v, 1 + hi, ge, 1 + lo, le, len(others) + 1]
+    f = (4 if ge <= TOP - 1 else 0) | (8 if le <= TOP - 1 else 0)
+    f |= (1 if hi == 0 and f & 4 else 0) | (2 if lo == 0 and f & 8 else 0)
+    return [v, 1 + hi, 1 + lo, len(others) + 1, f]
 
 
 # ── one station, many years ────────────────────────────────────────────
@@ -191,7 +202,7 @@ def year_records(S, year, end):
             prev = max(vs[:n]) if desc else min(vs[:n])
             prev_y = max(y for y, x in zip(ys[:n], vs[:n]) if x == prev)
             later = sum(1 for x in vs[n + 1:] if (x >= v if desc else x <= v)) if n < len(ys) and ys[n] == year else 0
-            rec.append([R.date[i].toordinal() - jan1, kx, v, prev, prev_y, ge, n, 0 if later else 1])
+            rec.append([R.date[i].toordinal() - jan1, kx, v, prev, prev_y, 0 if later else 1])
         # monthly records: this month's extreme against earlier years' extremes for the month
         for m, (v, i) in sorted(m_best.items()):
             oth = []
@@ -294,7 +305,8 @@ def year_streaks(S, year, end):
             continue
         L, s, last, ongoing = best
         prior = sorted(e - b for b, e in runs if e <= s)
-        row = [L, R.date[s].isoformat(), R.date[last].isoformat(), 1 if ongoing else 0]
+        j1 = dt.date(year, 1, 1).toordinal()
+        row = [L, R.date[s].toordinal() - j1, R.date[last].toordinal() - j1, 1 if ongoing else 0]
         if len(prior) + 1 >= MIN_STREAKS and (last - first + 1) >= MIN_YEARS * 365:
             ge = len(prior) - bisect_left(prior, L)
             gt = len(prior) - bisect_left(prior, L + 1)
@@ -331,11 +343,14 @@ def span_temps(args):
     n = (b - a).days + 1
     hi, lo = array('d', [NAN]) * n, array('d', [NAN]) * n
     phi = plo = None
+    yrs = set()
     for r in c['rows']:
         h, l = p_strict(r[1]), p_strict(r[2])
         h = h if isinstance(h, float) else None
         l = l if isinstance(l, float) else None
         if r[0] < a_iso:
+            if h is not None:
+                yrs.add(r[0][:4])
             if h is not None and (phi is None or h > phi):
                 phi = h
             if l is not None and (plo is None or l < plo):
@@ -346,7 +361,7 @@ def span_temps(args):
                 hi[k] = h
             if l is not None:
                 lo[k] = l
-    return dict(sid=s['sid'], lat=s['lat'], lon=s['lon'], hi=hi, lo=lo, phi=phi, plo=plo)
+    return dict(sid=s['sid'], lat=s['lat'], lon=s['lon'], hi=hi, lo=lo, phi=phi, plo=plo, long=len(yrs) > MIN_YEARS)
 
 
 def _median(v):
@@ -371,9 +386,9 @@ def qc_span(temps, k0, k1):
             if k0 <= k <= k1:
                 if hok and lok and h - l > rw.QC_RANGE_F:
                     add(t, k, 'hi', 'range'); add(t, k, 'lo', 'range'); hok = lok = False
-                if hok and phi is not None and h > phi + rw.QC_RECORD_F:
+                if hok and t.get('long', True) and phi is not None and h > phi + rw.QC_RECORD_F:
                     add(t, k, 'hi', 'record'); hok = False
-                if lok and plo is not None and l < plo - rw.QC_RECORD_F:
+                if lok and t.get('long', True) and plo is not None and l < plo - rw.QC_RECORD_F:
                     add(t, k, 'lo', 'record'); lok = False
             if hok and (phi is None or h > phi):
                 phi = h
@@ -462,7 +477,7 @@ def summary(year, end, stations):
         n = 0
         for s in long_:
             x = s['per'].get(per, {}).get(code)
-            if x and ((x[1] == 1 and x[2] <= TOP - 1) if top else (x[3] == 1 and x[4] <= TOP - 1)):
+            if x and x[4] & (1 if top else 2):
                 n += 1
         return n
     busiest = max(by_day.items(), key=lambda kv: (kv[1], -kv[0])) if by_day else (None, 0)
@@ -524,14 +539,17 @@ def build(years, end, workers):
         sys.exit(f'Only {len(metas)} cached records — run build_record_watch.py first.')
     years = sorted(years)
     t0 = time.time()
-    a = dt.date(years[0], 1, 1) - dt.timedelta(days=QC_HALF)
-    b = min(end, dt.date(years[-1], 12, 31)) + dt.timedelta(days=QC_HALF)
-    with cf.ProcessPoolExecutor(workers) as ex:
-        temps = [r for r in ex.map(span_temps, [(s, a.isoformat(), b.isoformat()) for s in metas], chunksize=8) if r]
-    sus_k = qc_span(temps, QC_HALF, len(temps[0]['hi']) - 1 - QC_HALF)
-    sus = {sid: [[(a + dt.timedelta(days=k)).isoformat(), el, v, why] for k, el, v, why in lst] for sid, lst in sus_k.items()}
+    q0 = max(dt.date(years[0], 1, 1), end - dt.timedelta(days=QC_DAYS - 1))
+    q1 = min(end, dt.date(years[-1], 12, 31))
+    sus = {}
+    if q0 <= q1:
+        a, b = q0 - dt.timedelta(days=QC_HALF), q1 + dt.timedelta(days=QC_HALF)
+        with cf.ProcessPoolExecutor(workers) as ex:
+            temps = [r for r in ex.map(span_temps, [(s, a.isoformat(), b.isoformat()) for s in metas], chunksize=8) if r]
+        sus_k = qc_span(temps, QC_HALF, len(temps[0]['hi']) - 1 - QC_HALF)
+        sus = {sid: [[(a + dt.timedelta(days=k)).isoformat(), el, v, why] for k, el, v, why in lst] for sid, lst in sus_k.items()}
     held = sum(len(v) for v in sus.values())
-    print(f'Checked highs and lows {a} → {b} in {time.time() - t0:.0f}s: {held} values held back')
+    print(f'Checked highs and lows {q0} → {q1} in {time.time() - t0:.0f}s: {held} values held back')
     for sid, lst in sorted(sus.items()):
         for iso, el, v, why in sorted(lst):
             print(f'  held back: {sid} {iso} {el} {v:g} ({why})')
@@ -572,7 +590,7 @@ def write_index():
 def selftest():
     assert period_span(2026, 'djf')[:2] == (dt.date(2025, 12, 1), dt.date(2026, 2, 28))
     assert period_span(2024, 'm2')[1] == dt.date(2024, 2, 29) and period_span(2026, 'snowyr')[0] == dt.date(2025, 7, 1)
-    assert two_ranks(5, [(1, 5), (2, 7), (3, 1)]) == [5, 2, 2, 2, 2, 4]
+    assert two_ranks(5, [(1, 5), (2, 7), (3, 1)]) == [5, 2, 2, 4, 12] and two_ranks(9, [(1, 9), (2, 7)]) == [9, 1, 2, 3, 13]
     end = dt.date(2026, 11, 18)
     for seed in (1, 2, 3):
         rows = rw.synth_rows(seed, years=70, end=end)
@@ -597,10 +615,10 @@ def selftest():
                     b = rank_info(v, oth, desc) if ok else None
                     g = got.get(((d - jan1).days, kx))
                     if b and rw.qualifies(b) and b['r'] == 1:
-                        assert g and g[2:7] == [v, b['prev'], b['prevY'], b['atleast'], b['n']], (seed, year, d, key, g, b)
+                        assert g and g[2:5] == [v, b['prev'], b['prevY']], (seed, year, d, key, g, b)
                         later = [A[j] for j in range(R.n) if A[j] is not None and R.date[j].month == d.month
                                  and R.date[j].day == d.day and R.date[j].year > year]
-                        assert g[7] == (0 if any((x >= v if desc else x <= v) for x in later) else 1)
+                        assert g[5] == (0 if any((x >= v if desc else x <= v) for x in later) else 1)
                         n_rec += 1
                     else:
                         assert g is None, (seed, year, d, key, g, b)
@@ -617,7 +635,7 @@ def selftest():
                     continue
                 g = got.get((day, KEYS.index(f['k'])))
                 if x and x[1] >= MIN_YEARS and x[5] <= TOP - 1 and x[0] == 1:
-                    assert g and [g[3], g[4], g[5], g[6]] == [x[2], x[3], x[5], x[1]], (seed, year, f, g)
+                    assert g and [g[3], g[4]] == [x[2], x[3]], (seed, year, f, g)
                 # monthly and all-time ranks agree on the day that holds the extreme
                 for sc, lst in (('mon', mon), ('all', None)):
                     x = f['s'].get(sc)
@@ -654,7 +672,7 @@ def selftest():
                     if v is None or len(oth) < MIN_YEARS:
                         assert g is None
                         continue
-                    assert g and abs(g[0] - v) < 0.011 and g[5] == len(oth) + 1, (seed, year, pname, code, g, v, len(oth))
+                    assert g and abs(g[0] - v) < 0.011 and g[3] == len(oth) + 1, (seed, year, pname, code, g, v, len(oth))
                     assert abs(g[1] - (1 + sum(1 for x in oth if x > g[0]))) <= 1, (seed, year, pname, code, g)
             assert ('m12' in per) == (year < 2026) and 'yr' in per
             # streaks against brute force at the run's last day
@@ -662,12 +680,12 @@ def selftest():
                 row = year_streaks(S, year, y_end)[px]
                 if not row:
                     continue
-                last = R.idx(dt.date.fromisoformat(row[2]))
+                last = R.idx(jan1 + dt.timedelta(days=row[2]))
                 b = rw.brute_streak(R, last, preset)
                 assert b and b[0] == row[0], (seed, year, preset, row, b)
                 if len(row) > 4:
                     assert (row[4], row[8], row[5]) == (b[1], b[2], b[3]), (seed, year, preset, row, b)
-                assert dt.date.fromisoformat(row[2]).year == year
+                assert (jan1 + dt.timedelta(days=row[2])).year == year and row[2] - row[1] + 1 == row[0]
         print(f'selftest seed {seed}: daily, monthly, all-time, period and streak ranks OK')
     # quality control: one garbled station among calm neighbors; a shared heat wave is left alone
     import random
@@ -687,6 +705,8 @@ def selftest():
     assert not qc_span([stn(i, wave=True) for i in range(6)], QC_HALF, n - 1 - QC_HALF)
     lone = [dict(sid='A', lat=61, lon=-150, hi=array('d', [40.0] * 60 + [99.0] + [40.0] * 29), lo=array('d', [30.0] * n), phi=86.0, plo=-38.0)]
     assert {(x[0], x[1], x[3]) for x in qc_span(lone, QC_HALF, n - 1 - QC_HALF)['A']} == {(60, 'hi', 'record')}
+    lone[0]['long'] = False                              # a young record may jump past its own short history
+    assert not qc_span(lone, QC_HALF, n - 1 - QC_HALF)
     print('selftest OK')
 
 
