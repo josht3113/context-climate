@@ -145,6 +145,14 @@ export const WC_SECTIONS = [
         thumb:      '/thumbs/record-watch.webp',
       },
       {
+        tags:       ['US Cities', '2000–Present'],
+        title:      'Year in Records',
+        description:'A year of weather records in a run of cards: every daily record at long-term US stations, record highs against record lows, the busiest day, all-time and monthly records, the longest streaks, and where the year ranked. For the whole country or any one station, for every year since 2000.',
+        footerTags: ['Records', 'Year in Review', 'Map', 'Animation'],
+        to:         '/record-year',
+        thumb:      '/thumbs/record-year.webp',
+      },
+      {
         tags:       ['US Cities', 'Updates Daily'],
         title:      'US Snow Map',
         description:'The 1991–2020 chance of snowfall or snow on the ground for every day from September to June at US stations, and this season\'s snow day by day, to date against normal and ranked, and the first snow of the season. Play the season and click a city for its full snow frequency.',

@@ -8,6 +8,7 @@ import ENSO                        from './pages/ENSO'
 import Seasons                     from './pages/Seasons'
 import SeasonMap                   from './pages/SeasonMap'
 import RecordWatch                 from './pages/RecordWatch'
+import RecordYear                  from './pages/RecordYear'
 import SnowMap                     from './pages/SnowMap'
 import WeatherHoursMap             from './pages/WeatherHoursMap'
 import SunshineMap                 from './pages/SunshineMap'
@@ -213,6 +214,7 @@ export default function App() {
           <Route path="/seasons"                             element={<Seasons />}                 />
           <Route path="/season-map"                          element={<SeasonMap />}               />
           <Route path="/record-watch"                        element={<RecordWatch />}             />
+          <Route path="/record-year"                         element={<RecordYear />}              />
           <Route path="/snow-map"                            element={<SnowMap />}                 />
           <Route path="/weather-hours-map"                   element={<WeatherHoursMap />}         />
           <Route path="/sunshine-map"                        element={<SunshineMap />}             />

@@ -11,6 +11,13 @@ name: Update Record Watch Data
 # missing: full period-of-record fetch for every record.
 # A failed fetch or validation never overwrites the committed file.
 # Read by public/record-watch.html (Record Watch).
+#
+# The same run then builds public/record-year/ (Year in Records,
+# public/record-year.html) from the same cache: the current year every day,
+# last year too during January, every year since 2000 on the monthly full
+# build, or the years given in the `years` input.
+# A run on a branch other than main commits only the year files and never
+# deploys, so a test build cannot conflict with main's daily data.
 
 on:
   schedule:
@@ -29,6 +36,10 @@ on:
         description: 'Skip if the data already reach yesterday (set by the external scheduler)'
         type: boolean
         default: false
+      years:
+        description: 'Year in Records: rebuild these years (e.g. 2000-2026). Blank = the usual ones'
+        type: string
+        default: ''
 
 concurrency:
   group: record-watch-data
@@ -62,7 +73,9 @@ jobs:
 
       - name: Self-test
         if: steps.plan.outputs.mode != 'skip'
-        run: python3 scripts/build_record_watch.py --selftest
+        run: |
+          python3 scripts/build_record_watch.py --selftest
+          python3 scripts/build_record_year.py --selftest
 
       - name: Restore record cache
         if: steps.plan.outputs.mode != 'skip'
@@ -87,6 +100,21 @@ jobs:
         if: steps.plan.outputs.mode != 'skip'
         run: python3 scripts/build_record_watch.py --mode "${{ steps.mode.outputs.mode }}"
 
+      # A failure here leaves the committed year files as they are and does
+      # not hold back the Record Watch data.
+      - name: Build Year in Records data
+        id: year
+        if: steps.plan.outputs.mode != 'skip'
+        continue-on-error: true
+        env:
+          YEARS: ${{ inputs.years }}
+        run: |
+          if [ -n "$YEARS" ]; then
+            python3 scripts/build_record_year.py --years "$YEARS"
+          else
+            python3 scripts/build_record_year.py --mode "${{ steps.mode.outputs.mode }}"
+          fi
+
       - name: Save record cache
         if: always() && steps.plan.outputs.mode != 'skip'
         uses: actions/cache/save@v4
@@ -99,14 +127,23 @@ jobs:
         if: steps.plan.outputs.mode != 'skip'
         run: |
           set -euo pipefail
-          if ! python3 scripts/data_run.py changed public/record-watch-data.json; then
-            echo "No change in the data beyond the timestamp — nothing to commit."
+          if [ "${{ github.ref_name }}" = "main" ] && python3 scripts/data_run.py changed public/record-watch-data.json; then
+            git add public/record-watch-data.json
+          else
+            echo "Record Watch data: no change beyond the timestamp, or not on main — left as committed."
             git checkout -- public/record-watch-data.json
+          fi
+          if [ "${{ steps.year.outcome }}" = "success" ]; then
+            git add public/record-year
+          else
+            echo "::warning::Year in Records build did not succeed — its files are left as committed."
+          fi
+          if git diff --cached --quiet; then
+            echo "Nothing to commit."
             exit 0
           fi
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/record-watch-data.json
           git commit -m "Record watch data (${{ steps.mode.outputs.mode }} build, $(date -u +%Y-%m-%d))"
           for attempt in 1 2 3; do
             if git pull --rebase --autostash origin "${{ github.ref_name }}" && git push; then
@@ -124,7 +161,7 @@ jobs:
       # workflow_dispatch does. Deploy only when new data were committed, so
       # the morning's no-op runs don't redeploy the site.
       - name: Deploy the site
-        if: steps.commit.outputs.pushed == 'true'
+        if: steps.commit.outputs.pushed == 'true' && github.ref_name == 'main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run deploy.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}"
