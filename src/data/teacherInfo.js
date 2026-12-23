@@ -4,7 +4,11 @@
 // Tools with a black & white print download (⎙ Print PDF or print sheet).
 // Add a route here when a tool gets one.
 export const PRINT_ROUTES = new Set([
+  '/earthandspace/suns-path',
+  '/earthandspace/turning-sky',
   '/earthandspace/tracking-the-moon',
+  '/earthandspace/moon-phase-simulator',
+  '/earthandspace/tidal-rhythm',
   '/earthandspace/kepler-triangulation',
   '/earthandspace/orders-of-magnitude',
   '/earthandspace/hurricane-climatology',
