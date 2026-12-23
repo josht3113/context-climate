@@ -163,8 +163,9 @@ good = [r for r in rows if r["nodata"] < 0.002]
 cands = {}
 for p in range(24):
     pr = [r for r in good if period(r["date"]) == p and r["snow_li"] < 0.03]
-    pr.sort(key=lambda r: r["cloud_li"] + 0.5 * r["cloud_frame"])
-    top = pr[:24]
+    pr = [r for r in pr if r["cloud_li"] < 0.01 and r["cloud_frame"] < 0.01] or pr
+    pr.sort(key=lambda r: r["haze"])            # darkest open water = least haze and thin cloud
+    top = pr[:12]
     top.sort(key=lambda r: -r["sharp"])
     cands[p] = top[:8]
 snow = [r for r in good if r["cloud_li"] < 0.05 and r["cloud_frame"] < 0.25 and r["snow_li"] > 0.3]
@@ -209,7 +210,7 @@ sheet(tops, 3, 364, 167, f"{OUT}/sheets/top.jpg", lambda r: f"{pname(r['_p'])}: 
 # ---- masters at native resolution
 picks = {pname(p): cands[p][0]["date"] for p in range(24) if cands[p]}
 picks.update(CFG.get("modis_picks") or {})
-sn_picks = CFG.get("modis_snow_picks") or [r["date"] for r in snow[:3]]
+sn_picks = CFG.get("modis_snow_picks") or [r["date"] for r in snow[:1]]
 want = sorted(set(picks.values()) | set(sn_picks))
 done = []
 for d in want:
