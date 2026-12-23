@@ -15,6 +15,8 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/snow-sleet-freezing-rain',
   '/earthandspace/sea-land-breezes',
   '/earthandspace/shake-table',
+  '/earthandspace/water-budget',
+  '/earthandspace/carbon-cycle',
 ])
 
 // Tools with a lab mode → the standalone file it opens in. Lab mode is read
