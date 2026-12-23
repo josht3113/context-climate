@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>The Turning Sky — ContextClimate</title>
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="cc-print.js"></script>
 <style>
   :root{ --tool-accent:var(--accent-earth); --teal-dim:rgba(60,163,174,0.16); }
   .cc-app{line-height:1.3; --cc-card-width:300px}
@@ -1295,6 +1296,79 @@ document.addEventListener('click',e=>{ if(!xmenu.contains(e.target)) setMenu(fal
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') setMenu(false); });
 xmenu.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{ setMenu(false); const x=b.dataset.x;
   if(x==='gif') exportGIF(); else if(x==='mp4') exportMP4(); else exportPNG(x); }));
+
+// ══════════════ BLACK & WHITE PDF (shared cc-print.js) ══════════════
+// The sky around the celestial pole as the observer faces it (zenith up), out to 50° from the pole, inside a degree ring
+// that counts the way the sky turns. One Night: the current night with a table at the five time snaps.
+// One Year: 9 PM on the current date with a table at Jan 1 and the four date snaps.
+// The teacher copy adds the pole figure at each table row and the Sky turned values.
+const CP=window.CCPrint, PDF_R=50;
+function pdfPole(jd){                      // chart frame: F toward the pole, U toward the zenith, R to the observer's right
+  const north=LAT>=0, a=altaz(0,north?90:-90,jd), F=vec(a.alt,a.az), z=[0,0,1], k=dot(z,F);
+  let U=[z[0]-k*F[0],z[1]-k*F[1],z[2]-k*F[2]]; const n=Math.hypot(U[0],U[1],U[2]);
+  U = n<1e-6 ? [0,north?-1:1,0] : U.map(x=>x/n);
+  return {F,U,R:cross(F,U),north};
+}
+function pdfXY(B,ra,dec,jd){ const s=skyVec(ra,dec,jd), c=Math.max(-1,Math.min(1,dot(s.v,B.F))), ang=Math.acos(c)*R2D, x=dot(s.v,B.R), y=dot(s.v,B.U), m=Math.hypot(x,y)||1;
+  return {x:x/m*ang, y:y/m*ang, ang, alt:s.alt}; }                    // degrees from the pole: x right, y up
+function pdfRing(B,q){ const a=Math.atan2(B.north?-q.x:q.x,q.y)*R2D; return (a+360)%360; }
+function pdfRows(night){
+  if(night) return TIME_SNAPS.map(tt=>{ const dt=nightDate(day,tt>0.99?1:tt), f=fmtLocal(dt); return {name:f.clock+' '+f.zone, tag:f.hourOnly, jd:julianDate(dt), turn:skyTurn(julianDate(dt),julianDate(nightDate(day,0)))}; });
+  return [0].concat(DATE_SNAPS.map(s=>s.i)).map(i=>{ const dt=nightDate(i,0.25); return {name:fmtIdx(i), tag:fmtIdx(i), jd:julianDate(dt), turn:skyTurn(julianDate(dt),julianDate(nightDate(0,0.25)))}; });
+}
+function pdfSky(d,o,night){ const W=792,H=612, teacher=o.teacher, PS=poleSet();
+  const cur=night?nightDate(day,mode==='night'?t:0):nightDate(day,0.25), jd=julianDate(cur), f=fmtLocal(cur), B=pdfPole(jd);
+  CP.page(d,W,H,{title:'The turning sky · '+(night?'one night':'one year'), sub:placeName()+' · facing '+(B.north?'north':'south')+' · '+f.date+', '+f.clock+' '+f.zone+(teacher?' · filled in':''), teacher, src:SRC_TEXT()+'. ContextClimate · The Turning Sky.'});
+  const cx=292, cy=338, RR=206, k=RR/PDF_R, X=q=>cx+q.x*k, Yp=q=>cy-q.y*k;
+  // horizon: everything below it is left blank
+  const hz=[]; for(let az=0;az<=360;az+=2){ const v=vec(0,az), c=dot(v,B.F), ang=Math.acos(Math.max(-1,Math.min(1,c)))*R2D, x=dot(v,B.R), y=dot(v,B.U), m=Math.hypot(x,y)||1; hz.push({x:x/m*ang,y:y/m*ang,ang,az}); }
+  d.saveGraphicsState(); d.circle(cx,cy,RR,null); d.clip(); d.discardPath();
+  { let run=[]; const flush=()=>{ if(run.length>1) CP.line(d,run,{w:1.3}); run=[]; };
+    for(const q of hz){ if(q.ang<=PDF_R+6) run.push([X(q),Yp(q)]); else flush(); } flush(); }
+  // constellation lines, then stars (above the horizon only)
+  for(const c of SKY.cons) for(const seg of c.paths){ let run=[]; const flush=()=>{ if(run.length>1) CP.line(d,run,{w:0.45,c:CP.M}); run=[]; };
+    for(const pt of seg){ const q=pdfXY(B,pt[0],pt[1],jd); if(q.ang<=PDF_R+8&&q.alt>=0) run.push([X(q),Yp(q)]); else flush(); } flush(); }
+  d.setFillColor(CP.K);
+  for(const s of SKY.stars){ if(s[2]>4.3) continue; const q=pdfXY(B,s[0],s[1],jd); if(q.ang>PDF_R||q.alt<0) continue; d.circle(X(q),Yp(q),Math.max(0.7,(5.1-s[2])*0.68),'F'); }
+  // the pole figure: solid now; on the teacher copy, dashed at each table row
+  const rows=pdfRows(night), fig=PS.fig&&PS.fig.paths, figAt=(j,pen)=>{ if(fig) for(const seg of fig){ let run=[]; const flush=()=>{ if(run.length>1) CP.line(d,run,pen); run=[]; };
+      for(const pt of seg){ const q=pdfXY(B,pt[0],pt[1],j); if(q.alt>=0) run.push([X(q),Yp(q)]); else flush(); } flush(); } };
+  if(teacher) rows.forEach(r=>figAt(r.jd,{w:0.9,dash:[3.5,2.5]}));
+  figAt(jd,{w:1.5});
+  d.restoreGraphicsState();
+  if(teacher) rows.forEach(r=>{ const q=pdfXY(B,PS.star.ra,PS.star.dec,r.jd); if(q.ang>PDF_R-2||q.alt<0) return; d.setFillColor('#ffffff'); CP.pen(d,{w:0.8,c:CP.K}); d.circle(X(q),Yp(q),2.6,'FD');
+    const m=Math.hypot(q.x,q.y)||1; CP.knock(d,r.tag,X(q)+q.x/m*17,Yp(q)-q.y/m*13+3,{f:'CourierPrime',b:true,s:8,a:'center'}); });
+  // labels
+  const pol=LAT>=0?pdfXY(B,POLARIS.ra,POLARIS.dec,jd):null;
+  if(pol&&pol.alt>=0) CP.knock(d,'Polaris',X(pol)+7,Yp(pol)+3,{s:8.5,b:true});
+  else { CP.pen(d,{w:0.8,c:CP.K}); d.moveTo(cx-4,cy); d.lineTo(cx+4,cy); d.moveTo(cx,cy-4); d.lineTo(cx,cy+4); d.stroke(); CP.knock(d,B.north?'North celestial pole':'South celestial pole',cx+7,cy+3,{s:8.5,b:true}); }
+  if(o.names) for(const c of SKY.cons){ const q=pdfXY(B,c.lx,c.ly,jd); if(q.ang>PDF_R-6||q.alt<4) continue; CP.knock(d,c.name,X(q),Yp(q)+3,{s:7.5,c:CP.S,a:'center'}); }
+  { const below=hz.filter(q=>q.ang<=PDF_R-3); if(below.length){ const q=below.reduce((p,c)=>Math.abs(c.x)<Math.abs(p.x)?c:p); CP.knock(d,'Horizon',X(q),Yp(q)+11,{s:8,b:true,a:'center'});
+      for(const [az,nm] of [[0,'N'],[45,'NE'],[315,'NW'],[180,'S'],[135,'SE'],[225,'SW'],[90,'E'],[270,'W']]){ const h=hz.find(p=>p.az===az); if(h&&h.ang<=PDF_R-4) CP.knock(d,nm,X(h),Yp(h)-5,{f:'CourierPrime',b:true,s:9,a:'center'}); } } }
+  // degree ring: 0° at the top, counting the way the sky turns
+  CP.pen(d,{w:1.1,c:CP.K}); d.circle(cx,cy,RR,'S'); CP.pen(d,{w:0.5,c:CP.K});
+  for(let a=0;a<360;a+=5){ const r=a*D2R, sx=(B.north?-1:1)*Math.sin(r), sy=-Math.cos(r), L=a%15===0?9:4.5; d.moveTo(cx+sx*RR,cy+sy*RR); d.lineTo(cx+sx*(RR+L),cy+sy*(RR+L)); } d.stroke();
+  for(let a=0;a<360;a+=30){ const r=a*D2R, sx=(B.north?-1:1)*Math.sin(r), sy=-Math.cos(r); CP.text(d,a+'°',cx+sx*(RR+19),cy+sy*(RR+19)+3,{f:'CourierPrime',b:true,s:8.5,a:'center'}); }
+  // table
+  const tx=552, cw=[108,92], star=LAT>=0?'Dubhe':'Acrux';
+  CP.grid(d,tx,104,cw,26,[night?'Clock time':'Date, 9 PM EST','Sky turned (°)'],rows.map(r=>[r.name, teacher?String(Math.round(r.turn)):'']),{hh:22,hs:8.6,ns:9.5,vs:10.5});
+  let y=104+22+rows.length*26+26; CP.text(d,'On the chart',tx,y,{s:8.5,b:true}); y+=16;
+  CP.line(d,[[tx,y-3],[tx+28,y-3]],{w:1.5}); CP.text(d,(LAT>=0?'Big Dipper':'Southern Cross')+', '+(night?f.clock:f.date),tx+34,y,{s:8.5}); y+=15;
+  if(teacher){ CP.line(d,[[tx,y-3],[tx+28,y-3]],{w:0.9,dash:[3.5,2.5]}); CP.text(d,'At each table row',tx+34,y,{s:8.5}); y+=15;
+    d.setFillColor('#ffffff'); CP.pen(d,{w:0.8,c:CP.K}); d.circle(tx+14,y-3,2.6,'FD'); CP.text(d,star,tx+34,y,{s:8.5}); y+=15; }
+  CP.line(d,[[tx,y-3],[tx+28,y-3]],{w:1.3}); CP.text(d,'Horizon',tx+34,y,{s:8.5}); y+=15;
+  CP.text(d,'Ring ticks: every 5°, long every 15°',tx,y+6,{s:8,c:CP.S});
+  CP.text(d,'Chart reaches 50° from the celestial pole',tx,y+18,{s:8,c:CP.S});
+}
+async function pdfBuild(o){ const d=CP.doc('l'); let first=true;
+  for(const id of o.pages){ if(!first) d.addPage('letter','l'); first=false; pdfSky(d,o,id==='night'); }
+  return d; }
+const printUI=CP.mount({ before:xbtn.parentNode, status:expStatus, teacher:true,
+  pages:[{id:'night',label:'One night · chart and table',checked:true},{id:'year',label:'One year · chart and table',checked:false}],
+  toggles:[{id:'names',label:'Constellation names',checked:true}],
+  filename:()=>'the-turning-sky_'+fmtIdx(day).replace(' ','-').toLowerCase(), build:async o=>pdfBuild(o), onStart:stopPlay });
+printUI.button.addEventListener('click',()=>{ printUI.panel.querySelector('[data-p="night"]').checked=mode==='night'; printUI.panel.querySelector('[data-p="year"]').checked=mode==='year'; printUI.sync(); });
+window.__ts={ pdfBuild, setLat:v=>setLat(v), setMode, setT:v=>{ t=v; syncAll(); render(); }, setDay, state:()=>({LAT,mode,t,day}) };
 
 // ── animation: One Night sweeps 6 PM → 6 AM in ~26 s; One Year sweeps Jan 1 → Dec 31 in ~30 s (both loop) ──
 let last=0;
