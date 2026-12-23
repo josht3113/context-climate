@@ -19,8 +19,20 @@ for f in sorted(glob.glob(B+'t_*.png'), key=lambda f: float(re.search(r't_([+-][
 for f in glob.glob('/home/claude/oom/recenter/g_*.webp'): shutil.copy(f,D+os.path.basename(f))
 m=json.load(open(D+'manifest.json')); m['table']=lv; m['table_sprite']={'w':16,'src':'t_sprite.webp'}
 m['src']['table']='3D model rendered for this tool'
+# simulated SEM frames: grey-scale, feathered edge on all but the widest
+import cv2
+sem=[]
+for f in sorted(glob.glob('/home/claude/oom/sem/sem_*.png'), key=lambda f: float(re.search(r'sem_([+-][\d.]+)\.png',f).group(1))):
+    e=float(re.search(r'sem_([+-][\d.]+)\.png',f).group(1)); g=np.array(Image.open(f).convert('L')); N=g.shape[0]
+    name='s_m'+('%.1f'%abs(e)).rstrip('0').rstrip('.').replace('.','p')+'.webp'
+    if e<-4.5+1e-6 and abs(e+4.5)>1e-6:
+        u=np.minimum(np.arange(N),N-1-np.arange(N))/N; a1=np.clip(u/0.07,0,1); a1=a1*a1*(3-2*a1); a=(np.outer(a1,a1)*255).astype(np.uint8)
+        Image.fromarray(np.dstack([g,g,g,a]),'RGBA').save(D+name,quality=84,method=4)
+    else: Image.fromarray(np.dstack([g,g,g]),'RGB').save(D+name,quality=84,method=4)
+    sem.append({'e':e,'src':name})
+m['sem']=sem
 json.dump(m,open(D+'manifest.json','w'),separators=(', ',': '))
 sc=json.load(open(D+'scene.json')); sc['lat']=40.8381497; sc['lon']=-73.6309625; json.dump(sc,open(D+'scene.json','w'),separators=(',',':'))
 p='/home/claude/context-climate/public/orders-of-magnitude.html'; s=open(p,encoding='utf-8').read()
-s=re.sub(r"WOOD = '[^']*'", "WOOD = '%s'"%wood, s); open(p,'w',encoding='utf-8').write(s)
+pass
 print('levels',[l['e'] for l in lv],'wood',wood, 'data MB', round(sum(os.path.getsize(D+f) for f in os.listdir(D))/1e6,1))

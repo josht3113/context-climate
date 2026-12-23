@@ -8,3 +8,8 @@ Offline scripts that produced `public/orders-of-magnitude/t_*.webp` and the re-c
 - `post.py`: converts the frames to WebP, builds the table sprite, updates `manifest.json`, `scene.json` and the wood colour in the tool.
 
 Paths inside the scripts point at the build sandbox (`/home/claude/oom`, `/home/claude/context-climate`); change them before re-running.
+
+## Microscope views (added later in Dec 2026)
+- `scene.py` now includes the 3D quartz grain at the center; levels 10^-4 … 10^-1 were re-rendered with it.
+- `sem.py`: generates the simulated scanning-electron-microscope frames `s_m4p5 … s_m7p5` from one multi-scale height field (numpy + OpenCV).
+- The transmission-electron-microscope lattice image is computed in the tool itself (`TEM` in `orders-of-magnitude.html`).
