@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Water Budget</title>
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="cc-print.js"></script>
 <style>
 :root { --tool-accent: var(--accent-earth); }
 [hidden] { display: none !important; }
@@ -1017,6 +1018,90 @@ xbtn.addEventListener('click', e => { e.stopPropagation(); setMenu(!xmenu.classL
 document.addEventListener('click', e => { if (!xmenu.contains(e.target)) setMenu(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
 
+/* ═════════ BLACK & WHITE PDF (shared cc-print.js) ═════════
+   Land, one year: a table and graph of the four paths against paved surface. Land, one storm: a table and
+   stream-flow graph for the four land covers. Groundwater: the island cross-section with numbered parts and a
+   trial table. River: a month-by-month table and graph. The teacher copy fills each one from the model. */
+const CP = window.CCPrint, PGW = 792, PGH = 612;
+const PDASH = [[], [6, 3], [1.6, 2.6], [9, 3, 2, 3]];
+function pGrid(d, x, y, cw, rh, head, rows, o) {       // ruled table with wrapped, centered headers; returns the y of its bottom
+  o = o || {}; const hh = o.hh || 30, w = cw.reduce((a, v) => a + v, 0), cx = [x]; cw.forEach(v => cx.push(cx[cx.length - 1] + v));
+  head.forEach((h, i) => { d.setFont('PublicSans', 'bold'); d.setFontSize(o.hs || 7.6); const ls = d.splitTextToSize(String(h), cw[i] - 6); ls.forEach((l, k) => CP.text(d, l, (cx[i] + cx[i + 1]) / 2, y + hh - 5 - (ls.length - 1 - k) * 9, { s: o.hs || 7.6, b: true, a: 'center' })); });
+  CP.pen(d, { w: 0.35, c: CP.M }); for (let i = 1; i < rows.length; i++) { d.moveTo(x, y + hh + i * rh); d.lineTo(x + w, y + hh + i * rh); } cx.slice(1, -1).forEach(v => { d.moveTo(v, y + hh); d.lineTo(v, y + hh + rows.length * rh); }); d.stroke();
+  CP.pen(d, { w: 0.8, c: CP.K }); d.rect(x, y + hh, w, rows.length * rh, 'S');
+  rows.forEach((r, i) => r.forEach((t, k) => { if (t === '' || t == null) return; const yy = y + hh + i * rh + rh / 2 + 3; if (k < (o.names != null ? o.names : 1)) CP.text(d, t, cx[k] + 5, yy, { s: o.ns || 8.6, b: true }); else CP.text(d, t, cx[k + 1] - 7, yy, { f: 'CourierPrime', b: true, s: o.vs || 9.5, a: 'right' }); }));
+  return y + hh + rows.length * rh;
+}
+function pKey(d, x, y, items) { let xx = x; for (const [t, dash, w] of items) { CP.line(d, [[xx, y - 3], [xx + 30, y - 3]], { w: w || 1.8, dash }); CP.text(d, t, xx + 35, y, { s: 8.5 }); xx += 35 + CP.textW(d, t, { s: 8.5 }) + 18; } }
+function pdfYear(d, teacher) { const D = S.land, names = ['Evapotranspiration', 'Runoff', 'Shallow infiltration', 'Deep infiltration'], keys = ['et', 'run', 'sh', 'deep'];
+  CP.page(d, PGW, PGH, { title: 'Land · where a year of rain goes', sub: 'Plant cover ' + D.plants + '%' + (D.porous ? ' · porous pavement' : '') + ' · rain ' + RAIN_YEAR + ' in/yr' + (teacher ? ' · filled in' : ''), teacher, src: CREDIT.land + ' ContextClimate · The Water Budget.' });
+  const rows = [0, 20, 40, 60, 80, 100].map(p => { const b = yearBudget(p, D.plants, D.porous); return [String(p)].concat(keys.map(k => teacher ? fmt(b[k], 0) : '')); });
+  CP.text(d, '% of a year of rain', 40, 108, { f: 'ZillaSlab', b: true, s: 12 });
+  pGrid(d, 40, 112, [52, 88, 50, 62, 62], 30, ['Paved surface (%)'].concat(names), rows, { hh: 34, ns: 9.5 });
+  const F = { x: 400, y: 118, w: 344, h: 350 };
+  CP.text(d, 'Where a year of rain goes, by paved surface', F.x, F.y - 14, { f: 'ZillaSlab', b: true, s: 12 });
+  const A = CP.axes(d, F, { x: { min: 0, max: 100, step: 20, minor: 5, title: 'Paved surface (%)' }, y: { min: 0, max: 60, step: 10, minor: 2, title: '% of a year of rain' } });
+  if (teacher) keys.forEach((k, i) => { const pts = []; for (let p = 0; p <= 100; p += 2.5) pts.push([A.X(p), A.Y(Math.min(60, yearBudget(p, D.plants, D.porous)[k]))]); CP.line(d, pts, { w: 1.8, dash: PDASH[i] }); });
+  pKey(d, 40, 520, names.map((n, i) => [n, PDASH[i]]));
+}
+function pdfStorm(d, teacher) { const D = S.land, covers = [['Forest', 'forest'], ['Farm field', 'farm'], ['Suburb', 'suburb'], ['City', 'city']];
+  CP.page(d, PGW, PGH, { title: 'Land · one storm', sub: 'Rain ' + fmt(D.rain, 1) + ' in over ' + STORM_H + ' hours' + (D.porous ? ' · porous pavement' : '') + (D.pond ? ' · pond' : '') + (teacher ? ' · filled in' : ''), teacher, src: CREDIT.land + ' ContextClimate · The Water Budget.' });
+  const H = covers.map(([n, k]) => hydrograph(D.rain, LAND_PRESETS[k][0], LAND_PRESETS[k][1], D.porous, D.pond));
+  const rows = covers.map(([n, k], i) => [n, LAND_PRESETS[k][0] + ', ' + LAND_PRESETS[k][1]].concat(teacher ? [fmt(H[i].runoff, 2), commas(H[i].peak), H[i].tpeak == null ? '—' : fmt(H[i].tpeak, 1)] : ['', '', '']));
+  pGrid(d, 40, 100, [58, 62, 56, 66, 62], 34, ['Land cover', 'Paved, plants (%)', 'Runoff (in)', 'Peak stream flow (ft³/s)', 'Time of peak flow (h)'], rows, { hh: 34, ns: 9.5, names: 1 });
+  const ym = niceMax(hydrograph(D.rain, 100, 0, false, false).peak), lead = ym / Math.pow(10, Math.floor(Math.log10(ym))), div = Math.abs(lead - 2.5) < 0.01 || Math.abs(lead - 5) < 0.01 ? 5 : 4, step = ym / div;
+  const F = { x: 410, y: 118, w: 334, h: 350 };
+  CP.text(d, 'Stream flow after the storm', F.x, F.y - 14, { f: 'ZillaSlab', b: true, s: 12 });
+  const X = v => F.x + F.w * v / 30; d.setFillColor('#ececec'); d.rect(X(0), F.y, X(STORM_H) - X(0), F.h, 'F');
+  const A = CP.axes(d, F, { x: { min: 0, max: 30, step: 6, minor: 1, title: 'Hours after the rain starts' }, y: { min: 0, max: ym, step, minor: step / 5, fmt: v => commas(v), title: 'Stream flow (ft³/s)' }, yTitleGap: 38 });
+  CP.knock(d, 'Rain falling', X(0) + 5, F.y + 12, { s: 8, b: true });
+  if (teacher) H.forEach((h, i) => { const pts = []; for (let j = 0; j <= 300; j++) pts.push([A.X(j * HY_DT), A.Y(Math.min(h.q[j], ym))]); CP.line(d, pts, { w: 1.8, dash: PDASH[i] }); });
+  pKey(d, 40, 520, covers.map(([n], i) => [n, PDASH[i]]));
+}
+function pdfGW(d, teacher) { const g = S.gw, st = g.st, stt = gwStatus(st), M = GW.MGD_IN;
+  CP.page(d, PGW, PGH, { title: 'Groundwater · island cross-section', sub: 'Long Island, north to south · year ' + Math.floor(st.t) + ' · rainfall ' + g.P + ' in/yr · ' + g.pump + ' million gal/day pumped' + (g.toSea ? ', sent out to sea' : ''), teacher, src: CREDIT.gw + ' ContextClimate · The Water Budget.' });
+  const F = { x: 44, y: 90, w: 704, h: 262 }, k = F.w / 1000, X = x => F.x + x * k, Y = y => F.y + (y - 46) * k, poly = fn => { const p = []; for (let x = 0; x <= 1000; x += 4) p.push([X(x), Y(fn(x))]); return p; };
+  const under = fn => x => Math.max(fn(x), gSurf(x)), band = (top, bot, level, fill) => { d.saveGraphicsState(); const a = poly(top), b = poly(bot).reverse(); a.concat(b).forEach((q, i) => i ? d.lineTo(q[0], q[1]) : d.moveTo(q[0], q[1])); d.close(); d.clip(); d.discardPath(); if (fill) { d.setFillColor(fill); d.rect(F.x, F.y, F.w, F.h, 'F'); } if (level != null) for (let i = 0; i <= level; i++) CP.hatch(d, F, i); d.restoreGraphicsState(); };
+  CP.clipRect(d, F);
+  band(under(gClay), under(gLloyd), null, '#c9c9c9'); band(under(gBed), () => 500, 2);
+  for (const fn of [gGlac, gClay, gLloyd, gBed]) CP.line(d, poly(under(fn)), { w: fn === gGlac ? 0.6 : 0.9, dash: fn === gGlac ? [4, 3] : [] });
+  CP.line(d, [[F.x, Y(GS.sea)], [X(140), Y(GS.sea)]], { w: 0.9 }); CP.line(d, [[X(800), Y(GS.sea)], [F.x + F.w, Y(GS.sea)]], { w: 0.9 });
+  CP.pen(d, { w: 0.4, c: '#444444' }); for (const [a, b] of [[0, 132], [808, 1000]]) for (let row = 0; row < 2; row++) for (let x = a + 4; x < b - 8; x += 14) { const yy = Y(GS.sea) + 4 + row * 4, xx = X(x) + row * 4; if (Y(gSurf(x)) < yy + 2) continue; d.moveTo(xx, yy); d.curveTo(xx + 2, yy - 1.6, xx + 4, yy - 1.6, xx + 6, yy); } d.stroke();
+  CP.line(d, poly(gSurf), { w: 1.4 });
+  { const wt = []; for (let x = 140; x <= 800; x += 3) wt.push([X(x), Y(gWT(st.H, x))]); CP.line(d, wt, { w: 2 });
+    for (const sgn of [-1, 1]) { const p = []; for (let j = 0; j <= 120; j++) { const u = sgn * (1 - j / 120), x = gX(u), y = gIface(st.Hs, x); p.push([X(x), Y(y)]); if (y >= gClay(x) - 0.3) break; } CP.line(d, p, { w: 1.4, dash: [5, 3] }); } }
+  for (const key of ['A', 'B', 'C']) { const w = GW[key], x = X(gX(w.u)), top = Y(gEl(gLandElev(w.u))), bot = Y(w.bot >= 0 ? gEl(w.bot) : gDp(-w.bot));
+    d.setFillColor('#ffffff'); CP.pen(d, { w: 0.8, c: CP.K }); d.rect(x - 2.2, top - 2, 4.4, bot - top + 2, 'FD'); d.setFillColor(CP.K); d.rect(x - 4.5, top - 7, 9, 5, 'F'); }
+  d.restoreGraphicsState(); CP.pen(d, { w: 0.8, c: CP.K }); d.rect(F.x, F.y, F.w, F.h, 'S');
+  for (const key of ['A', 'B', 'C']) { const w = GW[key]; CP.knock(d, 'Well ' + key, X(gX(w.u)), Y(gEl(gLandElev(w.u))) - 11, { s: 8, b: true, a: 'center' }); }
+  CP.knock(d, 'Not drawn to scale', F.x + F.w - 6, F.y + F.h - 6, { s: 7.5, c: CP.S, a: 'right' });
+  CP.text(d, 'North', F.x + 5, F.y + 12, { s: 8.5, b: true }); CP.text(d, 'South', F.x + F.w - 5, F.y + 12, { s: 8.5, b: true, a: 'right' });
+  const px = gX(GW.POND.u), parts = [[62, 178, 'Long Island Sound'], [925, 178, 'Atlantic Ocean'], [300, gEl(gwHead(st.H, gU(300))) , 'Water table'], [px, gSurf(px) - 3, 'Pond'], [360, 172, 'Upper Glacial aquifer'], [360, 246, 'Magothy aquifer'], [560, gClay(560) + 8, 'Raritan clay'], [470, gLloyd(470) + 12, 'Lloyd aquifer'], [300, 372, 'Bedrock'], [640, 250, 'Fresh groundwater'], [906, 300, 'Salty groundwater']];
+  parts.forEach(([x, y], i) => { const qx = X(x), qy = Y(y); d.setFillColor('#ffffff'); CP.pen(d, { w: 0.8, c: CP.K }); d.circle(qx, qy, 7, 'FD'); CP.text(d, String(i + 1), qx, qy + 2.7, { f: 'CourierPrime', b: true, s: 8.5, a: 'center' }); });
+  const ly = F.y + F.h + 20, colW = 176; parts.forEach(([, , n], i) => { const col = Math.floor(i / 3), row = i % 3, x = F.x + col * colW, y = ly + row * 20;
+    CP.text(d, String(i + 1), x + 9, y, { f: 'CourierPrime', b: true, s: 9.5, a: 'right' }); if (teacher) CP.text(d, n, x + 15, y, { s: 9 }); CP.pen(d, { w: 0.4, c: CP.S }); d.moveTo(x + 14, y + 3); d.lineTo(x + colW - 16, y + 3); d.stroke(); });
+  const r = gwRates(st, g.P, g.pump, g.toSea), row = teacher ? [String(g.P), String(g.pump) + (g.toSea ? ', to sea' : ''), fmt(st.H, 1), fmt(stt.saltMi, 1), stt.A, stt.B, stt.C, stt.pond ? 'Water' : 'Dry'] : ['', '', '', '', '', '', '', ''];
+  pGrid(d, F.x, ly + 52, [84, 104, 92, 92, 83, 83, 83, 83], 17, ['Rainfall (in/yr)', 'Water pumped (million gal/day)', 'Water table at center (ft)', 'Salt water inland (mi)', 'Well A (shallow)', 'Well B (deep)', 'Well C (near shore)', 'Pond'], [row, row.map(() => ''), row.map(() => ''), row.map(() => '')], { hh: 24, names: 0, vs: 9 });
+}
+function pdfRiver(d, teacher) { const z = S.rv;
+  CP.page(d, PGW, PGH, { title: 'River · flow through one year', sub: teacher ? 'Year ' + z.st.year + ' · ' + (z.curType || 'normal') + ' year · ' + (z.dam ? 'dam' : 'no dam') + ' · water taken ' + z.take + '% · ends at ' + (z.lake ? 'a desert lake' : 'the sea') + ' · filled in' : 'Average flow ' + RV.Q + ' m³/s', teacher, src: CREDIT.river + ' ContextClimate · The Water Budget.' });
+  const v = (a, i) => teacher && a[i] != null ? commas(a[i]) : '';
+  pGrid(d, 40, 96, [56, 100, 100], 27.5, ['Month', 'Flow from the mountains (m³/s)', 'Flow at the town (m³/s)'], MONTHS.map((m, i) => [m, v(z.hy.qin, i), v(z.hy.qend, i)]), { hh: 26, ns: 9.5 });
+  const F = { x: 372, y: 118, w: 372, h: 350 };
+  CP.text(d, 'River flow', F.x, F.y - 14, { f: 'ZillaSlab', b: true, s: 12 });
+  const A = CP.axes(d, F, { x: { min: 0, max: 11, step: 1, ticks: MONTHS.map((m, i) => ({ v: i, t: m })), title: 'Month' }, y: { min: 0, max: 1800, step: 200, minor: 50, fmt: v => commas(v), title: 'River flow (m³/s)' }, yTitleGap: 38 });
+  CP.line(d, [[F.x, A.Y(RV.BANK)], [F.x + F.w, A.Y(RV.BANK)]], { w: 1, dash: [2, 2.5] }); CP.knock(d, 'Flood level at the town', F.x + F.w - 5, A.Y(RV.BANK) - 4, { s: 8, b: true, a: 'right' });
+  if (teacher) { const pts = a => a.map((q, i) => q == null ? null : [A.X(i), A.Y(Math.min(q, 1800))]).filter(Boolean); CP.line(d, pts(z.hy.qin), { w: 1.2 }); CP.line(d, pts(z.hy.qend), { w: 2.2, dash: [6, 3] }); }
+  pKey(d, 40, 520, [['From the mountains', [], 1.2], ['At the town', [6, 3], 2.2]]);
+}
+async function pdfBuild(o) { const d = CP.doc('l'), fn = { year: pdfYear, storm: pdfStorm, gw: pdfGW, river: pdfRiver }; let first = true;
+  for (const id of o.pages) { if (!first) d.addPage('letter', 'l'); first = false; fn[id](d, o.teacher); }
+  return d; }
+const printUI = CP.mount({ before: xbtn.parentNode, status: $('expStatus'), teacher: true,
+  pages: [{ id: 'year', label: 'Land · a year of rain (table + graph)', checked: true }, { id: 'storm', label: 'Land · one storm (table + graph)', checked: true }, { id: 'gw', label: 'Groundwater · cross-section', checked: true }, { id: 'river', label: 'River · one year (table + graph)', checked: true }],
+  filename: () => 'water-budget', build: async o => pdfBuild(o) });
+xbtn.addEventListener('click', () => printUI.close());
+
 /* ═════════ START ═════════  URL: tab, span, paved, plants, rain, porous, pond, p, pump, sea, yrs, type, dam, take, end, run, guide, lab, bare, thumb */
 const num = (k, a, b, d) => Q.get(k) != null && isFinite(+Q.get(k)) ? clamp(+Q.get(k), a, b) : d;
 { const D = S.land; if (Q.get('span') === 'storm') D.span = 'storm'; D.paved = Math.round(num('paved', 0, 100, 0) / 5) * 5; D.plants = Math.round(num('plants', 0, 100, 100) / 5) * 5; D.rain = Math.round(num('rain', 0.5, 6, 2) * 2) / 2; D.porous = Q.get('porous') === '1'; D.pond = Q.get('pond') === '1';
@@ -1033,7 +1118,7 @@ for (let i = 0; i < 90; i++) { ldStep(0.05); gwStepAll(0.05, 0); }
 if (S.land.span === 'storm') S.land.clock = num('hour', 0, 30, 0);
 if (Q.get('guide')) loadGuide(Q.get('guide'));
 function renderThumb(c) { const keep = [cx, SW, SH, dpr, bgCache]; cx = c.getContext('2d'); SW = c.width / 2; SH = c.height / 2; dpr = 2; bgCache = {}; try { drawScene(); } finally { [cx, SW, SH, dpr, bgCache] = keep; } return c.toDataURL('image/png'); }
-window.__wb = { S, renderThumb, yearBudget, hydrograph, curveNumber, gwStep, gwRates, gwStatus, gwToe, rvMonth, rvInit, setTab, advance, rvRun, exp: { exportPNG, exportGIF, exportMP4, compose, cardModel }, capturing: () => capturing };
+window.__wb = { S, renderThumb, pdfBuild, yearBudget, hydrograph, curveNumber, gwStep, gwRates, gwStatus, gwToe, rvMonth, rvInit, setTab, advance, rvRun, exp: { exportPNG, exportGIF, exportMP4, compose, cardModel }, capturing: () => capturing };
 requestAnimationFrame(frame);
 </script>
 </body>
