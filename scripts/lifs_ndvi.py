@@ -70,7 +70,7 @@ def work(args):
 
 jobs = [(s, c) for c in chunks for s in SUBS]
 t0 = time.time(); summer = {s[0]: [] for s in SUBS}; series = []
-SITE_HALF = (0.071, 0.040)   # ~12 x 9 km
+SITE_HALF = (0.083, 0.036)   # ~14 x 8 km
 
 
 def flush():

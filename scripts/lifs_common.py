@@ -13,7 +13,7 @@ LI_POLY = [(-74.045, 40.50), (-74.04, 40.69), (-73.975, 40.71), (-73.94, 40.78),
            (-73.50, 40.98), (-73.00, 41.07), (-72.60, 41.10), (-72.30, 41.22),
            (-71.80, 41.22), (-71.80, 40.50)]
 
-# Zoom sites: id, name, center lat, lon. Box is 12 km x 9 km at 10 m.
+# Zoom sites: id, name, center lat, lon. Box is 14 km x 8 km at 10 m.
 SITES = [
     ("city", "Brooklyn & Queens", 40.680, -73.900),
     ("northshore", "North Shore: Oyster Bay to Lloyd Neck", 40.895, -73.485),
@@ -23,7 +23,7 @@ SITES = [
     ("northfork", "North Fork farms and vineyards", 41.010, -72.490),
     ("montauk", "Montauk", 41.050, -71.920),
 ]
-SITE_W_M, SITE_H_M = 12000, 9000
+SITE_W_M, SITE_H_M = 14000, 8000
 
 
 def in_poly(lon, lat, poly=LI_POLY):
