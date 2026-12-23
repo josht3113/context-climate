@@ -297,6 +297,14 @@ export const WC_SECTIONS = [
         to:         '/fall-foliage',
         thumb:      '/thumbs/fall-foliage.webp',
       },
+      {
+        tags:       ['Long Island', 'Satellite'],
+        title:      'Long Island from Space',
+        description:'Long Island through the year in clear-day satellite images: the whole island from Terra MODIS and seven close-ups from Sentinel-2, from bare winter and snow cover through spring green-up, summer and fall color. Slide or play through the seasons, compare any two dates side by side, and follow the greenness curve.',
+        footerTags: ['Satellite', 'Seasons', 'Map', 'Animation'],
+        to:         '/long-island-from-space',
+        thumb:      '/thumbs/long-island-from-space.webp',
+      },
     ],
   },
   {

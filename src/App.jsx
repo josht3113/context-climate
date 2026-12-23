@@ -12,6 +12,7 @@ import RecordYear                  from './pages/RecordYear'
 import SnowMap                     from './pages/SnowMap'
 import WeatherHoursMap             from './pages/WeatherHoursMap'
 import SunshineMap                 from './pages/SunshineMap'
+import LongIslandFromSpace         from './pages/LongIslandFromSpace'
 import IspLive                     from './pages/IspLive'
 import CurrentConditions           from './pages/CurrentConditions'
 import CloudCoverExplorer          from './pages/CloudCoverExplorer'
@@ -218,6 +219,7 @@ export default function App() {
           <Route path="/snow-map"                            element={<SnowMap />}                 />
           <Route path="/weather-hours-map"                   element={<WeatherHoursMap />}         />
           <Route path="/sunshine-map"                        element={<SunshineMap />}             />
+          <Route path="/long-island-from-space"              element={<LongIslandFromSpace />}     />
           <Route path="/monthly"                             element={<HourlyData />}              />
           <Route path="/annual"                             element={<Climate />}                 />
           <Route path="/enso"                                element={<ENSO />}                    />

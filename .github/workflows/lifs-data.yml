@@ -1,0 +1,60 @@
+# One-off imagery job for the Long Island from Space tool.
+# Manual runs only. Run it on a scratch branch: it commits masters and scores to data/lifs/ on the
+# branch it runs on (about 70 MB), which scripts/build_lifs.py then turns into public/data/lifs/.
+
+name: Long Island from Space data
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    concurrency:
+      group: lifs-${{ matrix.task }}-${{ github.ref_name }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [modis, s2, ndvi]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install numpy requests pillow rasterio pyproj pystac-client opencv-python-headless
+
+      - name: Run
+        timeout-minutes: 220
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          mkdir -p data/lifs/${{ matrix.task }}
+          python3 scripts/lifs_${{ matrix.task }}.py 2>&1 | tee data/lifs/${{ matrix.task }}/run.log
+
+      - name: Commit and push
+        if: always()
+        run: |
+          set -euo pipefail
+          T=${{ matrix.task }}; BR="${{ github.ref_name }}"
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -d data/lifs/$T ] || exit 0
+          rm -rf /tmp/out && cp -r data/lifs/$T /tmp/out
+          for attempt in 1 2 3 4 5 6; do
+            git fetch -q origin "$BR" && git reset -q --hard FETCH_HEAD
+            mkdir -p data/lifs/$T && cp -r /tmp/out/. data/lifs/$T/
+            git add -A data/lifs/$T
+            if git diff --cached --quiet; then echo "No change."; exit 0; fi
+            git commit -qm "Long Island from Space data: $T ($(date -u +%Y-%m-%d))"
+            if git push origin HEAD:"$BR"; then exit 0; fi
+            sleep $((RANDOM % 20 + 5))
+          done
+          exit 1
