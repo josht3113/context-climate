@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lunar Phase Simulator</title>
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="cc-print.js"></script>
 <style>
 :root { --tool-accent: var(--accent-earth); }
 html, body { height: 100%; }
@@ -1035,6 +1036,79 @@ document.getElementById('bPNG').onclick = exportPNG;
 document.getElementById('bGIF').onclick = exportGIF;
 document.getElementById('bMP4').onclick = exportMP4;
 
+/* ═══════════════════════════ BLACK & WHITE PDF (shared cc-print.js) ═══════════════════════════
+   Phases: the orbit from above with the Moon at the eight phase snaps, and eight blank disks to shade as seen from Earth.
+   Rise & Set: a table and a 24-hour chart of when each phase is above the horizon on the chosen date.
+   The teacher copy shades the disks, names the phases and fills the table and chart. */
+const CP = window.CCPrint, PGW = 792, PGH = 612;
+function pdfPhaseDisk(d, x, y, r, th) {       // Northern Hemisphere view: dark part black, lit part white
+  d.setFillColor('#ffffff'); CP.pen(d, { w: 0.9, c: CP.K }); d.circle(x, y, r, 'FD'); if (th == null) return;
+  const a = mod(th, 360), wax = a <= 180, t = Math.cos(a * DEG), sgn = wax ? -1 : 1, pts = [];
+  if (Math.abs(t + 1) < 1e-6) return;                                 // full: nothing dark
+  for (let k = 0; k <= 40; k++) { const u = -Math.PI / 2 + Math.PI * k / 40; pts.push([x + sgn * r * Math.cos(u), y + r * Math.sin(u)]); }          // dark limb, top to bottom
+  for (let k = 40; k >= 0; k--) { const u = -Math.PI / 2 + Math.PI * k / 40; pts.push([x - sgn * t * r * Math.cos(u), y + r * Math.sin(u)]); }      // terminator, back to the top
+  d.setFillColor(CP.K); pts.forEach((q, i) => i ? d.lineTo(q[0], q[1]) : d.moveTo(q[0], q[1])); d.close(); d.fill();
+  CP.pen(d, { w: 0.9, c: CP.K }); d.circle(x, y, r, 'S');
+}
+function pdfArrow(d, x0, y0, x1, y1, w) { const a = Math.atan2(y1 - y0, x1 - x0), h = 7; CP.line(d, [[x0, y0], [x1 - h * 0.6 * Math.cos(a), y1 - h * 0.6 * Math.sin(a)]], { w: w || 1 });
+  d.setFillColor(CP.K); d.moveTo(x1, y1); d.lineTo(x1 - h * Math.cos(a - 0.42), y1 - h * Math.sin(a - 0.42)); d.lineTo(x1 - h * Math.cos(a + 0.42), y1 - h * Math.sin(a + 0.42)); d.close(); d.fill(); }
+function pdfPhases(d, teacher) {
+  CP.page(d, PGW, PGH, { title: 'Phases of the Moon', sub: 'The Moon’s orbit from above Earth’s North Pole' + (teacher ? ' · filled in' : ''), teacher, src: 'Moon on the ecliptic (5° orbital tilt ignored). ContextClimate · Lunar Phase Simulator.' });
+  const ex = 440, ey = 244, R = 112, Re = 24, Rm = 13;
+  // sunlight: parallel rays from the left
+  for (let i = 0; i < 7; i++) { const y = ey - 126 + i * 42; pdfArrow(d, 48, y, 128, y, 1.1); }
+  CP.text(d, 'Sunlight', 88, ey - 138, { s: 10, b: true, a: 'center' });
+  // orbit and its direction
+  { const pts = []; for (let a = 0; a <= 360; a += 3) pts.push([ex + R * Math.cos(a * DEG), ey - R * Math.sin(a * DEG)]); CP.line(d, pts, { w: 0.7, dash: [4, 3.5] });
+    const arc = []; for (let a = 58; a <= 80; a += 2) arc.push([ex + (R + 30) * Math.cos(a * DEG), ey - (R + 30) * Math.sin(a * DEG)]); CP.line(d, arc.slice(0, -2), { w: 1 });
+    const n = arc.length; pdfArrow(d, arc[n - 4][0], arc[n - 4][1], arc[n - 1][0], arc[n - 1][1], 1); }
+  // Earth: night half dark
+  d.setFillColor('#ffffff'); CP.pen(d, { w: 1.1, c: CP.K }); d.circle(ex, ey, Re, 'FD');
+  d.setFillColor(CP.K); for (let k = 0; k <= 40; k++) { const u = -Math.PI / 2 + Math.PI * k / 40, q = [ex + Re * Math.cos(u), ey + Re * Math.sin(u)]; k ? d.lineTo(q[0], q[1]) : d.moveTo(q[0], q[1]); } d.close(); d.fill();
+  CP.pen(d, { w: 1.1, c: CP.K }); d.circle(ex, ey, Re, 'S');
+  CP.knock(d, 'Earth', ex, ey + Re + 13, { s: 9, b: true, a: 'center' });
+  // the Moon at the eight snaps: the half facing the Sun is lit
+  PHASE_SNAPS.forEach((p, i) => { const a = Math.PI + p[0] * DEG, x = ex + R * Math.cos(a), y = ey - R * Math.sin(a);
+    d.setFillColor('#ffffff'); CP.pen(d, { w: 0.9, c: CP.K }); d.circle(x, y, Rm, 'FD');
+    d.setFillColor(CP.K); for (let k = 0; k <= 40; k++) { const u = -Math.PI / 2 + Math.PI * k / 40, q = [x + Rm * Math.cos(u), y + Rm * Math.sin(u)]; k ? d.lineTo(q[0], q[1]) : d.moveTo(q[0], q[1]); } d.close(); d.fill();
+    CP.pen(d, { w: 0.9, c: CP.K }); d.circle(x, y, Rm, 'S');
+    const nx = ex + (R + 27) * Math.cos(a), ny = ey - (R + 27) * Math.sin(a); d.setFillColor('#ffffff'); CP.pen(d, { w: 0.8, c: CP.K }); d.circle(nx, ny, 8, 'FD'); CP.text(d, String(i + 1), nx, ny + 3.1, { f: 'CourierPrime', b: true, s: 10, a: 'center' }); });
+  CP.text(d, 'Not drawn to scale', PGW - 40, ey + R + 44, { s: 8, c: CP.S, a: 'right' });
+  // as seen from Earth
+  const y0 = 478, r = 30, gap = (PGW - 80) / 8;
+  CP.text(d, 'The Moon as seen from Earth (Northern Hemisphere)', 40, y0 - 50, { f: 'ZillaSlab', b: true, s: 12 });
+  PHASE_SNAPS.forEach((p, i) => { const x = 40 + gap * (i + 0.5); pdfPhaseDisk(d, x, y0, r, teacher ? p[0] : null);
+    CP.text(d, String(i + 1), x - r - 4, y0 - r + 6, { f: 'CourierPrime', b: true, s: 10, a: 'right' });
+    if (teacher) CP.text(d, p[2], x, y0 + r + 18, { s: 8.6, b: true, a: 'center' });
+    CP.pen(d, { w: 0.5, c: CP.S }); d.moveTo(x - gap / 2 + 6, y0 + r + 22); d.lineTo(x + gap / 2 - 6, y0 + r + 22); d.stroke(); });
+}
+function pdfRise(d, teacher) { const day = S.day, sun = eclToEq(sunLonAt(day, 720)), sh = 4 * semiArc(sun.dec);
+  CP.page(d, PGW, PGH, { title: 'Moonrise and moonset by phase', sub: 'Long Island · 40.8°N, 73.1°W · ' + dateStr(day) + ' · solar time' + (teacher ? ' · filled in' : ''), teacher, src: 'Phase held through the day. Moon on the ecliptic (5° orbital tilt ignored). Rise and set at the center of the disk. ContextClimate · Lunar Phase Simulator.' });
+  const M = PHASE_SNAPS.map(p => { const md = moonDay(day, 720, p[0]); return { n: p[2], rise: mod(md.rise, 1440), set: mod(md.set, 1440), rd: compass16(altAz(md.dec, -semiArc(md.dec)).az), sd: compass16(altAz(md.dec, semiArc(md.dec)).az) }; });
+  const x0 = 40, y0 = 104, hh = 30, rh = 36, cw = [104, 64, 56, 64, 56];
+  CP.grid(d, x0, y0, cw, rh, ['Phase', 'Moonrise', 'Moonrise direction', 'Moonset', 'Moonset direction'], M.map(m => [m.n].concat(teacher ? [fmtClock(m.rise), m.rd, fmtClock(m.set), m.sd] : ['', '', '', ''])), { hh, hs: 8.2, ns: 9.4, vs: 9.6 });
+  // 24-hour chart, one row per phase, lined up with the table
+  const F = { x: 412, y: y0 + hh, w: 336, h: rh * 8 }, X = m => F.x + F.w * m / 1440;
+  d.setFillColor('#e6e6e6'); d.rect(F.x, F.y, X(720 - sh) - F.x, F.h, 'F'); d.rect(X(720 + sh), F.y, F.x + F.w - X(720 + sh), F.h, 'F');
+  CP.pen(d, { w: 0.25, c: CP.L }); for (let h = 1; h < 24; h++) if (h % 6) { d.moveTo(X(h * 60), F.y); d.lineTo(X(h * 60), F.y + F.h); } d.stroke();
+  CP.pen(d, { w: 0.45, c: CP.M }); for (let h = 6; h < 24; h += 6) { d.moveTo(X(h * 60), F.y); d.lineTo(X(h * 60), F.y + F.h); } for (let i = 1; i < 8; i++) { d.moveTo(F.x, F.y + i * rh); d.lineTo(F.x + F.w, F.y + i * rh); } d.stroke();
+  if (teacher) M.forEach((m, i) => { const y = F.y + i * rh + rh / 2 - 6, bar = (a, b) => { d.setFillColor(CP.K); d.rect(X(a), y, X(b) - X(a), 12, 'F'); };
+    if (m.set > m.rise) bar(m.rise, m.set); else { bar(0, m.set); bar(m.rise, 1440); } });
+  CP.pen(d, { w: 0.8, c: CP.K }); d.rect(F.x, F.y, F.w, F.h, 'S');
+  [['12 AM', 0], ['6 AM', 360], ['Noon', 720], ['6 PM', 1080], ['12 AM', 1440]].forEach(([t, m]) => CP.text(d, t, X(m), F.y + F.h + 12, { f: 'CourierPrime', b: true, s: 8.5, a: 'center' }));
+  CP.text(d, 'Time of day (solar)', F.x + F.w / 2, F.y + F.h + 27, { s: 9, b: true, a: 'center' });
+  CP.text(d, 'When the Moon is above the horizon', F.x, y0 + hh - 8, { f: 'ZillaSlab', b: true, s: 12 });
+  let kx = F.x; const ky = F.y + F.h + 48; d.setFillColor('#e6e6e6'); d.rect(kx, ky - 8, 22, 9, 'F'); CP.pen(d, { w: 0.4, c: CP.S }); d.rect(kx, ky - 8, 22, 9, 'S'); CP.text(d, 'Sun below the horizon', kx + 27, ky, { s: 8.5 });
+  if (teacher) { kx += 27 + CP.textW(d, 'Sun below the horizon', { s: 8.5 }) + 18; d.setFillColor(CP.K); d.rect(kx, ky - 8, 22, 9, 'F'); CP.text(d, 'Moon above the horizon', kx + 27, ky, { s: 8.5 }); }
+}
+async function pdfBuild(o) { const d = CP.doc('l'), fn = { phases: pdfPhases, rise: pdfRise }; let first = true;
+  for (const id of o.pages) { if (!first) d.addPage('letter', 'l'); first = false; fn[id](d, o.teacher); }
+  return d; }
+const printUI = CP.mount({ before: document.querySelector('.top .exp'), status: document.getElementById('status'), teacher: true,
+  pages: [{ id: 'phases', label: 'Phases · orbit and eight disks', checked: true }, { id: 'rise', label: 'Rise & Set · table and chart', checked: false }],
+  filename: () => 'lunar-phases', build: async o => pdfBuild(o), onStart: () => stopPlay() });
+printUI.button.addEventListener('click', () => { printUI.panel.querySelector('[data-p="phases"]').checked = S.tab === 'phases'; printUI.panel.querySelector('[data-p="rise"]').checked = S.tab === 'rise'; printUI.sync(); });
+
 /* ═══════════════════════════ INIT ══════════════════════════════════ */
 { const p = new URLSearchParams(location.search), t = p.get('tab');
   if (t === 'rise' || t === 'phases') { S.tab = t; document.querySelectorAll('#tabs [data-tab]').forEach(x => x.classList.toggle('is-active', x.dataset.tab === t)); } }
@@ -1043,7 +1117,7 @@ document.getElementById('bMP4').onclick = exportMP4;
   try { await Promise.all([`700 16px ${FD}`, `600 14px ${FB}`, `700 14px ${FB}`, `400 14px ${FB}`, `700 14px ${FM}`, `500 14px ${FM}`].map(f => document.fonts.load(f))); } catch (e) {}
   resize(); renderControls(); requestAnimationFrame(loop);
 })();
-window.__LP = { hit: () => HIT, S, refresh, draw, compose, cardModel, skyAt, moonDay, realNow, phaseName, sweep, step, togglePlay, renderScene, exportPNG, moonWin, illum, elong, RATE };
+window.__LP = { pdfBuild, hit: () => HIT, S, refresh, draw, compose, cardModel, skyAt, moonDay, realNow, phaseName, sweep, step, togglePlay, renderScene, exportPNG, moonWin, illum, elong, RATE };
 </script>
 </body>
 </html>
