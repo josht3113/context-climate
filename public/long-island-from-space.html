@@ -458,8 +458,11 @@ function sizeStage(){
 let busy=false;const EXP={noVideo:false};
 function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 // One composed frame at logical size W×H: title, date line, picture, greenness strip, credits.
-function composeDims(pl,W){
-  const pad=28,head=78,tlH=128,foot=48,picW=W-2*pad,a=clamp(pl.aspect/.86,1.5,pl.aspect/pl.minH),picH=Math.round(picW/a);
+// With fixedH (video: 1440×810 → 1920×1080, the largest frame the H.264 level 4.0 encoder takes) the picture fills what is left.
+function composeDims(pl,W,fixedH){
+  const pad=28,head=78,picW=W-2*pad;
+  if(fixedH){const tlH=96,foot=30;return{W,H:fixedH,pad,head,tlH,foot,picW,picH:fixedH-head-14-tlH-foot,compact:true};}
+  const tlH=128,foot=48,a=clamp(pl.aspect/.86,1.5,pl.aspect/pl.minH),picH=Math.round(picW/a);
   return{W,H:head+picH+14+tlH+foot,pad,head,tlH,foot,picW,picH};
 }
 function compose(ctx,pl,D,st){
@@ -478,9 +481,10 @@ function compose(ctx,pl,D,st){
   const tst=Object.assign({},st,st.mode==='seasons'&&shown?{cur:pl.stops.indexOf(shown)}:{});
   drawTimeline(ctx,pl,D.pad,D.head+D.picH+14,D.picW,D.tlH,tst,1.25);
   ctx.textAlign='left';ctx.fillStyle=INK3;ctx.font=`13px ${MONO}`;
-  ctx.fillText(SOURCE_LINE,D.pad,D.H-27);
-  ctx.textAlign='right';ctx.fillText("contextclimate.io",D.W-D.pad,D.H-27);
-  ctx.textAlign='left';ctx.fillText(`Greenness: line = ${pl.climYears} median NDVI by 16-day period, band = middle half of years, dots = the images`,D.pad,D.H-10);
+  const fy=D.compact?D.H-11:D.H-27;
+  ctx.fillText(SOURCE_LINE,D.pad,fy);
+  ctx.textAlign='right';ctx.fillText('contextclimate.io',D.W-D.pad,fy);
+  if(!D.compact){ctx.textAlign='left';ctx.fillText(`Greenness: line = ${pl.climYears} median NDVI by 16-day period, band = middle half of years, dots = the images`,D.pad,D.H-10);}
 }
 async function exportPNG(){
   const need=mode==='seasons'?[cur]:[iA,iB];await Promise.all(need.map(i=>loadImg(PL.stops[i].f)));await document.fonts.ready;
@@ -489,8 +493,8 @@ async function exportPNG(){
   const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
   downloadBlob(blob,mode==='seasons'?`long-island-from-space_${PL.id}_${PL.stops[cur].d}.png`:`long-island-from-space_${PL.id}_${PL.stops[iA].d}_vs_${PL.stops[iB].d}.png`);
 }
-function seqAnim(pl,W,hold,fade){
-  const D=composeDims(pl,W),N=pl.stops.length,per=hold+fade;
+function seqAnim(pl,W,hold,fade,fixedH){
+  const D=composeDims(pl,W,fixedH),N=pl.stops.length,per=hold+fade;
   return{W:D.W,H:Math.round(D.H/2)*2,frames:N*per,
     prepare:async k=>{const i=Math.floor(k/per)%N;await Promise.all([loadImg(pl.stops[i].f),loadImg(pl.stops[(i+N-1)%N].f)]);return i;},
     draw:(ctx,i,k)=>{const j=k%per;const st={mode:'seasons',cur:i,prev:fade&&j<fade&&k>=fade?(i+N-1)%N:-1,t:fade?clamp((j+1)/fade,0,1):1};
@@ -503,7 +507,7 @@ async function exportAnim(fmt){
     await document.fonts.ready;let res;
     if(fmt==='gif') res={blob:await encodeGif(seqAnim(PL,900,1,0),1,job,pct),ext:'gif'};
     else{
-      const anim=seqAnim(PL,1440,Math.round(VIDEO_FPS*1.1),Math.round(VIDEO_FPS*.5));
+      const anim=seqAnim(PL,1440,Math.round(VIDEO_FPS*1.1),Math.round(VIDEO_FPS*.5),810);
       const[W,H]=videoDims(anim),cfg=await pickAvcConfig(W,H);
       if(cfg) res={blob:await encodeMp4(anim,cfg,VIDEO_FPS,job,pct),ext:'mp4'};
       else{const mime=recorderMime();if(!mime) throw new Error('Video export is not supported in this browser');res=await recordVideo(anim,mime,VIDEO_FPS,job,pct);}
@@ -947,7 +951,7 @@ async function init(){
   new ResizeObserver(()=>{sizeStage();syncUI();render();}).observe($('stage'));
   window.addEventListener('resize',()=>{sizeStage();render();});
   document.fonts.ready.then(render);
-  (async()=>{try{const a=seqAnim(PL,1440,2,1),[W,H]=videoDims(a);if(!(await pickAvcConfig(W,H))){const m=recorderMime();if(m&&m.startsWith('video/webm')) $('mp4Btn').innerHTML='&#8595; WebM';if(!m){EXP.noVideo=true;syncUI();}}}catch(e){}})();
+  (async()=>{try{const a=seqAnim(PL,1440,2,1,810),[W,H]=videoDims(a);if(!(await pickAvcConfig(W,H))){const m=recorderMime();if(m&&m.startsWith('video/webm')) $('mp4Btn').innerHTML='&#8595; WebM';if(!m){EXP.noVideo=true;syncUI();}}}catch(e){}})();
 }
 init();
 </script>
