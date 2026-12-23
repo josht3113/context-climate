@@ -525,7 +525,7 @@ export const ES_SECTIONS = [
           {
             tags:        ['Scale'],
             title:       'Orders of Magnitude',
-            description: 'Start at a four-square game at North Shore High School and zoom by factors of ten: out past the Moon, Sun, planets and stars to the edge of the observable universe, or in through a grain of quartz sand to a single proton.',
+            description: 'Start at a card game on a picnic table at North Shore High School and zoom by factors of ten: out past the Moon, Sun, planets and stars to the edge of the observable universe, or in through a grain of quartz sand to a single proton.',
             footerTags:  ['Scientific Notation', 'Scale', 'Light-Year'],
             to:          '/earthandspace/orders-of-magnitude',
             thumb:       '/thumbs/orders-of-magnitude.webp',
