@@ -85,6 +85,7 @@ for sid, name, lat, lon in SITES:
             for it in items:
                 d = it.datetime.date().isoformat()
                 if "scl" not in it.assets or "visual" not in it.assets: continue
+                if not it.assets["scl"].href.endswith(".tif"): continue
                 g = groups.setdefault(d, {"scl": [], "vis": [], "cc": []})
                 g["scl"].append(it.assets["scl"].href); g["vis"].append(it.assets["visual"].href)
                 g["cc"].append(it.properties.get("eo:cloud_cover", 100))

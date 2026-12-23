@@ -38,6 +38,8 @@ def get(path, **params):
     return None
 
 
+if os.path.exists(OUT + "/ndvi.json") and len(json.load(open(OUT + "/ndvi.json"))["series"]) > 500 and not CFG.get("ndvi_rerun"):
+    log("ndvi.json already complete"); sys.exit(0)
 dates = get("/dates", latitude=40.8, longitude=-73.0)
 if not dates: log("no dates"); sys.exit(1)
 dates = [d for d in dates["dates"] if int(d["calendar_date"][:4]) >= CFG.get("ndvi_first_year", 2000)]
