@@ -13,3 +13,6 @@ Paths inside the scripts point at the build sandbox (`/home/claude/oom`, `/home/
 - `scene.py` now includes the 3D quartz grain at the center; levels 10^-4 … 10^-1 were re-rendered with it.
 - `sem.py`: generates the simulated scanning-electron-microscope frames `s_m4p5 … s_m7p5` from one multi-scale height field (numpy + OpenCV).
 - The transmission-electron-microscope lattice image is computed in the tool itself (`TEM` in `orders-of-magnitude.html`).
+
+## Milky Way model (Dec 2026 revision)
+- `galaxy.py`: the original particle-model generator with broader, patchy arms, star-forming clumps, softer dust and a boxy bulge. Only `mw.i16` and `mw.u8` were replaced; `m31.*` is unchanged.
