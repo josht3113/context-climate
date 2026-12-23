@@ -31,6 +31,8 @@ def wood_material():
     L.new(mp((0.9,26,26)).outputs[0],wv.inputs['Vector'])
     n3=N.new('ShaderNodeTexNoise'); n3.inputs['Scale'].default_value=1; n3.inputs['Detail'].default_value=3
     L.new(mp((6,900,900)).outputs[0],n3.inputs['Vector'])
+    n4=N.new('ShaderNodeTexNoise'); n4.inputs['Scale'].default_value=1; n4.inputs['Detail'].default_value=6; n4.inputs['Roughness'].default_value=0.7
+    L.new(mp((70,11000,11000)).outputs[0],n4.inputs['Vector'])
     cr=N.new('ShaderNodeValToRGB'); e=cr.color_ramp.elements
     e[0].position=0.25; e[0].color=(0.19,0.135,0.09,1); e[1].position=0.78; e[1].color=(0.40,0.31,0.22,1)
     L.new(n1.outputs['Fac'],cr.inputs[0])
@@ -40,11 +42,15 @@ def wood_material():
     m2=N.new('ShaderNodeMix'); m2.data_type='RGBA'; m2.blend_type='MULTIPLY'; m2.inputs[0].default_value=0.5
     fr=N.new('ShaderNodeValToRGB'); fr.color_ramp.elements[0].color=(0.6,0.6,0.6,1); fr.color_ramp.elements[0].position=0.3
     L.new(n3.outputs['Fac'],fr.inputs[0]); L.new(m1.outputs[2],m2.inputs[6]); L.new(fr.outputs['Color'],m2.inputs[7])
+    m5=N.new('ShaderNodeMix'); m5.data_type='RGBA'; m5.blend_type='MULTIPLY'; m5.inputs[0].default_value=0.45
+    f4=N.new('ShaderNodeValToRGB'); f4.color_ramp.elements[0].color=(0.62,0.6,0.58,1); f4.color_ramp.elements[0].position=0.25; f4.color_ramp.elements[1].color=(1.18,1.18,1.18,1)
+    L.new(n4.outputs['Fac'],f4.inputs[0]); L.new(m2.outputs[2],m5.inputs[6]); L.new(f4.outputs['Color'],m5.inputs[7])
     hs=N.new('ShaderNodeHueSaturation'); mr=N.new('ShaderNodeMapRange'); mr.inputs[3].default_value=0.8; mr.inputs[4].default_value=1.2
-    L.new(oi.outputs['Random'],mr.inputs[0]); L.new(mr.outputs[0],hs.inputs['Value']); L.new(m2.outputs[2],hs.inputs['Color'])
+    L.new(oi.outputs['Random'],mr.inputs[0]); L.new(mr.outputs[0],hs.inputs['Value']); L.new(m5.outputs[2],hs.inputs['Color'])
     L.new(hs.outputs['Color'],b.inputs['Base Color']); b.inputs['Roughness'].default_value=0.72
     bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=0.35; bp.inputs['Distance'].default_value=0.0015
-    ad=N.new('ShaderNodeMath'); ad.operation='ADD'; L.new(n3.outputs['Fac'],ad.inputs[0]); L.new(wv.outputs['Fac'],ad.inputs[1])
+    ad0=N.new('ShaderNodeMath'); ad0.operation='ADD'; L.new(n3.outputs['Fac'],ad0.inputs[0]); L.new(wv.outputs['Fac'],ad0.inputs[1])
+    ad=N.new('ShaderNodeMath'); ad.operation='MULTIPLY_ADD'; L.new(n4.outputs['Fac'],ad.inputs[0]); ad.inputs[1].default_value=0.08; L.new(ad0.outputs[0],ad.inputs[2])
     L.new(ad.outputs[0],bp.inputs['Height']); L.new(bp.outputs[0],b.inputs['Normal'])
     return m
 
@@ -158,6 +164,36 @@ def backpack(name,col,loc,rotz):
     box(name+'_strap2',(0.05,0.28,0.012),(-0.10,0.29,-0.06),(0,0,-0.3),hum.mat(name+'st2',(0.03,0.03,0.03),0.8),0.004,o)
     return o
 
+def grain(T):
+    from mathutils import noise
+    R=2.25e-4
+    me=bpy.data.meshes.new('grain'); bm=bmesh.new(); bmesh.ops.create_icosphere(bm,subdivisions=6,radius=1.0)
+    for v in bm.verts:
+        d=v.co.normalized()
+        f=1.0+0.22*noise.noise(d*1.3+Vector((3.1,1.7,0.4)))+0.10*noise.noise(d*3.1+Vector((7.0,2.0,5.0)))
+        # a few flat fracture faces
+        for nrm,cut in ((Vector((0.55,0.3,0.78)).normalized(),0.80),(Vector((-0.7,0.5,0.5)).normalized(),0.86),(Vector((0.1,-0.85,0.5)).normalized(),0.84)):
+            t=d.dot(nrm)
+            if t>0 and f*t>cut: f=cut/t
+        v.co=Vector((d.x*f*1.18,d.y*f*0.92,d.z*f*0.72))*R
+    zmin=min(v.co.z for v in bm.verts)
+    for v in bm.verts: v.co.z+= -zmin*0.96
+    for f in bm.faces: f.smooth=True
+    bm.to_mesh(me); bm.free(); o=link(bpy.data.objects.new('grain',me)); o.location=(0,0,TOP); o.rotation_euler=(0,0,0.6); o.parent=T
+    m=bpy.data.materials.new('quartzgrain'); m.use_nodes=True; nt=m.node_tree; N=nt.nodes; L=nt.links; b=N['Principled BSDF']
+    tc=N.new('ShaderNodeTexCoord')
+    n1=N.new('ShaderNodeTexNoise'); n1.inputs['Scale'].default_value=6000; n1.inputs['Detail'].default_value=3; L.new(tc.outputs['Object'],n1.inputs['Vector'])
+    cr=N.new('ShaderNodeValToRGB'); e=cr.color_ramp.elements; e[0].position=0.42; e[0].color=(0.80,0.56,0.30,1); e[1].position=0.62; e[1].color=(0.95,0.93,0.88,1)
+    L.new(n1.outputs['Fac'],cr.inputs[0]); L.new(cr.outputs['Color'],b.inputs['Base Color'])
+    b.inputs['Transmission Weight'].default_value=0.55; b.inputs['Roughness'].default_value=0.34; b.inputs['IOR'].default_value=1.544
+    b.inputs['Subsurface Weight'].default_value=0.0
+    n2=N.new('ShaderNodeTexNoise'); n2.inputs['Scale'].default_value=60000; n2.inputs['Detail'].default_value=8; n2.inputs['Roughness'].default_value=0.7; L.new(tc.outputs['Object'],n2.inputs['Vector'])
+    vo=N.new('ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value=45000; L.new(tc.outputs['Object'],vo.inputs['Vector'])
+    ad=N.new('ShaderNodeMath'); ad.operation='ADD'; L.new(n2.outputs['Fac'],ad.inputs[0]); L.new(vo.outputs['Distance'],ad.inputs[1])
+    bp=N.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=0.55; bp.inputs['Distance'].default_value=6e-6
+    L.new(ad.outputs[0],bp.inputs['Height']); L.new(bp.outputs[0],b.inputs['Normal'])
+    me.materials.append(m); return o
+
 def build():
     hum.init()
     wood=wood_material(); metal=hum.mat('metal',(0.16,0.16,0.165),0.6,Metallic=1.0)
@@ -206,6 +242,7 @@ def build():
         bmesh.ops.create_icosphere(bm,subdivisions=1,radius=r,matrix=Matrix.Translation((x,y,TOP+r*0.8)))
     bm.to_mesh(sg); bm.free(); so=link(bpy.data.objects.new('sand',sg)); so.parent=T
     sm=hum.mat('quartz',(0.80,0.74,0.62),0.25); sm.node_tree.nodes['Principled BSDF'].inputs['Transmission Weight'].default_value=0.5; sg.materials.append(sm)
+    grain(T)
     # props
     bot=bpy.data.meshes.new('bottle'); bm=bmesh.new(); bmesh.ops.create_cone(bm,cap_ends=True,segments=32,radius1=0.034,radius2=0.034,depth=0.19,matrix=Matrix.Translation((0,0,0.095)))
     bm.to_mesh(bot); bm.free(); bo=link(bpy.data.objects.new('bottle',bot)); bo.location=(0.70,-0.09,TOP); bo.parent=T
@@ -301,6 +338,9 @@ def camera(width):
     cd.sensor_fit='HORIZONTAL'; cd.angle=2*math.atan(0.5); cd.clip_start=0.02; cd.clip_end=500
     if __import__('os').environ.get('ORTHO')=='1':
         cd.type='ORTHO'; cd.ortho_scale=width; c.location=(0,0,TOP+20)
+        if width<2.0e-3:
+            c.location=(0,0,TOP+0.01); cd.clip_start=1e-4; cd.clip_end=1
+            pass
     bpy.context.scene.camera=c
 
 if __name__=='__main__':
