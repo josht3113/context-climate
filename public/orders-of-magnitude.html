@@ -469,18 +469,22 @@ function pbAdd(x, y, r, g, b, I) {   // bilinear splat; bright points also feed 
   PB.any = true;
 }
 function pbTau(x, y, t) { const w = PB.w; if (x < 0 || y < 0 || x >= w || y >= PB.h) return; PB.tau[(y | 0) * w + (x | 0)] += t; PB.anyTau = true; }
+const TONE = (() => { const t = new Uint8ClampedArray(4097); for (let i = 0; i <= 4096; i++) t[i] = 255 * (1 - Math.exp(-i / 512)); return t; })();   // 1 − e^−x for x in 0…8
 function pbFlush(c, W, H, gain) {
   if (!PB.any) return;
   const n = PB.w * PB.h, d = PB.img.data, k = gain || 1;
   let tau = PB.tau;
   if (PB.anyTau) {   // blur the dust a little so lanes read as lanes
-    const w = PB.w, t2 = new Float32Array(n);
+    const w = PB.w; if (!PB.t2 || PB.t2.length !== n) PB.t2 = new Float32Array(n); const t2 = PB.t2;
     for (let i = w + 1; i < n - w - 1; i++) t2[i] = (tau[i] * 4 + tau[i - 1] + tau[i + 1] + tau[i - w] + tau[i + w]) / 8;
     tau = t2;
   }
+  const R = PB.r, G = PB.g, B = PB.b, useTau = PB.anyTau, k5 = k * 512;
   for (let i = 0, j = 0; i < n; i++, j += 4) {
-    const ext = PB.anyTau ? Math.exp(-tau[i]) : 1;
-    d[j] = 255 * (1 - Math.exp(-PB.r[i] * k * ext)); d[j + 1] = 255 * (1 - Math.exp(-PB.g[i] * k * ext)); d[j + 2] = 255 * (1 - Math.exp(-PB.b[i] * k * ext)); d[j + 3] = 255;
+    const r = R[i], g = G[i], b = B[i];
+    if (r === 0 && g === 0 && b === 0) { d[j] = 0; d[j + 1] = 0; d[j + 2] = 0; d[j + 3] = 255; continue; }
+    const q = useTau && tau[i] > 0 ? k5 * Math.exp(-tau[i]) : k5, a = r * q, e2 = g * q, f = b * q;
+    d[j] = TONE[a < 4096 ? a | 0 : 4096]; d[j + 1] = TONE[e2 < 4096 ? e2 | 0 : 4096]; d[j + 2] = TONE[f < 4096 ? f | 0 : 4096]; d[j + 3] = 255;
   }
   PB.cv.getContext('2d').putImageData(PB.img, 0, 0);
   const gd = PB.gimg.data, gn = PB.gw * PB.gh;
@@ -488,7 +492,10 @@ function pbFlush(c, W, H, gain) {
   PB.gcv.getContext('2d').putImageData(PB.gimg, 0, 0);
   c.save(); c.globalCompositeOperation = 'lighter'; c.imageSmoothingEnabled = true;
   c.drawImage(PB.cv, 0, 0, W, H);
-  c.filter = 'blur(' + Math.max(2, W / PB.w * 3) + 'px)'; c.drawImage(PB.gcv, 0, 0, W, H); c.filter = 'none';
+  const g2 = PB.g2 || (PB.g2 = document.createElement('canvas')), gw2 = Math.max(1, PB.gw >> 1), gh2 = Math.max(1, PB.gh >> 1);
+  if (g2.width !== gw2 || g2.height !== gh2) { g2.width = gw2; g2.height = gh2; }
+  const gx = g2.getContext('2d'); gx.globalCompositeOperation = 'copy'; gx.imageSmoothingEnabled = true; gx.imageSmoothingQuality = 'high'; gx.drawImage(PB.gcv, 0, 0, gw2, gh2);
+  c.imageSmoothingQuality = 'high'; c.drawImage(g2, 0, 0, W, H); c.drawImage(PB.gcv, 0, 0, W, H);
   c.restore();
 }
 
@@ -496,14 +503,15 @@ function pbFlush(c, W, H, gain) {
 function drawStars(e, alpha) {
   if (!D.stars || alpha <= 0.01) return;
   const S = D.stars, n = S.length / 4, sun = D.scene.bodies.Sun.p, sx = PB.w / CAM.W;
-  const lim = 6.5 + 2.2 * smooth((e - 16.8) / 2.4), h = CAM.h;   // longer exposure as the nearby stars thin out
+  const lim = 6.5 + 2.2 * smooth((e - 16.8) / 2.4), h = CAM.h;
+  if (!D.starLum) { D.starLum = new Float64Array(n); for (let i = 0; i < n; i++) D.starLum[i] = Math.pow(10, -0.4 * S[i * 4 + 3]); }   // from absolute magnitude
+  const LUM = D.starLum, KF = Math.pow(10, 0.4 * lim) * 100 * PC * PC, cx = CAM.W / 2 * sx, cy = CAM.H / 2 * sx, fx = CAM.f * sx;   // longer exposure as the nearby stars thin out
   for (let i = 0; i < n; i++) {
-    const x = S[i * 4] * PC + sun[0], y = S[i * 4 + 1] * PC + sun[1], z = S[i * 4 + 2] * PC + sun[2];
-    const d = h - z; if (d <= 0) continue;
-    const px = (CAM.W / 2 + CAM.f * x / d) * sx, py = (CAM.H / 2 - CAM.f * y / d) * sx;
+    const z = S[i * 4 + 2] * PC + sun[2], d = h - z; if (d <= 0) continue;
+    const x = S[i * 4] * PC + sun[0], y = S[i * 4 + 1] * PC + sun[1];
+    const F = LUM[i] * KF / (x * x + y * y + d * d); if (F < 0.02) continue;   // same as 10^(−0.4·(apparent magnitude − limit))
+    const px = (cx + fx * x / d), py = (cy - fx * y / d);
     if (px < 0 || py < 0 || px >= PB.w || py >= PB.h) continue;
-    const dist = Math.sqrt(x * x + y * y + d * d), m = S[i * 4 + 3] + 5 * Math.log10(dist / PC) - 5;
-    const F = Math.pow(10, -0.4 * (m - lim)); if (F < 0.02) continue;
     const c = BV_LUT[D.starCi[i]], I = Math.min(F, 60) * alpha * 0.9;
     pbAdd(px, py, c[0], c[1], c[2], I);
   }
@@ -514,12 +522,13 @@ function sunAsStar(alpha) {
   const dist = Math.hypot(p[0], p[1], CAM.h - p[2]), m = 4.83 + 5 * Math.log10(dist / PC) - 5, F = Math.pow(10, -0.4 * (m - 6.5));
   if (F > 0.02) pbAdd(q[0] * PB.w / CAM.W, q[1] * PB.w / CAM.W, 1, 0.95, 0.86, Math.min(F, 60) * alpha);
 }
+let FAST = false;   // while the view is moving, draw every second galaxy particle (twice as bright); a full frame follows when it stops
 /* ── particle galaxies ── */
 const GAL_COL = [[1.0, 0.86, 0.66], [0.62, 0.78, 1.0], [1.0, 0.45, 0.62], null, [1.0, 0.74, 0.46], [0.78, 0.84, 1.0], [0.95, 0.88, 0.76], [0.9, 0.62, 0.62], [1.0, 0.82, 0.6]];
 function drawParticles(set, lim, e, alpha, mult) {
   if (!set || alpha <= 0.01) return;
   const q = set.q, m = set.m, n = q.length / 3, sun = D.scene.bodies.Sun.p, k = lim * KPC / 32767, sx = PB.w / CAM.W, h = CAM.h;
-  const stride = n > 120000 && e > 22.4 ? 3 : 1, fpx = CAM.f * sx, boost = 1 + 2.5 * Math.max(0, e - 21.3);
+  const stride = n > 120000 ? (e > 22.4 ? 3 : e > 21.6 ? 2 : 1) * (FAST ? 2 : 1) : 1, fpx = CAM.f * sx, boost = 1 + 2.5 * Math.max(0, e - 21.3);
   for (let i = 0; i < n; i += stride) {
     const x = q[i * 3] * k + sun[0], y = q[i * 3 + 1] * k + sun[1], z = q[i * 3 + 2] * k + sun[2], d = h - z;
     if (d <= 0) continue;
@@ -654,13 +663,28 @@ function drawFarLabels(e) {
 /* ══ COMPOSE ═══════════════════════════════════════════════════════════════ */
 let LEVELS = [], WEB = [], TABLE = [], SEM = [], SPRITE = null;          // image pyramids: {e, src, img, ok}
 const IMG_CACHE = new Map();
+/* images are fetched and decoded off the main thread (ImageBitmap), so the first draw of a level does not stall a frame;
+   levels far from the current zoom are released again to keep memory flat */
 function needImg(L) {
-  if (L.img) return L.ok ? L.img : null;
-  L.img = new Image(); L.img.decoding = 'async';
-  L.img.onload = () => { L.ok = true; requestDraw(); ladderDirty = true; };
-  L.img.onerror = () => { L.ok = false; };
-  L.img.src = DATA + L.src;
+  if (L.ok) return L.img;
+  if (L.req || L.failed) return null;
+  L.req = true;
+  fetch(DATA + L.src).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(b => createImageBitmap(b))
+    .then(bm => { L.img = bm; L.ok = true; L.req = false; requestDraw(); })
+    .catch(() => { L.req = false; L.failed = true; });
   return null;
+}
+const IMG_BUDGET = 220e6;   // bytes of decoded images kept at once
+function evict(e) {
+  const all = [...LEVELS, ...WEB, ...TABLE, ...SEM, ...(SPRITE ? [SPRITE] : [])].filter(L => L.ok);
+  let bytes = 0; for (const L of all) bytes += L.img.width * L.img.height * 4;
+  if (bytes <= IMG_BUDGET) return;
+  all.sort((a, b) => Math.abs(b.e - e) - Math.abs(a.e - e));
+  for (const L of all) {
+    if (bytes <= IMG_BUDGET || Math.abs(L.e - e) < 1.6) break;
+    if (L.keep && e > 8 && e < 11.6) continue;
+    bytes -= L.img.width * L.img.height * 4; L.img.close(); L.img = null; L.ok = false;
+  }
 }
 function preload(e) { for (const L of TABLE) if (Math.abs(L.e - e) < 1.1) needImg(L); for (const L of SEM) if (Math.abs(L.e - e) < 1.1) needImg(L); if (SPRITE && e > 0.9 && e < 2.7) needImg(SPRITE); for (const L of LEVELS) if (Math.abs(L.e - e) < (L.e >= 6 ? 0.45 : 1.3) || (e > 8 && L.e === 8)) needImg(L); for (const L of WEB) if (Math.abs(L.e - e) < 1.1) needImg(L); }
 const diskR = e => { const h = Math.pow(10, e); return Math.tan(Math.asin(R_EARTH / (R_EARTH + h))); };
@@ -969,7 +993,7 @@ function footer(c, W, H, k, text) {
   c.font = `500 ${12 * k}px ${FM}`; c.fillStyle = '#948F82'; c.textAlign = 'right'; c.textBaseline = 'alphabetic';
   c.fillText(text, W - 14 * k, H - 10 * k);
 }
-async function waitImages(e) { preload(e); for (let i = 0; i < 40; i++) { const pend = [...LEVELS, ...WEB, ...TABLE, ...SEM, ...(SPRITE ? [SPRITE] : [])].filter(L => L.img && !L.ok && L.img.complete === false); if (!pend.length) break; await new Promise(r => setTimeout(r, 100)); } }
+async function waitImages(e) { evict(e); preload(e); for (let i = 0; i < 160; i++) { if (![...LEVELS, ...WEB, ...TABLE, ...SEM, ...(SPRITE ? [SPRITE] : [])].some(L => L.req)) break; await new Promise(r => setTimeout(r, 25)); } }
 async function exportPNG() {
   if (busy) return; setBusy(true); ST.playing = false; status('rendering…'); await tick();
   try {
@@ -1251,16 +1275,20 @@ function resize() {
   cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); dirty = true; drawRuler();
 }
 let lastT = performance.now(), lastE = null;
+let wasMoving = false, prevE = 1;
 function frame(t) {
   const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
   if (ST.tween) { const T = ST.tween; T.t += dt / T.d; ST.e = lerp(T.a, T.b, easeIO(clamp(T.t, 0, 1))); if (T.t >= 1) { ST.e = T.b; ST.tween = null; markSnaps(); } }
   else if (ST.playing) stepPlay(dt);
-  if (ST.e !== lastE) { dirty = true; lastE = ST.e; }
+  const moving = ST.e !== lastE;
+  if (moving) { dirty = true; lastE = ST.e; } else if (wasMoving) dirty = true;
   if (dirty && ST.view === 'journey') {
-    dirty = false; preload(ST.e);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0); compose(ctx, W, H, ST.e);
+    dirty = false; evict(ST.e); preload(ST.e);
+    if (dt > 0 && Math.abs(ST.e - prevE) / dt > 1.2) { const dir = Math.sign(ST.e - prevE); for (let q = 1; q <= 5; q++) preload(ST.e + dir * q * 0.85); }   // fast legs: load further ahead
+    FAST = moving; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); compose(ctx, W, H, ST.e); FAST = false;
     renderCard(ST.e); drawRuler(); markSnaps();
   }
+  wasMoving = moving; prevE = ST.e;
   if (ST.view === 'ladder' && ladderDirty) renderLadder();
   requestAnimationFrame(frame);
 }
@@ -1303,14 +1331,15 @@ function buildLadder() {
 function renderLadder() {
   if (!ladderBuilt) buildLadder();
   ladderDirty = false; const job = ++ladderJob, cells = [...document.querySelectorAll('#ladder .lc')];
-  let i = 0;
-  const next = () => {
-    if (job !== ladderJob || ST.view !== 'ladder' || i >= cells.length) return;
-    const el = cells[i++], cvs = el.querySelector('canvas'), c = cvs.getContext('2d'), e = +el.dataset.e;
-    preload(e); c.setTransform(2, 0, 0, 2, 0, 0); compose(c, 160, 100, e, { labels: false, chips: false, k: 0.5 }); el._inview = INVIEW.slice();
-    setTimeout(next, 0);
-  };
-  next();
+  (async () => {
+    for (const el of cells) {
+      if (job !== ladderJob || ST.view !== 'ladder') return;
+      const cvs = el.querySelector('canvas'), c = cvs.getContext('2d'), e = +el.dataset.e;
+      await waitImages(e); if (job !== ladderJob || ST.view !== 'ladder') return;
+      c.setTransform(2, 0, 0, 2, 0, 0); compose(c, 160, 100, e, { labels: false, chips: false, k: 0.5 }); el._inview = INVIEW.slice();
+      await new Promise(r => setTimeout(r, 0));
+    }
+  })();
 }
 
 /* ── init ── */
@@ -1318,7 +1347,8 @@ async function loadData() {
   try {
     const j = async p => (await fetch(DATA + p)).json(), bin = async (p, T) => new T(await (await fetch(DATA + p)).arrayBuffer());
     D.scene = await j('scene.json');
-    const man = await j('manifest.json'); LEVELS = man.levels.map(L => ({ ...L })); WEB = (man.web || []).map(L => ({ ...L })); TABLE = (man.table || []).map(L => ({ ...L })); SEM = (man.sem || []).map(L => ({ ...L })); SPRITE = man.table_sprite ? { ...man.table_sprite } : null; D.src = man.src || {};
+    const man = await j('manifest.json'); LEVELS = man.levels.map(L => ({ ...L })); WEB = (man.web || []).map(L => ({ ...L })); TABLE = (man.table || []).map(L => ({ ...L })); SEM = (man.sem || []).map(L => ({ ...L })); SPRITE = man.table_sprite ? { ...man.table_sprite, e: 1.5 } : null;
+    LEVELS.forEach(L => { if (L.e === 8) L.keep = true; }); D.src = man.src || {};
     D.mwMeta = await j('mw_meta.json');
     preload(ST.e); requestDraw(); ladderDirty = true;
     // moon texture
