@@ -1,0 +1,60 @@
+# One-off imagery job for the Long Island from Space tool.
+# Runs on pushes that touch the lifs scripts and commits outputs back to the branch.
+
+name: Long Island from Space data
+
+on:
+  push:
+    paths:
+      - 'scripts/lifs_*.py'
+      - 'scripts/lifs_config.json'
+      - '.github/workflows/lifs-data.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: lifs-data-${{ github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [modis, s2, ndvi]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: pip install numpy requests pillow rasterio pyproj pystac-client opencv-python-headless
+
+      - name: Run
+        timeout-minutes: 220
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          mkdir -p data/lifs/${{ matrix.task }}
+          python3 scripts/lifs_${{ matrix.task }}.py 2>&1 | tee data/lifs/${{ matrix.task }}/run.log
+
+      - name: Commit and push
+        if: always()
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A data/lifs/${{ matrix.task }} 2>/dev/null || true
+          if git diff --cached --quiet; then echo "No change."; exit 0; fi
+          git commit -m "Long Island from Space data: ${{ matrix.task }} ($(date -u +%Y-%m-%d))"
+          for attempt in 1 2 3 4 5; do
+            if git pull --rebase --autostash origin "${{ github.ref_name }}" && git push origin HEAD:"${{ github.ref_name }}"; then exit 0; fi
+            sleep $((RANDOM % 20 + 5))
+          done
+          exit 1
