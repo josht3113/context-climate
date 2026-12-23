@@ -8,11 +8,8 @@
 <style>
 :root { --tool-accent: var(--accent-earth); }
 [hidden] { display: none !important; }
-.cc-scene-stage { background: #0B0E0D; }
-.split { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.split canvas { display: block; width: 100%; touch-action: none; outline: none; }
-#scene { flex: 1 1 68%; min-height: 0; cursor: default; }
-#graph { flex: 0 0 32%; min-height: 0; border-top: 1px solid var(--color-border); }
+.cc-scene-stage { background: #82BFE5; }
+#scene { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; outline: none; cursor: default; }
 .top-tabs .cc-segmented-btn { padding: 8px 16px; font-size: 13px; }
 .bar { gap: 10px 14px; flex-wrap: wrap; }
 .bar-in { display: contents; }
@@ -28,9 +25,22 @@
 .tg .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; border: 1px solid var(--color-border-hover); }
 .tg.is-active .dot { background: var(--tool-accent); border-color: var(--tool-accent); }
 
-#card { padding: 8px 14px 10px; display: block; }
+#cardWrap { padding: 8px 14px 10px; display: flex; flex-direction: column; min-height: 0; }
+#card { display: block; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+#cvSeg { display: flex; margin-bottom: 4px; flex: none; }
+#cvSeg .cc-segmented-btn { flex: 1; padding: 8px 6px; font-size: 13px; }
+#cvFoot { flex: none; padding-top: 8px; }
+#bCopy { width: 100%; font-size: 15px; padding: 9px 12px; }
+.tbl { border-top: 0; }
+.tbl > div { display: flex; align-items: flex-end; }
+.tbl .cc-kv-th { white-space: normal; line-height: 1.2; font-size: 15px; padding-bottom: 5px; }
+.tbl .cc-kv-th.r, .tbl .cc-kv-td { justify-content: flex-end; text-align: right; }
+.cc-kv-amber .tbl .cc-kv-rh { font-family: var(--font-mono); font-size: 16px; color: var(--cc-kv-val); }
+.cc-kv-amber .tbl .cc-kv-td { font-size: 17px; }
+@media (max-height: 700px) { .tbl > div { padding: 1.5px 0; } .cc-kv-amber .tbl .cc-kv-td { font-size: 16px; } }
 .cc-kv .cc-kv-l { white-space: nowrap; }
 .kv-long { grid-template-columns: auto minmax(0, 1fr); }
+.cc-kv.kv-wrap .cc-kv-l { white-space: normal; line-height: 1.2; }
 .cc-kv-amber .kv-long .cc-kv-v { font-size: 18px; }
 .cc-kv-amber .cc-kv-rh, .cc-kv-amber .cc-kv-th { font-size: 16px; line-height: 1.25; }
 .cc-kv-amber .cc-kv-td { line-height: 1.25; }
@@ -112,10 +122,7 @@ body.capturing .cc-app { pointer-events: none; }
   <div class="cc-app-main">
     <section class="cc-scene">
       <div class="cc-scene-stage" id="stage">
-        <div class="split">
-          <canvas id="scene" tabindex="0" aria-label="Cutaway of the Earth from sky to bedrock, with carbon moving between stores."></canvas>
-          <canvas id="graph" tabindex="0" aria-label="Chart."></canvas>
-        </div>
+        <canvas id="scene" tabindex="0" aria-label="Cutaway of the Earth from sky to bedrock, with carbon moving between stores."></canvas>
       </div>
       <div class="cc-scene-bar bar">
         <div class="bar-in" id="barFast">
@@ -159,7 +166,11 @@ body.capturing .cc-app { pointer-events: none; }
         </div>
       </div>
     </section>
-    <aside class="cc-kv-amber cc-card" id="card" aria-live="polite"></aside>
+    <aside class="cc-kv-amber cc-card" id="cardWrap">
+      <div class="cc-segmented" id="cvSeg" role="group" aria-label="What the card shows"><button class="cc-segmented-btn is-active" data-cv="readout">Readout</button><button class="cc-segmented-btn" data-cv="table">Data table</button></div>
+      <div id="card" aria-live="polite"></div>
+      <div id="cvFoot" hidden><button class="cc-btn" id="bCopy">Copy table</button></div>
+    </aside>
   </div>
 </div>
 
@@ -228,86 +239,90 @@ const isLive = f => !(S.tab === 'human' && !f.human);        // Human tab: natur
 const liveFlows = () => activeFlows().filter(isLive);
 
 /* ═════════ STATE ═════════ */
-const S = { tab: 'fast', sel: { kind: 'store', id: 'atm' }, hover: null, nums: true, zoom: Q.get('zoom') !== '0', atomMode: Q.get('atom') === 'choose' ? 'choose' : 'random', pan: 480, month: 6, mPlay: false,
+const S = { tab: 'fast', sel: { kind: 'store', id: 'atm' }, hover: null, nums: true, zoom: Q.get('zoom') !== '0', cardView: Q.get('view') === 'table' ? 'table' : 'readout', atomMode: Q.get('atom') === 'choose' ? 'choose' : 'random', pan: 480, month: 6, mPlay: false,
   year: 2025, scen: 'ssp245', hPlay: false, sol: { ar: false, dac: false, ew: false, oae: false } };
 let DATA = null, dataErr = false;
 
 /* ═════════ CANVASES ═════════ */
-const cvS = $('scene'), cvG = $('graph');
-let cx = cvS.getContext('2d'), gx = cvG.getContext('2d');
-let dpr = 1, SW = 0, SH = 0, GW = 0, GH = 0;
+const cvS = $('scene');
+let cx = cvS.getContext('2d');
+let dpr = 1, SW = 0, SH = 0;
 function sizeCanvases() {
   dpr = window.devicePixelRatio || 1;
-  SW = cvS.offsetWidth; SH = cvS.offsetHeight; GW = cvG.offsetWidth; GH = cvG.offsetHeight;
+  SW = cvS.offsetWidth; SH = cvS.offsetHeight;
   cvS.width = Math.round(SW * dpr); cvS.height = Math.round(SH * dpr);
-  cvG.width = Math.round(GW * dpr); cvG.height = Math.round(GH * dpr);
   bgCache = {};
 }
 
-/* Scene design space: 1000 × 430, y down. Fitted to the canvas with a uniform scale. */
-const DW = 1000, DH = 430, SEA = 216;
-let V = { s: 1, ox: 0, oy: 0 };
+/* Scene design space: 1000 × 500, y down. Fitted to the canvas with a uniform scale. */
+const DW = 1000, DH = 500, SEA = 268, SURF = 318, FLOOR = 438;
+let V = { s: 1, sy: 1, ox: 0, oy: 0 };
 function fitView(w, h) {      // narrow screens show about half the width; drag to pan
-  if (THUMB) { const s = w / 820; V = { s, ox: -142 * s, oy: h - 440 * s, narrow: false }; return; }
-  if (w / h < 1.4) { const s = Math.min(h / DH, w / (DW * 0.5)); V = { s, ox: clamp(w / 2 - S.pan * s, w - DW * s, 0), oy: (h - DH * s) / 2, narrow: true }; }
-  else { const s = Math.min(w / DW, h / DH); V = { s, ox: (w - DW * s) / 2, oy: (h - DH * s) / 2, narrow: false }; }
+  if (THUMB) { const s = w / 820; V = { s, sy: s, ox: -142 * s, oy: h - 506 * s, narrow: false }; return; }
+  if (w / h < 1.4) { const s = Math.min(h / DH, w / (DW * 0.5)); V = { s, sy: s, ox: clamp(w / 2 - S.pan * s, w - DW * s, 0), oy: (h - DH * s) / 2, narrow: true }; }
+  else { const s = Math.min(w / DW, h / DH), sy = Math.min(h / DH, s * 1.22); V = { s, sy, ox: (w - DW * s) / 2, oy: (h - DH * sy) / 2, narrow: false }; }      // a tall stage stretches the scene upward a little
 }
-const toScreen = (x, y) => [V.ox + x * V.s, V.oy + y * V.s];
-const toDesign = (x, y) => [(x - V.ox) / V.s, (y - V.oy) / V.s];
+const toScreen = (x, y) => [V.ox + x * V.s, V.oy + y * V.sy];
+const toDesign = (x, y) => [(x - V.ox) / V.s, (y - V.oy) / V.sy];
+const round = (c, x, y) => { c.translate(x, y); c.scale(1, V.s / V.sy); c.translate(-x, -y); };      // keeps a circle round in a stretched scene
 
 /* ground profile (design y of the land surface at x) */
 function groundY(x) {
-  if (x < 112) return 198 + Math.sin(x * 0.05) * 1.5;
-  if (x < 360) return 200 - Math.sin((x - 112) / 248 * Math.PI) * 9 + Math.sin(x * 0.04) * 2;
-  if (x < 466) return 203;
-  if (x < 545) { const u = (x - 466) / 79; return 203 - Math.pow(Math.sin(u * Math.PI), 1.6) * 84; }
-  if (x < 586) return lerp(203, 236, (x - 545) / 41);
-  return 236;
+  if (x < 120) return 251.6 + Math.sin(x * 0.05) * 1.5;
+  if (x < 400) return 252 - Math.sin((x - 120) / 280 * Math.PI) * 12 + Math.sin(x * 0.04) * 2 * (1 - (x - 120) / 280);
+  if (x < 576) return 252 + Math.min(2.5, (x - 400) * 0.1);
+  if (x < 602) return lerp(254.5, 272, (x - 576) / 26);
+  return 272;
 }
-const SEAFLOOR = x => x < 586 ? groundY(x) : x < 640 ? lerp(236, 368, (x - 586) / 54) : 368 + Math.sin(x * 0.03) * 2;
-const VOLC = [505, 121];
+const SEAFLOOR = x => x < 602 ? groundY(x) : x < 672 ? lerp(272, FLOOR, (x - 602) / 70) : FLOOR + Math.sin(x * 0.03) * 2;
+const VOLC = [500, 124];
+const volcY = x => x < 398 || x > 602 ? 999 : Math.max(VOLC[1], 256 - 136 * Math.pow(Math.max(0, 1 - Math.abs(x - 500) / 102), 1.3));
+const MTN = [[-80, 256], [-30, 216], [6, 190], [34, 162], [60, 136], [76, 150], [94, 143], [118, 172], [146, 198], [176, 226], [208, 256]];     // exposed rock at the left
+function mtnY(x) { for (let i = 1; i < MTN.length; i++) if (x <= MTN[i][0]) return x < MTN[0][0] ? 999 : lerp(MTN[i - 1][1], MTN[i][1], (x - MTN[i - 1][0]) / (MTN[i][0] - MTN[i - 1][0])); return 999; }
 
 /* flow paths in design coordinates: cubic Bézier segments [x0,y0, c1x,c1y, c2x,c2y, x1,y1, ...] and a label point */
 const PATHS = {
-  photo:  { p: [168, 70, 160, 105, 176, 132, 174, 158], lab: [150, 108] },
-  presp:  { p: [216, 158, 222, 130, 212, 100, 220, 70], lab: [240, 104] },
-  litter: { p: [252, 184, 254, 194, 250, 204, 254, 216], lab: [272, 206] },
-  sresp:  { p: [346, 210, 352, 160, 340, 110, 348, 70], lab: [368, 110] },
-  weath:  { p: [124, 70, 120, 120, 130, 170, 126, 204], lab: [104, 150] },
-  rivgas: { p: [418, 202, 424, 160, 414, 110, 420, 70], lab: [438, 150] },
-  lake:   { p: [392, 214, 392, 232, 396, 250, 394, 268], lab: [372, 246] },
-  river:  { p: [366, 206, 420, 210, 470, 206, 520, 212, 538, 214, 560, 220, 600, 224], lab: [452, 222] },
-  volc:   { p: VOLC.concat([506, 100, 498, 80, 504, 58]), lab: [528, 80] },
-  dis:    { p: [700, 70, 704, 120, 696, 170, 700, 222], lab: [676, 150] },
-  rel:    { p: [760, 222, 756, 170, 766, 120, 760, 70], lab: [784, 150] },
-  npp:    { p: [850, 226, 862, 216, 878, 216, 890, 228], lab: [870, 212] },
-  remin:  { p: [892, 244, 880, 254, 862, 254, 850, 242], lab: [870, 268] },
-  sink:   { p: [902, 250, 910, 280, 898, 310, 906, 340], lab: [926, 296] },
-  down:   { p: [640, 250, 650, 285, 636, 315, 648, 348], lab: [620, 300] },
-  up:     { p: [970, 348, 960, 315, 974, 285, 964, 252], lab: [944, 330] },
-  bury:   { p: [760, 340, 762, 350, 758, 360, 762, 372], lab: [784, 356] },
-  sweath: { p: [470, 64, 472, 120, 462, 170, 470, 198, 500, 212, 540, 216, 600, 226, 660, 240, 700, 300, 712, 372], lab: [560, 238] },
-  sorg:   { p: [190, 64, 192, 120, 180, 170, 188, 212, 192, 260, 180, 300, 192, 340], lab: [212, 300] },
-  subd:   { p: [640, 384, 600, 396, 560, 410, 530, 428, 515, 400, 512, 300, 507, 150], lab: [548, 404] },
-  hfos:   { p: [420, 318, 426, 270, 424, 220, 428, 190, 432, 150, 426, 110, 432, 70], lab: [454, 112] },
-  hluc:   { p: [372, 198, 382, 150, 374, 110, 382, 70], lab: [394, 172] },
-  hocean: { p: [730, 70, 734, 120, 726, 170, 730, 222, 734, 250, 726, 276, 732, 300], lab: [712, 124] },
-  hland:  { p: [130, 70, 126, 105, 138, 135, 136, 160], lab: [112, 120] },
-  hsol:   { p: [454, 70, 458, 120, 450, 170, 456, 214, 460, 250, 452, 290, 458, 340], lab: [474, 150] },
-  hregrow: { p: [382, 70, 374, 110, 382, 150, 374, 196], lab: [394, 120] }
+  photo:  { p: [172, 78, 164, 115, 180, 150, 176, 184], lab: [146, 126] },
+  presp:  { p: [236, 188, 242, 155, 230, 115, 238, 78], lab: [264, 118] },
+  litter: { p: [292, 224, 296, 236, 288, 248, 294, 262], lab: [322, 246] },
+  sresp:  { p: [352, 262, 358, 200, 344, 130, 352, 78], lab: [378, 118] },
+  weath:  { p: [72, 78, 66, 105, 78, 135, 72, 164], lab: [44, 112] },
+  rivgas: { p: [434, 254, 440, 200, 428, 130, 434, 78], lab: [410, 190] },
+  lake:   { p: [462, 260, 462, 286, 468, 312, 464, 338], lab: [488, 300] },
+  river:  { p: [404, 255, 450, 260, 500, 251, 540, 256, 560, 258, 585, 262, 606, 276], lab: [540, 276] },
+  volc:   { p: VOLC.concat([502, 112, 494, 100, 500, 86]), lab: [530, 102] },
+  dis:    { p: [690, 78, 694, 140, 686, 210, 690, 272], lab: [664, 170] },
+  rel:    { p: [752, 272, 748, 210, 758, 140, 752, 78], lab: [780, 170] },
+  npp:    { p: [852, 284, 864, 272, 886, 272, 898, 284], lab: [875, 258] },
+  remin:  { p: [898, 306, 886, 318, 864, 318, 852, 306], lab: [932, 298] },
+  sink:   { p: [908, 312, 916, 350, 904, 390, 912, 424], lab: [935, 380] },
+  down:   { p: [694, 322, 704, 355, 690, 390, 702, 424], lab: [668, 350] },
+  up:     { p: [968, 424, 958, 390, 972, 355, 962, 322], lab: [940, 416] },
+  bury:   { p: [828, 416, 830, 424, 826, 434, 830, 444], lab: [856, 432] },
+  sweath: { p: [86, 70, 80, 105, 92, 135, 86, 168, 130, 262, 250, 236, 400, 254, 470, 260, 540, 250, 604, 274, 640, 300, 690, 360, 724, 444], lab: [704, 342] },
+  sorg:   { p: [260, 70, 264, 130, 250, 190, 258, 246, 264, 300, 248, 340, 260, 384], lab: [286, 330] },
+  subd:   { p: [690, 452, 646, 458, 604, 466, 566, 480, 532, 462, 510, 330, 501, 160], lab: [610, 446] },
+  hfos:   { p: [452, 368, 456, 320, 450, 280, 454, 236, 460, 180, 450, 125, 456, 78], lab: [482, 136] },
+  hluc:   { p: [362, 238, 372, 180, 362, 125, 370, 78], lab: [342, 124] },
+  hocean: { p: [730, 78, 734, 140, 726, 210, 730, 272, 734, 310, 726, 340, 732, 366], lab: [706, 150] },
+  hland:  { p: [150, 78, 146, 115, 158, 150, 156, 184], lab: [126, 128] },
+  hsol:   { p: [556, 78, 560, 140, 552, 200, 558, 262, 562, 320, 554, 370, 560, 420], lab: [582, 200] },
+  hregrow: { p: [390, 78, 382, 125, 392, 180, 384, 238], lab: [414, 150] }
 };
 /* label anchors and hit regions for stores */
+const skyline = x => Math.min(SEA - 6, groundY(x) - (x > 120 && x < 400 ? 74 : 8), mtnY(x) - 4, volcY(x) - 4);
+const inBiota = (x, y) => x > 842 && x < 908 && y > 276 && y < 316;
 const SPOTS = {
-  atm:    { lab: [580, 32], hit: (x, y) => y < groundY(x) - 30 && y < SEA - 6 && !(x > 466 && x < 545 && y > groundY(x) - 40) },
-  veg:    { lab: [286, 140], hit: (x, y) => x > 112 && x < 360 && y > groundY(x) - 52 && y < groundY(x) + 2 },
-  soil:   { lab: [186, 226], hit: (x, y) => x > 112 && x < 466 && y >= groundY(x) + 2 && y < groundY(x) + 30 },
-  perma:  { lab: [56, 232], hit: (x, y) => x < 112 && y > groundY(x) - 4 && y < 262 },
-  fossil: { lab: [420, 342], hit: (x, y) => x > 362 && x < 478 && y > 286 && y < 336 },
-  surf:   { lab: [660, 238], hit: (x, y) => x > 586 && y > SEA && y < 256 && !(x > 836 && x < 904 && y > 220 && y < 252) },
-  biota:  { lab: [870, 236], hit: (x, y) => x > 836 && x < 904 && y > 220 && y < 252 },
-  deep:   { lab: [800, 310], hit: (x, y) => x > 600 && y >= 256 && y < SEAFLOOR(x) },
-  sed:    { lab: [820, 382], hit: (x, y) => x > 640 && y >= SEAFLOOR(x) && y < SEAFLOOR(x) + 18 },
-  rock:   { lab: [180, 392], hit: (x, y) => (x < 586 && y > groundY(x) + 30) || (x >= 586 && y > SEAFLOOR(x) + 18) }
+  atm:    { lab: [596, 36], hit: (x, y) => y < skyline(x) },
+  veg:    { lab: [296, 170], hit: (x, y) => x > 120 && x < 400 && y > groundY(x) - 74 && y < groundY(x) + 2 },
+  soil:   { lab: [278, 292], hit: (x, y) => x > 120 && x < 590 && y >= groundY(x) + 2 && y < groundY(x) + 30 },
+  perma:  { lab: [58, 300], hit: (x, y) => x < 120 && y > groundY(x) - 4 && y < 332 },
+  fossil: { lab: [450, 418], hit: (x, y) => (x > 372 && x < 530 && y > 330 && y < 404) || (S.tab === 'human' && Math.hypot((x - 634) / 28, (y - 406) / 11) < 1) },
+  surf:   { lab: [716, 298], hit: (x, y) => x > 600 && y > SEA && y < Math.min(SURF, SEAFLOOR(x)) && !inBiota(x, y) },
+  biota:  { lab: [850, 344], hit: inBiota },
+  deep:   { lab: [756, 398], hit: (x, y) => x > 620 && y >= SURF && y < SEAFLOOR(x) },
+  sed:    { lab: [848, 466], hit: (x, y) => x > 660 && y >= SEAFLOOR(x) && y < SEAFLOOR(x) + 20 },
+  rock:   { lab: [170, 430], hit: (x, y) => (x < 602 && y > groundY(x) + 30) || (x >= 602 && y > SEAFLOOR(x) + 20) }
 };
 
 /* Bézier helpers */
@@ -340,13 +355,14 @@ function slowRates(I, m) {
   const W = SM.W0 * m.w * Math.exp(0.09 * dT) * Math.pow(Math.max(0.05, 1 + 0.038 * dT), 0.65);
   return { C, dT, V: SM.V0 * m.v, W, B: SM.B0 * m.b };
 }
-function slowReset() { const z = S.slow; z.t = 0; z.I = 0; z.hist = [[0, SM.C0, 0]]; z.play = false; }
+function slowReset() { const z = S.slow; z.t = 0; z.I = 0; z.hist = [[0, SM.C0, 0]]; z.play = false; TBL.slow = { 0: [SM.C0, 0] }; tblDirty(); }
 function slowAdvance(years) {
   const z = S.slow, f = PRESETS[z.preset];
   let left = years;
   while (left > 0 && z.t < SM.Tmax) {
     const h = Math.min(SM.dt, left, SM.Tmax - z.t), r = slowRates(z.I, f(z.t));
-    z.I += (r.V - r.W - r.B) * h; z.t += h; left -= h;
+    const k0 = Math.floor(z.t / 5e5 + 1e-9); z.I += (r.V - r.W - r.B) * h; z.t += h; left -= h;
+    const k1 = Math.floor(z.t / 5e5 + 1e-9); if (k1 > k0) tblSlow(k1, slowRates(z.I, f(z.t)));
     const last = z.hist[z.hist.length - 1];
     if (z.t - last[0] >= 5000 || z.t >= SM.Tmax) { const q = slowRates(z.I, f(z.t)); z.hist.push([z.t, q.C, q.dT]); }
   }
@@ -469,172 +485,263 @@ function atomChoose(h) {       // Choose mode: a click on an arrow leaving this 
 const choosing = () => S.tab === 'fast' && ATOM.on && !ATOM.done && ATOM.phase === 'choose' && S.sel.kind === 'atom';
 function atomPos() {
   if (ATOM.phase === 'move' && ATOM.flow) return pointAt(ATOM.flow, ATOM.u);
-  const L = SPOTS[ATOM.at].lab; return [L[0] - 46, L[1] + 2];
+  const L = SPOTS[ATOM.at].lab, R = HITR.store[ATOM.at]; return R ? toDesign(R.x - 14, R.y + R.h / 2) : [L[0] - 80, L[1]];
 }
 
 /* ═════════ SCENE DRAWING ═════════ */
 let bgCache = {};
 function grad(c, x0, y0, x1, y1, stops) { const g = c.createLinearGradient(x0, y0, x1, y1); stops.forEach(([o, col]) => g.addColorStop(o, col)); return g; }
 function groundPath(c, x0, x1, step, cont) { if (cont) c.lineTo(x0, groundY(x0)); else c.moveTo(x0, groundY(x0)); for (let x = x0; x <= x1; x += step || 2) c.lineTo(x, groundY(x)); }
+function cloud(c, x, y, s) {
+  c.save(); c.beginPath(); c.rect(x - 60 * s, y - 40 * s, 120 * s, 49 * s); c.clip();
+  c.fillStyle = 'rgba(206,224,238,0.9)'; for (const [dx, dy, r] of [[-24, 6, 13], [-6, -1, 18], [14, 2, 15], [30, 8, 10]]) { c.beginPath(); c.arc(x + dx * s, y + (dy + 2.5) * s, r * s, 0, 7); c.fill(); }
+  c.fillStyle = 'rgba(255,255,255,0.96)'; for (const [dx, dy, r] of [[-24, 6, 13], [-6, -1, 18], [14, 2, 15], [30, 8, 10]]) { c.beginPath(); c.arc(x + dx * s, y + dy * s, r * s, 0, 7); c.fill(); }
+  c.restore();
+}
+const STRATA = ['#C9AE82', '#B3966A', '#DCD5BF', '#A98B5E', '#C2A67A', '#9C8058', '#B79B70', '#8F7550', '#7F6848'];
+const strataY = (k, x) => 288 + k * 27 + Math.sin(x * 0.011 + k * 1.3) * 5 + (x > 560 ? (x - 560) * 0.05 : 0);
 
 function drawBackground(c, tab) {
   // sky
-  c.fillStyle = grad(c, 0, -60, 0, SEA, [[0, '#0A1424'], [0.55, '#13263A'], [1, '#2A4A5C']]); c.fillRect(-400, -400, DW + 800, SEA + 400);
-  // faint stars
-  const r = rng(42); c.fillStyle = 'rgba(232,240,255,0.5)'; for (let i = 0; i < 70; i++) { const x = r() * DW, y = r() * 90; c.globalAlpha = 0.15 + r() * 0.35; c.fillRect(x, y, 1.1, 1.1); } c.globalAlpha = 1;
-  // horizon glow
-  c.fillStyle = grad(c, 0, SEA - 70, 0, SEA, [[0, 'rgba(90,150,160,0)'], [1, 'rgba(110,170,175,0.22)']]); c.fillRect(-400, SEA - 70, DW + 800, 70);
-  // low sun at the left and a few soft clouds
-  { const g = c.createRadialGradient(40, 70, 2, 40, 70, 120); g.addColorStop(0, 'rgba(255,214,150,0.55)'); g.addColorStop(0.12, 'rgba(255,200,130,0.22)'); g.addColorStop(1, 'rgba(255,190,120,0)'); c.fillStyle = g; c.fillRect(-400, -100, 600, 360);
-    c.fillStyle = 'rgba(255,226,170,0.95)'; c.beginPath(); c.arc(40, 70, 9, 0, 7); c.fill(); }
-
+  c.fillStyle = grad(c, 0, -40, 0, SEA, [[0, '#3C8CCF'], [0.5, '#82BFE5'], [1, '#D8EDF3']]); c.fillRect(-400, -400, DW + 800, SEA + 400);
+  // sun
+  { c.save(); round(c, 306, 40); const g = c.createRadialGradient(306, 40, 4, 306, 40, 70); g.addColorStop(0, 'rgba(255,250,214,0.95)'); g.addColorStop(0.24, 'rgba(255,244,190,0.45)'); g.addColorStop(1, 'rgba(255,244,190,0)'); c.fillStyle = g; c.fillRect(226, -40, 160, 160);
+    c.fillStyle = '#FFF6C8'; c.beginPath(); c.arc(306, 40, 14, 0, 7); c.fill(); c.restore(); }
+  cloud(c, 128, 50, 1); cloud(c, 430, 58, 0.8); cloud(c, 838, 62, 1.15); cloud(c, 985, 118, 0.7); cloud(c, -60, 100, 0.9);
+  // far hills in haze
+  c.fillStyle = '#A7CBCE'; c.beginPath(); c.moveTo(-400, 266); for (let x = -400; x <= 640; x += 8) c.lineTo(x, 236 - 9 * Math.sin(x * 0.013) - 5 * Math.sin(x * 0.031 + 1)); c.lineTo(640, 266); c.closePath(); c.fill();
+  // mountain with exposed rock
+  c.save(); c.beginPath(); c.moveTo(MTN[0][0], MTN[0][1]); for (const p of MTN) c.lineTo(p[0], p[1]); c.closePath();
+  c.fillStyle = grad(c, -40, 140, 190, 250, [[0, '#B4ABA0'], [0.55, '#928A80'], [1, '#7A746C']]); c.fill(); c.clip();
+  c.fillStyle = 'rgba(70,62,56,0.28)'; c.beginPath(); c.moveTo(60, 136); c.lineTo(76, 150); c.lineTo(94, 143); c.lineTo(118, 172); c.lineTo(208, 256); c.lineTo(120, 256); c.lineTo(84, 200); c.closePath(); c.fill();      // shaded side
+  c.strokeStyle = 'rgba(62,54,48,0.35)'; c.lineWidth = 1.1; for (let k = 0; k < 7; k++) { c.beginPath(); c.moveTo(-40 + k * 6, 178 + k * 12); c.bezierCurveTo(10 + k * 6, 170 + k * 12, 50 + k * 8, 184 + k * 11, 110 + k * 12, 176 + k * 12); c.stroke(); }    // beds in the rock face
+  c.fillStyle = '#F7FAFB'; c.beginPath(); c.moveTo(20, 120); c.lineTo(26, 172); c.lineTo(38, 163); c.lineTo(48, 174); c.lineTo(60, 160); c.lineTo(72, 172); c.lineTo(84, 160); c.lineTo(98, 166); c.lineTo(108, 156); c.lineTo(120, 120); c.closePath(); c.fill();      // snow cap
+  c.restore();
+  // volcano
+  c.save(); c.beginPath(); c.moveTo(396, 262); for (let x = 398; x <= 602; x += 2) c.lineTo(x, Math.min(262, volcY(x))); c.lineTo(604, 262); c.closePath();
+  c.fillStyle = grad(c, 0, VOLC[1], 0, 256, [[0, '#4E4441'], [0.5, '#6A5D55'], [0.82, '#6C7A52'], [1, '#5F8B48']]); c.fill(); c.clip();
+  c.fillStyle = 'rgba(30,24,22,0.22)'; c.beginPath(); c.moveTo(500, 122); c.lineTo(610, 262); c.lineTo(524, 262); c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(40,32,30,0.30)'; c.lineWidth = 1.2; for (let k = 0; k < 7; k++) { c.beginPath(); c.moveTo(493 + k * 2.3, VOLC[1] + 3); c.quadraticCurveTo(466 + k * 13, 190, 420 + k * 28, 258); c.stroke(); }
+  c.strokeStyle = tab === 'slow' ? 'rgba(255,120,40,0.95)' : 'rgba(240,110,50,0.75)'; c.lineWidth = 2.2; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(496, 127); c.quadraticCurveTo(488, 146, 480, 172); c.moveTo(504, 127); c.quadraticCurveTo(512, 150, 512, 184); c.stroke(); c.lineCap = 'butt';
+  c.fillStyle = '#2B2220'; c.beginPath(); c.ellipse(VOLC[0], VOLC[1] + 1.5, 10, 3, 0, 0, 7); c.fill();
+  c.restore();
 
   // ocean water
-  c.fillStyle = grad(c, 0, SEA, 0, 380, [[0, '#2B7487'], [0.12, '#1E5E72'], [0.3, '#123F55'], [1, '#081C2C']]);
-  c.beginPath(); c.moveTo(560, SEA); c.lineTo(DW + 400, SEA); c.lineTo(DW + 400, 400); for (let x = DW + 2; x >= 560; x -= 3) c.lineTo(x, SEAFLOOR(x)); c.closePath(); c.fill();
-  // surface layer boundary
-  c.strokeStyle = 'rgba(160,215,225,0.18)'; c.setLineDash([4, 6]); c.lineWidth = 1; c.beginPath(); c.moveTo(600, 256); c.lineTo(DW + 400, 256); c.stroke(); c.setLineDash([]);
+  c.fillStyle = grad(c, 0, SEA, 0, FLOOR + 4, [[0, '#55B9D3'], [0.1, '#3399BE'], [0.29, '#2281AE'], [0.3, '#1B74A3'], [1, '#0B416E']]);
+  c.beginPath(); c.moveTo(585, SEA); c.lineTo(DW + 400, SEA); c.lineTo(DW + 400, FLOOR + 30); for (let x = DW + 2; x >= 585; x -= 3) c.lineTo(x, SEAFLOOR(x)); c.closePath(); c.fill();
   // light rays in surface water
-  for (let i = 0; i < 7; i++) { const x = 640 + i * 55; c.fillStyle = 'rgba(180,230,235,0.035)'; c.beginPath(); c.moveTo(x, SEA); c.lineTo(x + 26, SEA); c.lineTo(x + 46, 300); c.lineTo(x + 10, 300); c.closePath(); c.fill(); }
+  for (let i = 0; i < 8; i++) { const x = 640 + i * 52; c.fillStyle = 'rgba(255,255,255,0.055)'; c.beginPath(); c.moveTo(x, SEA); c.lineTo(x + 26, SEA); c.lineTo(x + 50, 350); c.lineTo(x + 12, 350); c.closePath(); c.fill(); }
+  // surface layer boundary
+  c.strokeStyle = 'rgba(255,255,255,0.42)'; c.setLineDash([6, 6]); c.lineWidth = 1.2; c.beginPath(); c.moveTo(622, SURF); c.lineTo(DW + 400, SURF); c.stroke(); c.setLineDash([]);
 
   // rock (everything below land surface and seafloor)
   c.save();
-  c.beginPath(); c.moveTo(-400, 430 + 400); c.lineTo(-400, groundY(0)); groundPath(c, 0, 586, 2, true);
-  for (let x = 586; x <= DW + 2; x += 3) c.lineTo(x, SEAFLOOR(x)); c.lineTo(DW + 400, SEAFLOOR(DW)); c.lineTo(DW + 400, 830); c.closePath();
-  c.fillStyle = grad(c, 0, 200, 0, 430, [[0, '#4A4236'], [0.4, '#3A342C'], [1, '#26231E']]); c.fill(); c.clip();
-  // strata
-  const rs = rng(7);
-  for (let k = 0; k < 9; k++) { const y0 = 250 + k * 22; c.strokeStyle = k % 3 === 1 ? 'rgba(210,200,175,0.10)' : 'rgba(20,16,12,0.22)'; c.lineWidth = k % 3 === 1 ? 5 : 2;
-    c.beginPath(); for (let x = -400; x <= DW + 400; x += 12) { const yy = y0 + Math.sin(x * 0.012 + k) * 4 + (x > 560 ? (x - 560) * 0.08 : 0); x === -400 ? c.moveTo(x, yy) : c.lineTo(x, yy); } c.stroke(); }
-  for (let i = 0; i < 260; i++) { c.fillStyle = rs() < 0.5 ? 'rgba(255,240,210,0.05)' : 'rgba(0,0,0,0.12)'; c.fillRect(rs() * DW, 220 + rs() * 210, 1.5, 1.5); }
-  // subducting plate and magma path
-  c.fillStyle = 'rgba(40,46,52,0.85)'; c.beginPath(); c.moveTo(DW + 400, 386); c.lineTo(640, 386); c.bezierCurveTo(600, 394, 560, 410, 520, 440); c.lineTo(560, 440); c.bezierCurveTo(600, 420, 640, 404, DW + 400, 404); c.closePath(); c.fill();
-  c.strokeStyle = tab === 'slow' ? 'rgba(232,112,60,0.55)' : 'rgba(232,112,60,0.18)'; c.lineWidth = 4; c.beginPath(); c.moveTo(522, 432); c.bezierCurveTo(515, 380, 512, 260, 506, 130); c.stroke();
-  // fossil fuel pockets (under the farmland)
-  const fa = tab === 'human' ? 1 : 0.32;
-  c.globalAlpha = fa;
-  c.fillStyle = '#121212'; for (let k = 0; k < 3; k++) { c.beginPath(); c.moveTo(366, 292 + k * 9); c.bezierCurveTo(400, 288 + k * 9, 440, 296 + k * 9, 478, 290 + k * 9); c.lineTo(478, 294 + k * 9); c.bezierCurveTo(440, 300 + k * 9, 400, 292 + k * 9, 366, 297 + k * 9); c.closePath(); c.fill(); }
-  c.fillStyle = '#3B2A12'; c.beginPath(); c.ellipse(418, 324, 40, 10, 0, 0, Math.PI * 2); c.fill();
-  c.fillStyle = 'rgba(190,200,205,0.35)'; c.beginPath(); c.ellipse(418, 317, 26, 4.5, 0, Math.PI, 0); c.fill();
+  c.beginPath(); c.moveTo(-400, DH + 400); c.lineTo(-400, groundY(0)); groundPath(c, 0, 602, 2, true);
+  for (let x = 602; x <= DW + 2; x += 3) c.lineTo(x, SEAFLOOR(x)); c.lineTo(DW + 400, SEAFLOOR(DW)); c.lineTo(DW + 400, DH + 400); c.closePath();
+  c.fillStyle = '#C9AE82'; c.fill(); c.clip();
+  for (let k = 0; k < STRATA.length; k++) {       // layered rock
+    c.fillStyle = STRATA[k]; c.beginPath(); for (let x = -400; x <= DW + 400; x += 12) x === -400 ? c.moveTo(x, strataY(k, x)) : c.lineTo(x, strataY(k, x)); c.lineTo(DW + 400, DH + 400); c.lineTo(-400, DH + 400); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(74,54,30,0.30)'; c.lineWidth = 1; c.beginPath(); for (let x = -400; x <= DW + 400; x += 12) x === -400 ? c.moveTo(x, strataY(k, x)) : c.lineTo(x, strataY(k, x)); c.stroke();
+  }
+  // limestone layer: blocky joints
+  c.strokeStyle = 'rgba(116,108,90,0.6)'; c.lineWidth = 1;
+  c.beginPath(); for (let x = -400; x <= DW + 400; x += 12) { const m = (strataY(2, x) + strataY(3, x)) / 2; x === -400 ? c.moveTo(x, m) : c.lineTo(x, m); } c.stroke();
+  for (let x = -396; x <= DW + 400; x += 30) { const t = strataY(2, x), b = strataY(3, x), m = (t + b) / 2; c.beginPath(); c.moveTo(x, t); c.lineTo(x, m); c.moveTo(x + 15, (strataY(2, x + 15) + strataY(3, x + 15)) / 2); c.lineTo(x + 15, strataY(3, x + 15)); c.stroke(); }
+  const rs = rng(7); for (let i = 0; i < 420; i++) { c.fillStyle = rs() < 0.5 ? 'rgba(255,246,222,0.16)' : 'rgba(60,40,20,0.14)'; c.fillRect(-20 + rs() * (DW + 40), 262 + rs() * 250, 1.6, 1.6); }
+  // sinking ocean plate
+  c.fillStyle = '#5C6978'; c.beginPath(); c.moveTo(DW + 400, 462); c.lineTo(700, 462); c.bezierCurveTo(650, 464, 600, 474, 520, 520); c.lineTo(566, 520); c.bezierCurveTo(622, 494, 660, 485, 700, 485); c.lineTo(DW + 400, 485); c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(210,222,232,0.45)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(DW + 400, 462); c.lineTo(700, 462); c.bezierCurveTo(650, 464, 600, 474, 520, 520); c.stroke();
+  // magma path and chamber
+  c.strokeStyle = tab === 'slow' ? 'rgba(238,104,44,0.95)' : 'rgba(238,104,44,0.55)'; c.lineWidth = 5; c.lineCap = 'round'; c.beginPath(); c.moveTo(566, 480); c.bezierCurveTo(532, 462, 510, 330, 501, 140); c.stroke(); c.lineCap = 'butt';
+  c.fillStyle = tab === 'slow' ? 'rgba(246,140,60,0.95)' : 'rgba(240,128,60,0.6)'; c.beginPath(); c.ellipse(507, 300, 13, 21, 0.05, 0, 7); c.fill();
+  // fossil fuels: coal seams, then oil with a gas cap
+  c.globalAlpha = tab === 'human' ? 1 : 0.5;
+  c.fillStyle = '#17181A'; for (let k = 0; k < 3; k++) { const y = 338 + k * 12; c.beginPath(); c.moveTo(380, y); c.bezierCurveTo(420, y - 5, 480, y + 5, 524, y - 1); c.lineTo(524, y + 5); c.bezierCurveTo(480, y + 11, 420, y + 1, 380, y + 6); c.closePath(); c.fill(); }
+  c.fillStyle = '#2E1E10'; c.beginPath(); c.ellipse(450, 394, 46, 10, 0, 0, 7); c.fill();
+  c.fillStyle = 'rgba(226,234,238,0.7)'; c.beginPath(); c.ellipse(450, 389, 30, 5, 0, Math.PI, 0); c.fill();
+  if (tab === 'human') { c.fillStyle = '#2E1E10'; c.beginPath(); c.ellipse(634, 406, 26, 9, 0, 0, 7); c.fill(); c.fillStyle = 'rgba(226,234,238,0.7)'; c.beginPath(); c.ellipse(634, 402, 16, 4, 0, Math.PI, 0); c.fill(); }
   c.globalAlpha = 1;
   c.restore();
 
-  // soil band under forest and farmland
-  c.save(); c.beginPath(); groundPath(c, 112, 466, 2); for (let x = 466; x >= 112; x -= 4) c.lineTo(x, groundY(x) + 26 + Math.sin(x * 0.09) * 2); c.closePath();
-  c.fillStyle = grad(c, 0, 190, 0, 236, [[0, '#4A3322'], [1, '#2E2218']]); c.fill(); c.restore();
+  // soil under forest and lowland
+  c.save(); c.beginPath(); groundPath(c, 120, 590, 2); for (let x = 590; x >= 120; x -= 4) c.lineTo(x, groundY(x) + 25 + Math.sin(x * 0.09) * 2); c.closePath();
+  c.fillStyle = grad(c, 0, 240, 0, 284, [[0, '#6E4C2C'], [1, '#4C3420']]); c.fill(); c.clip();
+  const rh = rng(21); for (let i = 0; i < 150; i++) { c.fillStyle = rh() < 0.5 ? 'rgba(30,18,8,0.35)' : 'rgba(196,150,96,0.3)'; c.fillRect(120 + rh() * 470, 240 + rh() * 44, 2, 1.4); }
+  c.restore();
   // permafrost
-  c.save(); c.beginPath(); groundPath(c, -400, 112, 2); c.lineTo(112, 260); c.lineTo(-400, 260); c.closePath();
-  c.fillStyle = grad(c, 0, 196, 0, 262, [[0, '#3E4A4C'], [1, '#2A3436']]); c.fill(); c.clip();
-  c.strokeStyle = 'rgba(200,230,240,0.20)'; c.lineWidth = 1; const rp = rng(3); for (let i = 0; i < 40; i++) { const x = rp() * 112, y = 204 + rp() * 54; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 3 + rp() * 6, y + (rp() - 0.5) * 3); c.stroke(); }
+  c.save(); c.beginPath(); groundPath(c, -400, 120, 2); c.lineTo(120, 332); c.lineTo(-400, 332); c.closePath();
+  c.fillStyle = grad(c, 0, 250, 0, 332, [[0, '#A9ABA4'], [1, '#85898A']]); c.fill(); c.clip();
+  c.fillStyle = 'rgba(238,248,252,0.95)'; for (const x of [20, 58, 96]) { const y = groundY(x) + 2; c.beginPath(); c.moveTo(x - 6, y); c.lineTo(x + 6, y); c.lineTo(x + 1, y + 40); c.closePath(); c.fill(); }
+  const rp = rng(3); for (let i = 0; i < 16; i++) { const x = rp() * 116, y = 264 + rp() * 62; c.beginPath(); c.ellipse(x, y, 4 + rp() * 6, 1.3, (rp() - 0.5) * 0.3, 0, 7); c.fill(); }
   c.restore();
-  // tundra strip + snow
-  c.fillStyle = '#5C6A5E'; c.beginPath(); groundPath(c, -400, 114, 2); c.lineTo(114, groundY(114) + 3); for (let x = 114; x >= -400; x -= 4) c.lineTo(x, groundY(x) + 3); c.fill();
-  c.fillStyle = 'rgba(230,238,240,0.6)'; for (const [x, w] of [[18, 16], [52, 10], [84, 14]]) { c.beginPath(); c.ellipse(x, groundY(x) - 0.5, w, 1.6, 0, 0, Math.PI * 2); c.fill(); }
-  // grass on forest floor & farmland
-  c.strokeStyle = '#3E5A34'; c.lineWidth = 3; c.beginPath(); groundPath(c, 112, 362, 2); c.stroke();
-  c.strokeStyle = tab === 'human' ? '#6F6A3A' : '#4C6538'; c.beginPath(); groundPath(c, 360, 468, 2); c.stroke();
-  // river (snaking across the lowland to the sea)
-  c.strokeStyle = '#3F8FA3'; c.lineWidth = 3.2; c.lineCap = 'round'; c.beginPath(); c.moveTo(366, 204); c.bezierCurveTo(400, 207, 440, 201, 466, 204); c.bezierCurveTo(500, 208, 540, 206, 560, 222); c.stroke();
-  c.strokeStyle = 'rgba(190,235,240,0.35)'; c.lineWidth = 1; c.stroke(); c.lineCap = 'butt';
-  // volcano
-  c.save(); c.beginPath(); c.moveTo(462, 204); for (let x = 466; x <= 548; x += 2) c.lineTo(x, groundY(x)); c.lineTo(548, 214); c.lineTo(462, 214); c.closePath();
-  c.fillStyle = grad(c, 470, 120, 540, 214, [[0, '#4C4A48'], [1, '#2E2C2A']]); c.fill();
-  c.strokeStyle = 'rgba(255,255,255,0.06)'; c.lineWidth = 1; for (let k = 0; k < 6; k++) { c.beginPath(); c.moveTo(VOLC[0] - 3 + k, VOLC[1] + 4); c.quadraticCurveTo(480 + k * 9, 170, 470 + k * 15, 204); c.stroke(); }
-  c.restore();
-  // seafloor mud band
-  c.save(); c.beginPath(); for (let x = 600; x <= DW + 400; x += 3) { const yy = x > DW ? SEAFLOOR(DW) : SEAFLOOR(x); x === 600 ? c.moveTo(x, yy) : c.lineTo(x, yy); }
-  for (let x = DW + 400; x >= 600; x -= 3) { const yy = x > DW ? SEAFLOOR(DW) : SEAFLOOR(x); c.lineTo(x, yy + 17); } c.closePath();
-  c.fillStyle = grad(c, 0, 366, 0, 388, [[0, '#6E6450'], [1, '#4A4334']]); c.fill(); c.restore();
-  // shoreline foam
-  c.strokeStyle = 'rgba(220,240,240,0.5)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(560, SEA); c.lineTo(DW + 400, SEA); c.stroke();
+  // tundra and snow
+  c.strokeStyle = '#B9C6A2'; c.lineWidth = 4; c.beginPath(); groundPath(c, -400, 122, 2); c.stroke();
+  c.fillStyle = '#FFFFFF'; for (const [x, w] of [[14, 20], [52, 13], [92, 17]]) { c.beginPath(); c.ellipse(x, groundY(x) - 1, w, 2.6, 0, 0, 7); c.fill(); }
+  // forest floor, lowland, beach
+  c.lineWidth = 5; c.strokeStyle = '#4C8C3A'; c.beginPath(); groundPath(c, 120, 402, 2); c.stroke();
+  c.strokeStyle = tab === 'human' ? '#9DB356' : '#74AE4A'; c.beginPath(); groundPath(c, 400, 578, 2); c.stroke();
+  c.strokeStyle = '#E8D7A2'; c.lineWidth = 4.5; c.lineCap = 'round'; c.beginPath(); groundPath(c, 578, 606, 2); c.stroke(); c.lineCap = 'butt';
+  // river and pond
+  c.lineCap = 'round'; c.strokeStyle = '#2F86B8'; c.lineWidth = 6.2; c.beginPath();
+  if (tab === 'human') { c.moveTo(556, 257); c.bezierCurveTo(568, 258, 587, 262, 605, 271); } else { c.moveTo(404, 254.5); c.bezierCurveTo(450, 259, 500, 251, 540, 256); c.bezierCurveTo(560, 258, 585, 262, 605, 271); } c.stroke();
+  c.strokeStyle = '#58B4DB'; c.lineWidth = 4.2; c.stroke(); c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 1.2; c.stroke(); c.lineCap = 'butt';
+  if (tab !== 'human') { c.fillStyle = '#2F86B8'; c.beginPath(); c.ellipse(462, 256.5, 19, 5, 0, 0, 7); c.fill(); c.fillStyle = '#58B4DB'; c.beginPath(); c.ellipse(462, 256.5, 17.5, 3.9, 0, 0, 7); c.fill(); }
+  // seafloor mud
+  c.save(); c.beginPath(); for (let x = 652; x <= DW + 400; x += 3) { const yy = x > DW ? SEAFLOOR(DW) : SEAFLOOR(x); x === 652 ? c.moveTo(x, yy) : c.lineTo(x, yy); }
+  for (let x = DW + 400; x >= 652; x -= 3) { const yy = x > DW ? SEAFLOOR(DW) : SEAFLOOR(x); c.lineTo(x, yy + 19); } c.closePath();
+  c.fillStyle = grad(c, 0, FLOOR - 2, 0, FLOOR + 22, [[0, '#93876B'], [1, '#6C6250']]); c.fill(); c.restore();
+  // shells and coral on the shelf, shells in the mud
+  c.lineCap = 'round';
+  for (const [x, col, h] of [[618, '#F08A7E', 13], [632, '#F3B36A', 10], [648, '#E877A0', 14]]) { const y = SEAFLOOR(x); c.strokeStyle = col; c.lineWidth = 2.4;
+    c.beginPath(); c.moveTo(x, y); c.lineTo(x, y - h); c.moveTo(x, y - h * 0.45); c.lineTo(x - h * 0.42, y - h * 0.95); c.moveTo(x, y - h * 0.6); c.lineTo(x + h * 0.4, y - h * 1.05); c.stroke(); }
+  for (const x of [662, 716, 764, 838, 884, 946, 988]) { const y = SEAFLOOR(x) + 1; c.fillStyle = '#F1E7D2'; c.strokeStyle = 'rgba(120,100,70,0.7)'; c.lineWidth = 0.8; c.beginPath(); c.moveTo(x - 5.5, y); c.quadraticCurveTo(x, y - 9, x + 5.5, y); c.closePath(); c.fill(); c.stroke();
+    for (const k of [-2.6, 0, 2.6]) { c.beginPath(); c.moveTo(x, y); c.lineTo(x + k, y - 3.8); c.stroke(); } }
+  c.lineCap = 'butt';
+  // sea surface
+  c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(600, SEA); c.lineTo(DW + 400, SEA); c.stroke();
 }
 
+function tree(c, x, gy, h, conifer, leaf, sk, front) {
+  c.strokeStyle = front ? '#6A4A2F' : '#7A5C40'; c.lineCap = 'round'; c.lineWidth = Math.max(2.2, h * 0.07); c.beginPath(); c.moveTo(x, gy + 1); c.lineTo(x, gy - h * (conifer ? 0.5 : 0.62)); c.stroke();
+  if (conifer) {
+    for (let k = 0; k < 3; k++) { const top = gy - h + k * h * 0.2, bot = gy - h * 0.72 + k * h * 0.24, w = h * (0.15 + k * 0.065);
+      c.fillStyle = front ? (k === 0 ? '#3B8053' : '#2F6E46') : (k === 0 ? '#5C9670' : '#4E8962'); c.beginPath(); c.moveTo(x, top); c.lineTo(x - w, bot); c.lineTo(x + w, bot); c.closePath(); c.fill(); }
+    c.lineCap = 'butt'; return;
+  }
+  c.lineWidth = Math.max(1.2, h * 0.03); c.beginPath(); c.moveTo(x, gy - h * 0.5); c.lineTo(x - h * 0.18, gy - h * 0.74); c.moveTo(x, gy - h * 0.56); c.lineTo(x + h * 0.17, gy - h * 0.78); c.moveTo(x, gy - h * 0.6); c.lineTo(x + h * 0.02, gy - h * 0.9); c.stroke(); c.lineCap = 'butt';
+  const g = lerp(0.2, 1, leaf), a = 0.3 + 0.7 * leaf, k = front ? 1 : 1.12;
+  const col = sk < -0.2 ? [190 + 30 * (1 - leaf), 126 + 30 * leaf, 58] : [66 + 40 * (1 - g), 122 + 44 * g, 58];
+  const size = 0.62 + 0.38 * leaf, f = `rgba(${Math.min(255, col[0] * k) | 0},${Math.min(255, col[1] * k) | 0},${Math.min(255, col[2] * k) | 0},${a})`;
+  c.fillStyle = f; for (const [dx, dy, r] of [[0, -0.68, 0.25], [-0.19, -0.6, 0.19], [0.19, -0.62, 0.19], [0.01, -0.85, 0.18]]) { c.beginPath(); c.arc(x + dx * h, gy + dy * h, r * h * size, 0, 7); c.fill(); }
+  c.fillStyle = `rgba(255,250,200,${0.20 * leaf})`; c.beginPath(); c.arc(x - h * 0.09, gy - h * 0.78, h * 0.13 * size, 0, 7); c.fill();
+}
+function stumpS(c, x, gy) { c.fillStyle = '#7A5636'; c.fillRect(x - 3, gy - 5, 6, 6); c.fillStyle = '#D6B27A'; c.beginPath(); c.ellipse(x, gy - 5, 3, 1.3, 0, 0, 7); c.fill(); }
 function drawTrees(c, t) {
   const sk = S.tab === 'fast' ? seasonK() : 0.6;          // leafy in summer, bare in winter (Northern Hemisphere)
   const leaf = sk > 0 ? lerp(0.55, 1, sk) : lerp(0.55, 0.15, -sk);
   for (let row = 0; row < 2; row++) {
-    const r = rng(11 + row * 17), n = row ? 26 : 22, dark = row ? 1 : 0.62;
+    const r = rng(11 + row * 17), n = 13;
     for (let i = 0; i < n; i++) {
-      const x = 118 + i * (row ? 9.3 : 10.8) + (r() - 0.5) * 6 + (row ? 0 : 4), gy = groundY(x) + (row ? 0 : -2), conifer = r() < 0.35, h = (row ? 22 : 18) + r() * (row ? 18 : 14);
-      if (S.tab === 'human' && x > 340) continue;          // cleared at the forest edge
-      c.strokeStyle = row ? '#3B2B1D' : '#2A2118'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x, gy + 1); c.lineTo(x, gy - h * 0.55); c.stroke();
-      if (conifer) { c.fillStyle = row ? '#1F4A35' : '#173829'; c.beginPath(); c.moveTo(x, gy - h); c.lineTo(x - h * 0.24, gy - h * 0.25); c.lineTo(x + h * 0.24, gy - h * 0.25); c.closePath(); c.fill(); }
-      else {
-        const g = lerp(0.2, 1, leaf), a = (0.35 + 0.65 * leaf);
-        const col = sk < -0.2 ? [130 + 40 * (1 - leaf), 92 + 30 * leaf, 52] : [50 + 30 * (1 - g), 108 + 44 * g, 62];
-        c.fillStyle = `rgba(${col[0] * dark | 0},${col[1] * dark | 0},${col[2] * dark | 0},${a})`;
-        const rx = h * 0.32 * (0.6 + 0.4 * leaf), ry = h * 0.34 * (0.6 + 0.4 * leaf);
-        c.beginPath(); c.ellipse(x, gy - h * 0.7, rx, ry, 0, 0, Math.PI * 2); c.fill();
-        if (row) { c.fillStyle = `rgba(255,230,170,${0.10 * leaf})`; c.beginPath(); c.ellipse(x - rx * 0.3, gy - h * 0.7 - ry * 0.3, rx * 0.5, ry * 0.45, 0, 0, Math.PI * 2); c.fill(); }
-      }
+      const x = 132 + i * 21.5 + (r() - 0.5) * 9 + (row ? 0 : 10), gy = groundY(x) + (row ? 1.5 : -3), conifer = r() < 0.4, h = (row ? 50 : 42) + r() * (row ? 24 : 18);
+      if (x > 398) continue;
+      if (S.tab === 'human' && x > 344) { if (row) stumpS(c, x, gy); continue; }          // cleared at the forest edge
+      tree(c, x, gy, h, conifer, leaf, sk, !!row);
     }
   }
 }
-function drawTown(c) {
-  // farm fields, houses and a power plant over the fossil fuels
-  c.fillStyle = '#5E6B3A'; for (let i = 0; i < 4; i++) c.fillRect(366 + i * 22, 199, 18, 3);
-  const H = [[452, 8, 7], [460, 6, 6], [380, 7, 6]];
-  for (const [x, w, h] of H) { c.fillStyle = '#9B8C78'; c.fillRect(x, 203 - h, w, h); c.fillStyle = '#6A3E30'; c.beginPath(); c.moveTo(x - 1, 203 - h); c.lineTo(x + w / 2, 199 - h); c.lineTo(x + w + 1, 203 - h); c.fill(); }
-  c.fillStyle = '#7F8486'; c.fillRect(420, 186, 6, 17); c.fillRect(428, 192, 12, 11); c.fillStyle = '#5D6264'; c.fillRect(420, 184, 6, 3);
-  // well shaft
-  c.strokeStyle = 'rgba(30,30,30,0.9)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(423, 203); c.lineTo(421, 300); c.stroke();
+function deer(c, x, y, s, dir) {
+  c.save(); c.translate(x, y); c.scale(s * dir, s); c.fillStyle = '#9B6A3C'; c.strokeStyle = '#7A5230'; c.lineWidth = 1.4; c.lineCap = 'round';
+  for (const lx of [-6, -3.5, 4, 6.5]) { c.beginPath(); c.moveTo(lx, -8); c.lineTo(lx + (lx < 0 ? -0.6 : 0.6), 0); c.stroke(); }
+  c.beginPath(); c.ellipse(0, -10, 8.5, 4, 0, 0, 7); c.fill();
+  c.beginPath(); c.moveTo(5.5, -12.5); c.lineTo(10.5, -19); c.lineTo(12.5, -18); c.lineTo(8.5, -8.5); c.closePath(); c.fill();
+  c.beginPath(); c.ellipse(12.6, -19.5, 3.3, 1.9, 0.2, 0, 7); c.fill();
+  c.lineWidth = 0.9; c.beginPath(); c.moveTo(11.4, -21); c.lineTo(10.4, -26); c.moveTo(10.8, -23.6); c.lineTo(8.6, -25.2); c.moveTo(12.6, -21); c.lineTo(13.8, -26); c.moveTo(13.2, -23.6); c.lineTo(15.4, -25.2); c.stroke();
+  c.fillStyle = '#F0E3CB'; c.beginPath(); c.ellipse(-8, -11, 1.7, 2.1, 0, 0, 7); c.fill(); c.restore();
+}
+function fish(c, x, y, s, dir, col) {
+  c.save(); c.translate(x, y); c.scale(s * dir, s); c.fillStyle = col; c.beginPath(); c.ellipse(0, 0, 6, 2.7, 0, 0, 7); c.fill();
+  c.beginPath(); c.moveTo(-5, 0); c.lineTo(-9.8, -3.2); c.lineTo(-9.8, 3.2); c.closePath(); c.fill();
+  c.fillStyle = 'rgba(255,255,255,0.9)'; c.beginPath(); c.arc(3.5, -0.6, 0.8, 0, 7); c.fill(); c.restore();
+}
+function gull(c, x, y, s, flap) { c.strokeStyle = '#F8FAFB'; c.lineWidth = 2 * s; c.lineCap = 'round'; c.beginPath(); c.moveTo(x - 9 * s, y - 2 * s * flap); c.quadraticCurveTo(x - 4 * s, y - 6 * s * flap, x, y); c.quadraticCurveTo(x + 4 * s, y - 6 * s * flap, x + 9 * s, y - 2 * s * flap); c.stroke(); c.lineCap = 'butt'; }
+function drawWildlife(c, t) {
+  if (S.tab === 'human') deer(c, 96, groundY(96) + 0.5, 1.5, 1);
+  else { deer(c, 520, groundY(520) + 0.5, 1.5, 1); deer(c, 556, groundY(556) + 0.5, 1.25, -1); }
+  gull(c, 632 + Math.sin(t * 0.3) * 6, 132 + Math.sin(t * 0.8) * 2, 1.3, 0.6 + 0.4 * Math.sin(t * 5)); gull(c, 612 + Math.sin(t * 0.3 + 1) * 6, 152 + Math.sin(t * 0.8 + 2) * 2, 1.0, 0.6 + 0.4 * Math.sin(t * 5 + 1.5));
+  const F = [[646, 322, 1.7, '#F2A34C'], [664, 340, 1.5, '#F2A34C'], [652, 358, 1.3, '#F7C36C'], [850, 402, 1.8, '#C9D6E2'], [878, 416, 1.5, '#C9D6E2'], [842, 422, 1.3, '#DCE6EE'], [892, 398, 1.3, '#DCE6EE']];
+  F.forEach(([x, y, s, col], i) => { const u = t * 0.35 + i * 0.9, dx = Math.sin(u) * 7; fish(c, x + dx, y + Math.sin(u * 2.3) * 1.2, s, Math.cos(u) >= 0 ? 1 : -1, col); });
+}
+function puff(c, x, y, r, col) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+function drawTown(c, t) {
+  const g = x => groundY(x);
   // cleared patch at the forest edge
-  c.fillStyle = '#6A5A3E'; c.beginPath(); c.ellipse(352, groundY(352) + 0.5, 12, 1.8, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#9A7C50'; c.beginPath(); c.ellipse(372, g(372) + 0.5, 28, 3, 0, 0, 7); c.fill();
+  // road
+  c.strokeStyle = '#4A4D52'; c.lineWidth = 4; c.beginPath(); groundPath(c, 402, 552, 2); c.stroke();
+  c.strokeStyle = '#F0E9D2'; c.lineWidth = 0.9; c.setLineDash([5, 5]); c.beginPath(); groundPath(c, 402, 552, 2); c.stroke(); c.setLineDash([]);
+  // houses
+  for (const [x, w, h, roof] of [[406, 18, 14, '#B5533C'], [428, 15, 12, '#8E5A44']]) { const y = g(x) - 2; c.fillStyle = '#F0E6CF'; c.fillRect(x, y - h, w, h); c.fillStyle = roof; c.beginPath(); c.moveTo(x - 2, y - h); c.lineTo(x + w / 2, y - h - 9); c.lineTo(x + w + 2, y - h); c.fill();
+    c.fillStyle = '#6F5440'; c.fillRect(x + w / 2 - 2, y - 7, 4, 7); c.fillStyle = '#7FB6D6'; c.fillRect(x + 2.5, y - h + 3, 3.6, 3.6); }
+  // well over the oil and gas
+  { const x = 452, y = g(452) - 2; c.strokeStyle = '#2E3135'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x, y); c.lineTo(x, 386); c.stroke();
+    c.lineWidth = 1.6; c.beginPath(); c.moveTo(x - 8, y); c.lineTo(x, y - 34); c.lineTo(x + 8, y); c.moveTo(x - 5.8, y - 9); c.lineTo(x + 3.8, y - 18); c.moveTo(x + 5.8, y - 9); c.lineTo(x - 3.8, y - 18); c.moveTo(x - 3.6, y - 19); c.lineTo(x + 1.8, y - 26); c.moveTo(x + 3.6, y - 19); c.lineTo(x - 1.8, y - 26); c.stroke(); }
+  // power plant: stacks, hall, cooling towers
+  { const y = g(490) - 2;
+    for (const x of [471, 481]) { c.fillStyle = '#F4F4F2'; c.fillRect(x, y - 64, 6, 64); c.fillStyle = '#D2483C'; c.fillRect(x, y - 64, 6, 7); c.fillRect(x, y - 48, 6, 7);
+      for (let k = 0; k < 4; k++) { const ph = (t * 0.22 + k / 4 + (x - 471) * 0.03) % 1; puff(c, x + 3 + ph * 18, y - 68 - ph * 30, 4 + ph * 10, `rgba(112,114,118,${0.55 * (1 - ph)})`); } }
+    c.fillStyle = '#C6CCD1'; c.fillRect(466, y - 27, 40, 27); c.fillStyle = '#9BA3AA'; c.fillRect(466, y - 27, 40, 5); c.fillStyle = '#54626E'; for (let k = 0; k < 4; k++) c.fillRect(471 + k * 9, y - 16, 5, 7);
+    for (const x of [522, 544]) { c.fillStyle = grad(c, x - 12, 0, x + 12, 0, [[0, '#F6F8F9'], [1, '#B0B8C0']]); c.beginPath(); c.moveTo(x - 12, y); c.quadraticCurveTo(x - 4.5, y - 22, x - 8.5, y - 43); c.lineTo(x + 8.5, y - 43); c.quadraticCurveTo(x + 4.5, y - 22, x + 12, y); c.closePath(); c.fill();
+      for (let k = 0; k < 3; k++) { const ph = (t * 0.18 + k / 3 + (x - 522) * 0.02) % 1; puff(c, x + ph * 12, y - 47 - ph * 26, 6 + ph * 10, `rgba(255,255,255,${0.8 * (1 - ph)})`); } } }
+  // car
+  { const u = (t * 0.07) % 2, x = 408 + (u < 1 ? u : 2 - u) * 132, d = u < 1 ? 1 : -1; c.save(); c.translate(x, g(x) - 2.4); c.scale(1.45 * d, 1.45);
+    c.fillStyle = '#D5352B'; c.fillRect(-5.5, -3.6, 11, 3.6); c.beginPath(); c.moveTo(-3.2, -3.6); c.lineTo(-1.6, -6.4); c.lineTo(2.6, -6.4); c.lineTo(4, -3.6); c.closePath(); c.fill();
+    c.fillStyle = '#BFE2F2'; c.fillRect(-1.2, -5.8, 3.4, 2); c.fillStyle = '#1D1F22'; c.beginPath(); c.arc(-3, 0, 1.6, 0, 7); c.arc(3, 0, 1.6, 0, 7); c.fill(); c.restore(); }
+  // offshore rig
+  { const x = 630, d = 254; c.strokeStyle = '#3A3F45'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x, d); c.lineTo(x + 3, 398); c.stroke();
+    c.lineWidth = 2.6; for (const lx of [x - 15, x + 15]) { c.beginPath(); c.moveTo(lx, d + 6); c.lineTo(lx, SEAFLOOR(lx)); c.stroke(); }
+    c.lineWidth = 1.2; c.beginPath(); c.moveTo(x - 15, 276); c.lineTo(x + 15, 296); c.moveTo(x + 15, 276); c.lineTo(x - 15, 296); c.stroke();
+    c.fillStyle = '#E3A93C'; c.fillRect(x - 21, d - 1, 42, 8); c.fillStyle = '#EDEFF0'; c.fillRect(x + 7, d - 12, 12, 11); c.fillStyle = '#54626E'; c.fillRect(x + 9.5, d - 9.5, 3, 3); c.fillRect(x + 14, d - 9.5, 3, 3);
+    c.strokeStyle = '#3A3F45'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(x - 9, d - 1); c.lineTo(x - 2, d - 40); c.lineTo(x + 5, d - 1); c.moveTo(x - 7, d - 11); c.lineTo(x + 1.4, d - 21); c.moveTo(x + 3, d - 11); c.lineTo(x - 5.4, d - 21); c.moveTo(x - 5, d - 22); c.lineTo(x - 0.4, d - 30); c.moveTo(x + 1.2, d - 22); c.lineTo(x - 3.6, d - 30); c.stroke(); }
 }
 function drawPlankton(c, t) {
-  const r = rng(5); for (let i = 0; i < 28; i++) { const x = 842 + r() * 58, y = 222 + r() * 28 + Math.sin(t * 0.8 + i) * 1.2; c.fillStyle = `rgba(120,220,150,${0.35 + r() * 0.4})`; c.beginPath(); c.arc(x, y, 0.9 + r() * 1.1, 0, 7); c.fill(); }
+  const r = rng(5); for (let i = 0; i < 34; i++) { const x = 848 + r() * 56, y = 280 + r() * 30 + Math.sin(t * 0.8 + i) * 1.4; c.fillStyle = `rgba(${150 + r() * 60 | 0},${228 + r() * 20 | 0},${120 + r() * 40 | 0},${0.6 + r() * 0.4})`; c.beginPath(); c.arc(x, y, 1.4 + r() * 1.6, 0, 7); c.fill(); }
 }
-function drawVolcanoGlow(c, t) {
-  if (S.tab !== 'slow') return;
-  const n = slowNow(), k = clamp(n.m.v / 2.5, 0.25, 1.6);
-  const g = c.createRadialGradient(VOLC[0], VOLC[1], 1, VOLC[0], VOLC[1], 18 * k); g.addColorStop(0, 'rgba(255,170,80,0.9)'); g.addColorStop(1, 'rgba(255,90,40,0)');
-  c.fillStyle = g; c.beginPath(); c.arc(VOLC[0], VOLC[1], 18 * k, 0, 7); c.fill();
-  for (let i = 0; i < 5; i++) { const ph = (t * 0.25 + i / 5) % 1; c.fillStyle = `rgba(150,140,135,${0.25 * (1 - ph) * k})`; c.beginPath(); c.arc(VOLC[0] + Math.sin(i * 2 + t) * 4 + ph * 10, VOLC[1] - 6 - ph * 50, 4 + ph * 12, 0, 7); c.fill(); }
+function drawVolcanoPlume(c, t) {
+  const k = S.tab === 'slow' ? clamp(slowNow().m.v / 2.5, 0.25, 1.6) : 0.5;
+  if (S.tab === 'slow') { const g = c.createRadialGradient(VOLC[0], VOLC[1], 1, VOLC[0], VOLC[1], 20 * k); g.addColorStop(0, 'rgba(255,170,70,0.95)'); g.addColorStop(1, 'rgba(255,90,40,0)'); c.fillStyle = g; c.beginPath(); c.arc(VOLC[0], VOLC[1], 20 * k, 0, 7); c.fill(); }
+  for (let i = 0; i < 7; i++) { const ph = (t * 0.16 + i / 7) % 1, a = (S.tab === 'slow' ? 0.75 : 0.6) * (1 - ph) * Math.min(1, ph * 6) * Math.min(1, 0.45 + k * 0.6);
+    puff(c, VOLC[0] + Math.sin(i * 2.1 + t * 0.4) * 5 + ph * 22 * k, VOLC[1] - 5 - ph * 62 * (0.6 + 0.4 * k), 5 + ph * 17 * (0.6 + 0.4 * k), `rgba(${S.tab === 'slow' ? '178,170,164' : '238,236,232'},${a})`); }
 }
 
-function flowWidth(v) { return 1.4 + 2.3 * Math.log10(1 + Math.abs(v) * (S.tab === 'slow' ? 800 : 1)); }
+function flowWidth(v) { return S.tab === 'slow' ? 2.5 + 2.2 * Math.log10(1 + Math.abs(v) * 800) : 3 + 4 * Math.log10(1 + Math.abs(v)); }
 function strokePath(c, id) { const sg = segs(PATHS[id].p); c.beginPath(); c.moveTo(sg[0][0], sg[0][1]); for (const s of sg) c.bezierCurveTo(s[2], s[3], s[4], s[5], s[6], s[7]); }
+function arrowHead(c, id, w) {       // a head past the end of the path
+  const a = pointAt(id, 0.94), b = pointAt(id, 1), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), L = 7 + w * 1.0, hw = 3.5 + w * 0.78, ux = Math.cos(ang), uy = Math.sin(ang);
+  c.beginPath(); c.moveTo(b[0] + ux * L, b[1] + uy * L); c.lineTo(b[0] - uy * hw - ux * 1, b[1] + ux * hw - uy * 1); c.lineTo(b[0] + uy * hw - ux * 1, b[1] - ux * hw - uy * 1); c.closePath();
+}
 function drawFlows(c) {
   const sel = S.sel.kind === 'flow' ? S.sel.id : null, hov = S.hover && S.hover.kind === 'flow' ? S.hover.id : null;
   const selStore = S.sel.kind === 'store' ? S.sel.id : null, ch = choosing();
   for (const f of activeFlows()) {
     const pick = ch && f.from === ATOM.at && f.tabs.includes('f'), pul = pick ? 0.5 + 0.5 * Math.sin(simT * 5) : 0;
-    const v = flowVal(f), col = pick ? C_HOT : f.human ? ROSE : GOLD, hi = isLive(f) && !ch && (f.id === sel || f.id === hov || (selStore && (f.from === selStore || f.to === selStore)));
-    const w = flowWidth(v);
-    c.save(); c.lineCap = 'round';
-    if (!isLive(f)) { c.strokeStyle = col; c.globalAlpha = 0.07; c.lineWidth = w; strokePath(c, f.id); c.stroke(); c.restore(); continue; }
-    c.strokeStyle = col; c.globalAlpha = pick ? 0.3 + 0.3 * pul : hi ? 0.34 : ch ? 0.06 : 0.13; c.lineWidth = w + (pick ? 3 + 3 * pul : hi ? 3 : 0); strokePath(c, f.id); c.stroke();
-    c.globalAlpha = pick ? 1 : hi ? 0.9 : ch ? 0.2 : 0.42; c.lineWidth = pick ? 1.6 : 1; strokePath(c, f.id); c.stroke();
-    // arrowhead
-    const a = pointAt(f.id, 0.965), b = pointAt(f.id, 1), ang = Math.atan2(b[1] - a[1], b[0] - a[0]), L = 5 + w * 0.6;
-    c.globalAlpha = pick || hi ? 0.95 : ch ? 0.25 : 0.6; c.fillStyle = col; c.beginPath(); c.moveTo(b[0], b[1]); c.lineTo(b[0] - L * Math.cos(ang - 0.45), b[1] - L * Math.sin(ang - 0.45)); c.lineTo(b[0] - L * Math.cos(ang + 0.45), b[1] - L * Math.sin(ang + 0.45)); c.closePath(); c.fill();
+    const v = flowVal(f), col = pick ? C_HOT : f.human ? ROSE : GOLD, edge = pick ? 'rgb(8,70,96)' : f.human ? 'rgb(96,14,46)' : 'rgb(74,48,8)';
+    const hi = isLive(f) && !ch && (f.id === sel || f.id === hov || (selStore && (f.from === selStore || f.to === selStore)));
+    const w = flowWidth(v) + (pick ? 2 * pul : 0);
+    c.save(); c.lineCap = 'butt'; c.lineJoin = 'round';
+    if (!isLive(f)) { c.strokeStyle = col; c.globalAlpha = 0.16; c.lineWidth = w; strokePath(c, f.id); c.stroke(); c.restore(); continue; }
+    const A = pick ? 1 : ch ? 0.28 : hi ? 1 : 0.92;
+    if (hi || pick) { c.globalAlpha = pick ? 0.5 + 0.4 * pul : 0.85; c.strokeStyle = '#FFFFFF'; c.lineWidth = w + 7; strokePath(c, f.id); c.stroke(); arrowHead(c, f.id, w + 5); c.fillStyle = '#FFFFFF'; c.fill(); }
+    c.globalAlpha = A * 0.8; c.strokeStyle = edge; c.lineWidth = w + 2.6; strokePath(c, f.id); c.stroke(); arrowHead(c, f.id, w + 1.8); c.fillStyle = edge; c.fill();
+    c.globalAlpha = A; c.strokeStyle = col; c.lineWidth = w; strokePath(c, f.id); c.stroke(); arrowHead(c, f.id, w); c.fillStyle = col; c.fill();
     c.restore();
   }
 }
 function drawParticles(c) {
-  c.save(); c.globalCompositeOperation = 'lighter';
+  c.save();
   for (const p of parts) {
-    const [x, y] = pointAt(p.f, p.u), a = Math.sin(Math.PI * clamp(p.u, 0, 1));
-    c.fillStyle = p.h ? `rgba(236,106,146,${0.85 * a})` : `rgba(240,194,90,${0.8 * a})`;
-    c.beginPath(); c.arc(x + p.j * 0.4, y, p.h ? 1.9 : 1.6, 0, 7); c.fill();
-    c.fillStyle = p.h ? `rgba(236,106,146,${0.18 * a})` : `rgba(240,194,90,${0.16 * a})`; c.beginPath(); c.arc(x + p.j * 0.4, y, 4, 0, 7); c.fill();
+    const [x, y] = pointAt(p.f, p.u), a = Math.sin(Math.PI * clamp(p.u, 0, 1)), w = flowWidth(flowVal(FL[p.f]));
+    c.fillStyle = p.h ? `rgba(255,238,244,${0.95 * a})` : `rgba(255,251,226,${0.95 * a})`;
+    c.beginPath(); c.arc(x + p.j * w * 0.07, y, clamp(w * 0.2, 1.5, 2.6), 0, 7); c.fill();
   }
   c.restore();
 }
+const LBL = () => V.narrow ? 15 : V.s >= 1.45 ? 20 : V.s >= 1.2 ? 18 : V.s >= 0.9 ? 17 : V.s >= 0.8 ? 16 : 15;       // store labels; flow numbers are 2 px smaller
+let HITR = { store: {}, flow: {} };      // label boxes on the live canvas, in screen px
 function pill(c, x, y, txt, sub, opt) {      // screen-space label (crisp text); x,y in design coords (or screen with opt.screen)
   const [sx, sy] = opt.screen ? [x, y] : toScreen(x, y); c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const fz = opt.size || 13; c.font = `700 ${fz}px ${F_BODY}`; const w1 = c.measureText(txt).width; c.font = `700 ${fz}px ${F_MONO}`; const w2 = sub ? c.measureText(sub).width : 0;
-  const pad = 7, gap = sub ? 7 : 0, W = w1 + w2 + gap + pad * 2, H = fz + 9, X = sx - W / 2, Y = sy - H / 2;
-  c.fillStyle = opt.bg || 'rgba(14,18,16,0.72)'; c.strokeStyle = opt.ring || 'rgba(232,228,217,0.18)'; c.lineWidth = opt.ringW || 1;
-  c.beginPath(); c.roundRect ? c.roundRect(X, Y, W, H, 5) : c.rect(X, Y, W, H); c.fill(); c.stroke();
-  c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = opt.col || '#E8E4D9'; c.font = `700 ${fz}px ${F_BODY}`; c.fillText(txt, X + pad, sy + 0.5);
-  if (sub) { c.fillStyle = opt.subCol || '#C9C4B6'; c.font = `700 ${fz}px ${F_MONO}`; c.fillText(sub, X + pad + w1 + gap, sy + 0.5); }
+  const fz = opt.size || 16; c.font = `700 ${fz}px ${F_BODY}`; const w1 = c.measureText(txt).width; c.font = `700 ${fz}px ${F_MONO}`; const w2 = sub ? c.measureText(sub).width : 0;
+  const pad = 9, gap = sub ? 8 : 0, W = w1 + w2 + gap + pad * 2, H = fz + 11, X = opt.screen || THUMB ? sx - W / 2 : clamp(sx - W / 2, 4, Math.max(4, SW - W - 4)), Y = sy - H / 2;
+  c.fillStyle = opt.bg || 'rgba(20,25,22,0.88)'; c.strokeStyle = opt.ring || 'rgba(255,255,255,0.30)'; c.lineWidth = opt.ringW || 1;
+  c.beginPath(); c.roundRect ? c.roundRect(X, Y, W, H, 6) : c.rect(X, Y, W, H); c.fill(); c.stroke();
+  c.textBaseline = 'middle'; c.textAlign = 'left'; c.fillStyle = opt.col || '#F4F1E8'; c.font = `700 ${fz}px ${F_BODY}`; c.fillText(txt, X + pad, sy + 0.5);
+  if (sub) { c.fillStyle = opt.subCol || '#F2C96B'; c.font = `700 ${fz}px ${F_MONO}`; c.fillText(sub, X + pad + w1 + gap, sy + 0.5); }
   c.restore(); return { x: X, y: Y, w: W, h: H };
 }
-function numTag(c, x, y, txt, col) {
-  const [sx, sy] = toScreen(x, y); c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.font = `700 12px ${F_MONO}`; const w = c.measureText(txt).width + 8;
-  c.fillStyle = 'rgba(10,14,13,0.66)'; c.beginPath(); c.roundRect ? c.roundRect(sx - w / 2, sy - 8, w, 16, 4) : c.rect(sx - w / 2, sy - 8, w, 16); c.fill();
-  c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, sx, sy + 0.5); c.restore();
+function numTag(c, x, y, txt, col, hi) {
+  const [sx, sy] = toScreen(x, y), fz = LBL() - 2; c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.font = `700 ${fz}px ${F_MONO}`; const w = c.measureText(txt).width + 12, h = fz + 8;
+  c.fillStyle = 'rgba(20,25,22,0.88)'; c.strokeStyle = hi ? '#FFFFFF' : col; c.lineWidth = hi ? 2 : 1.2; c.beginPath(); c.roundRect ? c.roundRect(sx - w / 2, sy - h / 2, w, h, 5) : c.rect(sx - w / 2, sy - h / 2, w, h); c.fill(); c.stroke();
+  c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(txt, sx, sy + 0.5); c.restore(); return { x: sx - w / 2, y: sy - h / 2, w, h };
 }
 function storeValue(id) {
   if (S.tab === 'human' && DATA) { const r = yearRow(S.year);
@@ -643,58 +750,60 @@ function storeValue(id) {
   return STORES[id].C;
 }
 const storesOn = () => S.tab === 'fast' ? ['atm', 'veg', 'soil', 'perma', 'surf', 'biota', 'deep', 'sed'] : S.tab === 'slow' ? ['atm', 'deep', 'sed', 'rock'] : ['atm', 'veg', 'soil', 'fossil', 'surf', 'deep'];
+const flowText = f => { const v = flowVal(f); return S.tab === 'slow' ? fmt(v, 2) : Math.abs(v) >= 10 ? fmt(v, 0) : fmt(v, 1); };
 function drawLabels(c) {
   if (BARE) return;
-  const sel = S.sel.kind === 'store' ? S.sel.id : null, hov = S.hover && S.hover.kind === 'store' ? S.hover.id : null;
+  const sel = S.sel.kind === 'store' ? S.sel.id : null, hov = S.hover && S.hover.kind === 'store' ? S.hover.id : null, H = { store: {}, flow: {} };
+  const fsel = S.sel.kind === 'flow' ? S.sel.id : null, fhov = S.hover && S.hover.kind === 'flow' ? S.hover.id : null;
+  if (S.nums) for (const f of liveFlows()) { const L = PATHS[f.id].lab; H.flow[f.id] = numTag(c, L[0], L[1], flowText(f), f.human ? '#FF9DBB' : '#F6CC68', f.id === fsel || f.id === fhov); }
   for (const id of storesOn()) {
     const L = SPOTS[id].lab, on = id === sel, hv = id === hov, v = storeValue(id);
-    pill(c, L[0], L[1], STORES[id].name, big(v), { ring: on ? 'rgba(60,163,174,0.95)' : hv ? 'rgba(232,228,217,0.5)' : null, ringW: on ? 2 : 1, size: 13 });
+    H.store[id] = pill(c, L[0], L[1], STORES[id].name, big(v), { ring: on ? '#5FD3E0' : hv ? '#FFFFFF' : null, ringW: on ? 2.5 : hv ? 1.5 : 1, size: LBL() });
   }
-  if (S.nums) for (const f of liveFlows()) {
-    const L = PATHS[f.id].lab, v = flowVal(f);
-    numTag(c, L[0], L[1], S.tab === 'slow' ? fmt(v, 2) : Math.abs(v) >= 10 ? fmt(v, 0) : fmt(v, 1), f.human ? ROSE : GOLD);
-  }
+  if (!capturing && c === liveCx) HITR = H;
 }
 function drawAtom(c) {
   if (!ATOM.on || S.tab !== 'fast') return;
   const [x, y] = atomPos(); ATOM.trail.push([x, y]); if (ATOM.trail.length > 40) ATOM.trail.shift();
-  c.save(); c.globalCompositeOperation = 'lighter';
-  for (let i = 1; i < ATOM.trail.length; i++) { const a = i / ATOM.trail.length; c.strokeStyle = `rgba(150,235,255,${0.5 * a})`; c.lineWidth = 2.5 * a; c.beginPath(); c.moveTo(ATOM.trail[i - 1][0], ATOM.trail[i - 1][1]); c.lineTo(ATOM.trail[i][0], ATOM.trail[i][1]); c.stroke(); }
-  const pulse = ATOM.phase !== 'move' ? 1 + 0.35 * Math.sin(simT * 6) : 1;
-  const g = c.createRadialGradient(x, y, 0, x, y, 12 * pulse); g.addColorStop(0, 'rgba(200,250,255,1)'); g.addColorStop(0.3, 'rgba(120,220,255,0.7)'); g.addColorStop(1, 'rgba(120,220,255,0)');
-  c.fillStyle = g; c.beginPath(); c.arc(x, y, 12 * pulse, 0, 7); c.fill(); c.restore();
-  if (choosing() && !BARE) { pill(c, Math.min(236, SW - 84), 20, 'Click a glowing arrow', null, { size: 13, screen: true, ring: 'rgba(143,230,255,0.9)', ringW: 1.5 }); }
+  c.save(); c.lineCap = 'round';
+  for (let i = 1; i < ATOM.trail.length; i++) { const a = i / ATOM.trail.length; c.strokeStyle = `rgba(10,92,124,${0.75 * a})`; c.lineWidth = 4.5 * a; c.beginPath(); c.moveTo(ATOM.trail[i - 1][0], ATOM.trail[i - 1][1]); c.lineTo(ATOM.trail[i][0], ATOM.trail[i][1]); c.stroke(); }
+  const pulse = ATOM.phase !== 'move' ? 1 + 0.3 * Math.sin(simT * 6) : 1; round(c, x, y);
+  c.fillStyle = 'rgba(143,230,255,0.38)'; c.beginPath(); c.arc(x, y, 13 * pulse, 0, 7); c.fill();
+  c.fillStyle = '#8FE6FF'; c.strokeStyle = '#0A4F6C'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 7, 0, 7); c.fill(); c.stroke();
+  c.fillStyle = 'rgba(255,255,255,0.85)'; c.beginPath(); c.arc(x - 2.2, y - 2.4, 2.2, 0, 7); c.fill(); c.restore();
+  if (choosing() && !BARE) { pill(c, SW / 2, SH - 22, 'Click a glowing arrow', null, { size: 15, screen: true, ring: '#8FE6FF', ringW: 2 }); }
 }
 function drawOceanInset(c) {
   if (S.tab !== 'human' || !DATA || !(S.sel.kind === 'store' && S.sel.id === 'surf') || lensTarget()) return;      // the close-up shows this when it is open
-  const r = yearRow(S.year), ch = oceanChem(r.ppm), cx0 = 935, cy0 = 306, R = 44;
-  c.save(); c.beginPath(); c.arc(cx0, cy0, R, 0, 7); c.fillStyle = 'rgba(10,40,55,0.92)'; c.fill(); c.strokeStyle = 'rgba(60,163,174,0.9)'; c.lineWidth = 1.5; c.stroke(); c.clip();
+  const r = yearRow(S.year), ch = oceanChem(r.ppm), cx0 = 930, cy0 = 376, R = 50;
+  c.save(); round(c, cx0, cy0); c.beginPath(); c.arc(cx0, cy0, R, 0, 7); c.fillStyle = 'rgba(10,52,84,0.94)'; c.fill(); c.strokeStyle = '#5FD3E0'; c.lineWidth = 2; c.stroke(); c.clip();
   const n = Math.round(lerp(4, 22, clamp((r.ppm - 280) / 600, 0, 1))), rr = rng(9);
-  for (let i = 0; i < n; i++) { const x = cx0 - R + rr() * 2 * R, y = cy0 - R + ((rr() * 2 * R + simT * 8) % (2 * R)); c.fillStyle = 'rgba(236,106,146,0.75)'; c.beginPath(); c.arc(x, y, 1.6, 0, 7); c.fill(); }
+  for (let i = 0; i < n; i++) { const x = cx0 - R + rr() * 2 * R, y = cy0 - R + ((rr() * 2 * R + simT * 8) % (2 * R)); c.fillStyle = 'rgba(255,140,176,0.85)'; c.beginPath(); c.arc(x, y, 2, 0, 7); c.fill(); }
   // shell: thinner and paler as carbonate drops
   const th = clamp(ch.om / 3.4, 0.25, 1.05);
-  c.translate(cx0, cy0 + 16); c.fillStyle = `rgba(236,226,206,${0.35 + 0.6 * th})`; c.strokeStyle = `rgba(160,140,110,${0.5 * th})`; c.lineWidth = 1;
-  c.beginPath(); c.moveTo(-20, 6); c.quadraticCurveTo(0, -22 * (0.6 + 0.4 * th), 20, 6); c.closePath(); c.fill(); c.stroke();
-  for (let k = -2; k <= 2; k++) { c.beginPath(); c.moveTo(0, 6); c.lineTo(k * 9, -10 * (0.6 + 0.4 * th)); c.stroke(); }
+  c.translate(cx0, cy0 + 18); c.fillStyle = `rgba(240,230,210,${0.35 + 0.6 * th})`; c.strokeStyle = `rgba(160,140,110,${0.5 * th})`; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(-23, 7); c.quadraticCurveTo(0, -25 * (0.6 + 0.4 * th), 23, 7); c.closePath(); c.fill(); c.stroke();
+  for (let k = -2; k <= 2; k++) { c.beginPath(); c.moveTo(0, 7); c.lineTo(k * 10, -11 * (0.6 + 0.4 * th)); c.stroke(); }
   c.restore();
-  if (!BARE) pill(c, cx0, cy0 - R - 10, 'pH', fmt(ch.pH, 2), { size: 12 });
+  if (!BARE) pill(c, cx0, cy0 - (R + 14) * V.s / V.sy, 'pH', fmt(ch.pH, 2), { size: LBL() - 1 });
 }
 
+let liveCx = null;
 function drawScene(dt) {
   const c = cx; fitView(SW, SH);
-  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#0B0E0D'; c.fillRect(0, 0, SW, SH);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#82BFE5'; c.fillRect(0, 0, SW, SH);
   const key = S.tab + '|' + SW + 'x' + SH + '|' + dpr + '|' + Math.round(V.ox);
   if (!bgCache[key]) {
     const oc = document.createElement('canvas'); oc.width = Math.round(SW * dpr); oc.height = Math.round(SH * dpr); const o = oc.getContext('2d');
-    o.setTransform(dpr * V.s, 0, 0, dpr * V.s, dpr * V.ox, dpr * V.oy); drawBackground(o, S.tab); bgCache = { [key]: oc };
+    o.setTransform(dpr * V.s, 0, 0, dpr * V.sy, dpr * V.ox, dpr * V.oy); drawBackground(o, S.tab); bgCache = { [key]: oc };
   }
   c.drawImage(bgCache[key], 0, 0, SW, SH);
-  c.setTransform(dpr * V.s, 0, 0, dpr * V.s, dpr * V.ox, dpr * V.oy);
-  drawTrees(c, simT); if (S.tab === 'human') drawTown(c); drawPlankton(c, simT); drawVolcanoGlow(c, simT);
+  c.setTransform(dpr * V.s, 0, 0, dpr * V.sy, dpr * V.ox, dpr * V.oy);
+  drawVolcanoPlume(c, simT); drawTrees(c, simT); drawWildlife(c, simT); if (S.tab === 'human') drawTown(c, simT); drawPlankton(c, simT);
   drawFlows(c); drawParticles(c); drawAtom(c); drawOceanInset(c);
   drawLabels(c);
   if (!BARE) { let t, u; if (S.tab === 'slow') { t = 'CO₂'; u = Math.round(slowNow().C) + ' ppm'; } else if (S.tab === 'human') { if (DATA) { const r = yearRow(S.year); t = String(r.y); u = Math.round(r.ppm) + ' ppm'; } } else { const m = Math.floor(S.month + 0.5) % 12; t = MONTHS[m]; u = (DATA ? fmt(DATA.season[m], 1) : '') + ' ppm'; }
-    if (t) { cx.save(); cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.font = `700 14px ${F_BODY}`; const w1 = cx.measureText(t).width; cx.font = `700 14px ${F_MONO}`; const w2 = cx.measureText(u).width; cx.restore(); pill(cx, 14 + (w1 + w2 + 21) / 2, 20, t, u, { size: 14, screen: true }); } }
+    if (t) { cx.save(); cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.font = `700 16px ${F_BODY}`; const w1 = cx.measureText(t).width; cx.font = `700 16px ${F_MONO}`; const w2 = cx.measureText(u).width; cx.restore(); pill(cx, 12 + (w1 + w2 + 26) / 2, 24, t, u, { size: 16, screen: true }); } }
   drawLens();
 }
 
@@ -1058,15 +1167,15 @@ const LINFO = {
   subd:   { d: c => LENS.subd(c, clamp(slowNow().V / 0.25, 0.3, 1)), tag: 'Where a plate sinks', cap: 'A sinking plate carries seafloor mud and limestone (CaCO₃) down. Heat drives out carbon dioxide (CO₂).' }
 };
 const SINFO = {
-  atm:   { d: c => LENS.atm(c), tag: 'Air', cap: () => { const ppm = S.tab === 'slow' ? slowNow().C : S.tab === 'human' && DATA ? yearRow(S.year).ppm : STORES.atm.C / 2.124; return 'Carbon here is carbon dioxide gas (CO₂): about 1 of every ' + (Math.round(1e6 / ppm / 100) * 100).toLocaleString('en-US') + ' air molecules.'; }, at: [600, 96] },
-  veg:   { d: c => LENS.veg(c), tag: 'Inside a tree trunk', cap: 'Carbon is built into wood, leaves and roots. About half the weight of dry wood is carbon.', at: [236, 176] },
-  soil:  { d: c => LENS.soil(c), tag: 'In the soil', cap: 'Carbon is in dead leaves and roots, and in the fungi, bacteria and animals that feed on them.', at: [300, 214] },
-  perma: { d: c => LENS.perma(c), tag: 'Frozen ground', cap: 'Plant remains are frozen in the ground, where they decay very slowly.', at: [56, 216] },
-  surf:  { d: c => LENS.surf(c), tag: 'Seawater', cap: 'Carbon is dissolved in the water. About 9 of every 10 carbon atoms are in bicarbonate ions (HCO₃⁻).', at: [730, 240] },
-  biota: { d: c => LENS.biota(c), tag: 'Sunlit seawater', cap: 'Carbon is in the bodies and shells of plankton, fish and other sea life.', at: [870, 232] },
-  deep:  { d: c => LENS.deep(c), tag: 'Deep seawater', cap: 'Cold, dark water with carbon dissolved in it, mostly as bicarbonate ions (HCO₃⁻).', at: [770, 318] },
-  sed:   { d: c => LENS.sed(c), tag: 'Seafloor mud', cap: 'Mud made of shells (calcium carbonate, CaCO₃) and the remains of plankton.', at: [730, 376] },
-  rock:  { d: c => LENS.rock(c), tag: 'Rock layers', cap: 'Limestone (CaCO₃) made from shells, and dark layers like shale and coal made from buried remains.', at: [330, 330] }
+  atm:   { d: c => LENS.atm(c), tag: 'Air', cap: () => { const ppm = S.tab === 'slow' ? slowNow().C : S.tab === 'human' && DATA ? yearRow(S.year).ppm : STORES.atm.C / 2.124; return 'Carbon here is carbon dioxide gas (CO₂): about 1 of every ' + (Math.round(1e6 / ppm / 100) * 100).toLocaleString('en-US') + ' air molecules.'; }, at: [600, 130] },
+  veg:   { d: c => LENS.veg(c), tag: 'Inside a tree trunk', cap: 'Carbon is built into wood, leaves and roots. About half the weight of dry wood is carbon.', at: [250, 206] },
+  soil:  { d: c => LENS.soil(c), tag: 'In the soil', cap: 'Carbon is in dead leaves and roots, and in the fungi, bacteria and animals that feed on them.', at: [300, 262] },
+  perma: { d: c => LENS.perma(c), tag: 'Frozen ground', cap: 'Plant remains are frozen in the ground, where they decay very slowly.', at: [58, 272] },
+  surf:  { d: c => LENS.surf(c), tag: 'Seawater', cap: 'Carbon is dissolved in the water. About 9 of every 10 carbon atoms are in bicarbonate ions (HCO₃⁻).', at: [640, 288] },
+  biota: { d: c => LENS.biota(c), tag: 'Sunlit seawater', cap: 'Carbon is in the bodies and shells of plankton, fish and other sea life.', at: [878, 296] },
+  deep:  { d: c => LENS.deep(c), tag: 'Deep seawater', cap: 'Cold, dark water with carbon dissolved in it, mostly as bicarbonate ions (HCO₃⁻).', at: [760, 420] },
+  sed:   { d: c => LENS.sed(c), tag: 'Seafloor mud', cap: 'Mud made of shells (calcium carbonate, CaCO₃) and the remains of plankton.', at: [740, 448] },
+  rock:  { d: c => LENS.rock(c), tag: 'Rock layers', cap: 'Limestone (CaCO₃) made from shells, and dark layers like shale and coal made from buried remains.', at: [330, 440] }
 };
 /* ── Human tab close-ups ── */
 MOL.coal = (c, s, hot) => { c.fillStyle = '#17130F'; c.beginPath(); c.moveTo(-8 * s, 2 * s); c.lineTo(-4 * s, -6 * s); c.lineTo(5 * s, -6.5 * s); c.lineTo(9 * s, 1 * s); c.lineTo(3 * s, 6.5 * s); c.lineTo(-5 * s, 6 * s); c.closePath(); c.fill(); c.strokeStyle = 'rgba(255,255,255,0.14)'; c.lineWidth = 0.8 * s; c.stroke(); ball(c, -3 * s, 0, 2.4 * s, cOf(hot)); ball(c, 3.4 * s, -1.5 * s, 2.4 * s, C_C); ball(c, 0.5 * s, 3.2 * s, 2.2 * s, C_C); };
@@ -1189,7 +1298,7 @@ const SOLINFO = {
   ew:  { d: c => LENS.ew(c, 1), tag: 'Farm field in the rain', cap: 'Crushed rock on fields weathers fast. It reacts with rain and carbon dioxide (CO₂) to make bicarbonate ions (HCO₃⁻).' },
   oae: { d: c => LENS.oae(c, 1), tag: 'Beach in the surf', cap: 'Waves grind olivine sand. As it dissolves, seawater turns more carbon dioxide (CO₂) into bicarbonate (HCO₃⁻).' }
 };
-SINFO.fossil = { d: c => LENS.fossil(c), tag: 'Deep underground', cap: 'Coal, oil and natural gas: the remains of ancient plants and plankton, buried for millions of years.', at: [420, 312] };
+SINFO.fossil = { d: c => LENS.fossil(c), tag: 'Deep underground', cap: 'Coal, oil and natural gas: the remains of ancient plants and plankton, buried for millions of years.', at: [450, 356] };
 const SURF_H = { d: c => LENS.acid(c), tag: 'Seawater', cap: 'As seawater takes up carbon dioxide (CO₂), its pH falls and less carbonate (CO₃²⁻) is left for building shells.' };
 const anySol = () => Object.keys(SOLS).some(k => S.sol[k]);
 const solShown = () => S.sol[S.solLens] ? S.solLens : Object.keys(SOLS).find(k => S.sol[k]) || 'ar';
@@ -1221,7 +1330,7 @@ function drawLensDisc(c, x, y, R, draw, hot) {       // the circle and its drawi
 let lensSide = 'r';
 function lensLayout(tg) {       // screen px; picks the side of the scene away from the thing being shown
   const info = lensInfo(tg), c = cx; c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  let R = clamp(SH * 0.29, 60, 175); const bw = Math.max(2 * R, Math.min(SH < 310 ? 300 : 250, SW - 24)), top = 8, topL = BARE ? top : 36;      // the left side starts below the month label
+  let R = clamp(SH * 0.29, 60, 140); const bw = Math.max(2 * R, Math.min(SH < 310 ? 300 : 250, SW - 24)), top = 8, topL = BARE ? top : 46;      // the left side starts below the month label
   c.font = `500 14px ${F_BODY}`; const lines = wrapText(c, info.cap, bw - 22); c.restore();
   const bh = 9 + 20 + 18 + lines.length * 18 + 9, room = SH - topL - 8 - bh - 6; if (2 * R > room) R = Math.max(40, room / 2);
   const bw2 = Math.max(bw, 2 * R), box = side => ({ x: side === 'r' ? SW - 10 - bw2 : 10, y: side === 'l' ? topL : top, w: bw2, h: 2 * R + 8 + bh });
@@ -1266,72 +1375,43 @@ function composeLens(oc, s, tg) {
   oc.fillStyle = '#3CA3AE'; oc.fillRect(0, LXH - 3, LXW, 3);
 }
 
-/* ═════════ CHARTS ═════════ */
-function axes(c, L, xr, yr, xt, yt, ylab) {
-  c.strokeStyle = 'rgba(232,228,217,0.10)'; c.lineWidth = 1; c.fillStyle = '#A6A499'; c.font = `12px ${F_MONO}`;
-  const X = v => L.x + (v - xr[0]) / (xr[1] - xr[0]) * L.w, Y = v => L.y + L.h - (v - yr[0]) / (yr[1] - yr[0]) * L.h;
-  c.textAlign = 'right'; c.textBaseline = 'middle';
-  for (const v of yt) { const y = Y(v); c.beginPath(); c.moveTo(L.x, y); c.lineTo(L.x + L.w, y); c.stroke(); c.fillText(String(v).replace('-', '−'), L.x - 6, y); }
-  c.textAlign = 'center'; c.textBaseline = 'top';
-  for (const [v, t] of xt) { const x = X(v); c.beginPath(); c.moveTo(x, L.y + L.h); c.lineTo(x, L.y + L.h + 4); c.stroke(); c.fillText(t, x, L.y + L.h + 6); }
-  if (ylab) { c.save(); c.translate(L.x - 44, L.y + L.h / 2); c.rotate(-Math.PI / 2); c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#A6A499'; c.fillText(ylab, 0, 0); c.restore(); }
-  return { X, Y };
+/* ═════════ DATA TABLE ═════════
+   Rows fill in as the model reaches them: each month (Fast), every 0.5 million years (Slow), every 25 years (Human). */
+const TBL = { fast: {}, slow: {}, human: {} };
+const CO2_AVG = 'CO₂ vs yearly average (ppm)';
+function tblMonth(m) { const i = Math.floor(m + 0.5) % 12; if (!TBL.fast[i]) { TBL.fast[i] = true; tblDirty(); } }
+function tblSlow(k, q) { TBL.slow[k] = [q.C, q.dT]; tblDirty(); }
+function tblYears(a, b) {
+  if (!DATA) return; const lo = Math.ceil(Math.min(a, b) / 25) * 25, hi = Math.floor(Math.max(a, b) / 25) * 25; let ch = false;
+  for (let y = lo; y <= hi; y += 25) if (y >= 1750 && y <= 2100 && !TBL.human[y]) { const r = yearRow(y); TBL.human[y] = [r.ppm, r.fos, r.air]; ch = true; }
+  if (ch) tblDirty();
 }
-function drawGraph() {
-  const c = gx; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.fillStyle = '#1B201D'; c.fillRect(0, 0, GW, GH);
-  const L = { x: 62, y: 26, w: Math.max(50, GW - 62 - (S.tab === 'slow' ? 40 : 18)), h: Math.max(30, GH - 26 - 30) };
-  c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillStyle = '#E8E4D9'; c.font = `700 13px ${F_BODY}`;
-  if (S.tab === 'fast') {
-    if (!DATA) return;
-    c.fillText('CO₂ compared with its yearly average (ppm)', L.x, 17);
-    const A = axes(c, L, [0, 11], [-3.5, 2.5], MONTHS.map((m, i) => [i, m]), [-3, -2, -1, 0, 1, 2]);
-    const pts = []; for (let k = 0; k <= 110; k++) { const m = k / 10, i0 = Math.floor(m) % 12, i1 = (i0 + 1) % 12; pts.push([m, lerp(DATA.season[i0], DATA.season[i1], m - Math.floor(m))]); }
-    c.strokeStyle = 'rgba(232,228,217,0.35)'; c.beginPath(); c.moveTo(A.X(0), A.Y(0)); c.lineTo(A.X(11), A.Y(0)); c.stroke();
-    c.strokeStyle = '#7FC7D3'; c.lineWidth = 2.5; c.beginPath(); pts.forEach(([m, v], i) => i ? c.lineTo(A.X(m), A.Y(v)) : c.moveTo(A.X(m), A.Y(v))); c.stroke();
-    const m = S.month, i0 = Math.floor(m) % 12, v = lerp(DATA.season[i0], DATA.season[(i0 + 1) % 12], m - Math.floor(m));
-    c.fillStyle = '#E8E4D9'; c.beginPath(); c.arc(A.X(Math.min(11, m)), A.Y(v), 5, 0, 7); c.fill();
-  } else if (S.tab === 'slow') {
-    c.fillText('CO₂ (ppm)', L.x, 17); c.fillStyle = '#E8A15A'; c.fillText('Temperature change (°C)', L.x + 110, 17);
-    const H = S.slow.hist, cmax = Math.max(600, ...H.map(h => h[1])) * 1.1, cmin = Math.min(150, ...H.map(h => h[1])) * 0.9;
-    const step = cmax > 3000 ? 1000 : cmax > 1500 ? 500 : 100, yt = []; for (let v = Math.ceil(cmin / step) * step; v <= cmax; v += step) yt.push(v);
-    const A = axes(c, L, [0, SM.Tmax], [cmin, cmax], [0, 0.5, 1, 1.5, 2, 2.5, 3].map(v => [v * 1e6, v === 0 ? '0' : v + ' Myr']), yt);
-    c.strokeStyle = '#7FC7D3'; c.lineWidth = 2.5; c.beginPath(); H.forEach((h, i) => i ? c.lineTo(A.X(h[0]), A.Y(h[1])) : c.moveTo(A.X(h[0]), A.Y(h[1]))); c.stroke();
-    // temperature on its own right axis
-    const tmax = Math.max(4, ...H.map(h => Math.abs(h[2]))) * 1.15, TY = v => L.y + L.h / 2 - v / tmax * L.h / 2;
-    c.strokeStyle = '#E8A15A'; c.lineWidth = 2; c.setLineDash([5, 4]); c.beginPath(); H.forEach((h, i) => i ? c.lineTo(A.X(h[0]), TY(h[2])) : c.moveTo(A.X(h[0]), TY(h[2]))); c.stroke(); c.setLineDash([]);
-    c.fillStyle = '#E8A15A'; c.font = `12px ${F_MONO}`; c.textAlign = 'left'; c.textBaseline = 'middle';
-    const ts = tmax > 8 ? 5 : 2; for (let v = -Math.floor(tmax / ts) * ts; v <= tmax; v += ts) c.fillText((v > 0 ? '+' : '') + String(v).replace('-', '−'), L.x + L.w + 3, TY(v));
-    const x = A.X(S.slow.t); c.strokeStyle = 'rgba(232,228,217,0.5)'; c.beginPath(); c.moveTo(x, L.y); c.lineTo(x, L.y + L.h); c.stroke();
-  } else {
-    if (!DATA) { c.fillStyle = '#A6A499'; c.fillText(dataErr ? 'Data could not be loaded.' : 'Loading…', L.x, 40); return; }
-    c.fillText('Where the carbon goes (GtC per year)', L.x, 17); const tW = c.measureText('Where the carbon goes (GtC per year)').width;
-    const keys = [['Fossil fuels', ROSE], ['Land use', '#F2A2BC'], ['Stays in air', '#E8E4D9'], ['Ocean', '#4FA9C9'], ['Land', '#7DBA6A']].concat(Object.values(S.sol).some(Boolean) ? [['Solutions', '#B69CE6']] : []);
-    c.font = `12px ${F_BODY}`; const kW = keys.reduce((a, [t]) => a + c.measureText(t).width + 30, 0), two = L.x + tW + 24 + kW > GW - 10;
-    let kx = two ? L.x : L.x + tW + 24, ky = two ? 26 : 8; if (two) { L.y += 18; L.h -= 18; }
-    for (const [t, col] of keys) { const w = c.measureText(t).width + 30; if (kx + w > GW - 6 && kx > L.x) { kx = L.x; ky += 17; L.y += 17; L.h -= 17; } c.fillStyle = col; c.fillRect(kx, ky + 1, 10, 10); c.fillStyle = '#C9C4B6'; c.textBaseline = 'top'; c.fillText(t, kx + 14, ky); kx += w; }
-    const y0 = 1750, y1 = 2100, rows = table();
-    const top = Math.max(12, ...rows.map(r => Math.max(0, r.fos) + Math.max(0, r.luc)), ...rows.map(r => Math.max(0, r.air) + Math.max(0, r.ocean) + Math.max(0, r.land) + Math.max(0, -r.luc) + r.R)) * 1.08;
-    const yt = []; let st = 2; for (const c of [2, 4, 5, 10, 20]) { st = c; if (L.h / (2 * top / c) >= 20) break; } for (let v = -Math.floor(top / st) * st; v <= top; v += st) yt.push(v);
-    const A = axes(c, L, [y0, y1], [-top, top], [[1750, '1750'], [1800, '1800'], [1850, '1850'], [1900, '1900'], [1950, '1950'], [2000, '2000'], [2050, '2050'], [2100, '2100']], yt);
-    const band = (get0, get1, col, alpha) => { c.fillStyle = col; c.globalAlpha = alpha; c.beginPath(); rows.forEach((r, i) => { const x = A.X(r.y); i ? c.lineTo(x, A.Y(get1(r))) : c.moveTo(x, A.Y(get1(r))); }); for (let i = rows.length - 1; i >= 0; i--) c.lineTo(A.X(rows[i].y), A.Y(get0(rows[i]))); c.closePath(); c.fill(); c.globalAlpha = 1; };
-    const fos = r => Math.max(0, r.fos), luc = r => Math.max(0, r.luc);
-    band(r => 0, fos, ROSE, 0.8); band(fos, r => fos(r) + luc(r), '#F2A2BC', 0.75);
-    const air = r => r.air, oc = r => Math.max(0, r.ocean), ld = r => Math.max(0, r.land) + Math.max(0, -r.luc), rm = r => r.R;
-    band(r => 0, r => -air(r), '#E8E4D9', 0.55); band(r => -air(r), r => -air(r) - oc(r), '#4FA9C9', 0.8); band(r => -air(r) - oc(r), r => -air(r) - oc(r) - ld(r), '#7DBA6A', 0.8);
-    band(r => -air(r) - oc(r) - ld(r), r => -air(r) - oc(r) - ld(r) - rm(r), '#B69CE6', 0.85);
-    c.strokeStyle = 'rgba(232,228,217,0.4)'; c.beginPath(); c.moveTo(L.x, A.Y(0)); c.lineTo(L.x + L.w, A.Y(0)); c.stroke();
-    // future shading
-    const xf = A.X(DATA.histEnd + 0.5); c.fillStyle = 'rgba(11,14,13,0.35)'; c.fillRect(xf, L.y, L.x + L.w - xf, L.h);
-    c.fillStyle = '#A6A499'; c.font = `12px ${F_BODY}`; c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText(SCEN_NAME[S.scen], xf + 6, L.y + 3);
-    const x = A.X(S.year); c.strokeStyle = '#E8E4D9'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, L.y); c.lineTo(x, L.y + L.h); c.stroke();
-    c.fillStyle = '#E8E4D9'; c.beginPath(); c.moveTo(x - 5, L.y - 1); c.lineTo(x + 5, L.y - 1); c.lineTo(x, L.y + 6); c.closePath(); c.fill();
-    GL = { A, L };
-  }
+function tblClearFuture() { if (!DATA) return; for (const y in TBL.human) if (+y > DATA.histEnd) delete TBL.human[y]; tblYears(S.year, S.year); tblDirty(); }
+function tblModel() {
+  if (S.tab === 'fast') return { cols: 'auto minmax(0,1fr)', head: ['Month', CO2_AVG], rows: MONTHS.map((m, i) => [m, TBL.fast[i] && DATA ? fmt(DATA.season[i], 1) : '']) };
+  if (S.tab === 'slow') return { cols: 'minmax(0,1fr) minmax(0,0.8fr) minmax(0,1.25fr)', head: ['Time (million years)', 'CO₂ (ppm)', 'Temperature change (°C)'],
+    rows: [0, 1, 2, 3, 4, 5, 6].map(k => { const r = TBL.slow[k]; return [fmt(k / 2, 1), r ? String(Math.round(r[0])) : '', r ? (r[1] > 0.05 ? '+' : '') + fmt(r[1], 1) : '']; }) };
+  const rows = []; for (let y = 1750; y <= 2100; y += 25) { const r = TBL.human[y]; rows.push([String(y), r ? fmt(r[0], 0) : '', r ? fmt(r[1], 1) : '', r ? fmt(r[2], 1) : '']); }
+  return { cols: 'auto minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)', head: ['Year', 'CO₂ (ppm)', 'Fossil fuels (GtC/yr)', 'Stays in air (GtC/yr)'], rows };
 }
-let GL = null;
+function cardTable() {
+  const T = tblModel(); let h = `<div class="cc-kv-tt tbl" data-head="1" style="grid-template-columns:${T.cols}">`;
+  T.head.forEach((t, i) => { h += `<div class="cc-kv-th${i ? ' r' : ''}">${t}</div>`; });
+  for (const r of T.rows) r.forEach((t, i) => { h += i ? `<div class="cc-kv-td">${t || '&nbsp;'}</div>` : `<div class="cc-kv-rh">${t}</div>`; });
+  return h + '</div>';
+}
+function tblDirty() { if (S.cardView === 'table' && !capturing) tblPending = true; }
+let tblPending = false;
+function tblText() { const T = tblModel(); return [T.head].concat(T.rows).map(r => r.join('\t')).join('\n').replace(/−/g, '-'); }
+function tblCopy() {
+  const txt = tblText(), done = ok => { const b = $('bCopy'); b.textContent = ok ? 'Copied' : 'Copy failed'; b.classList.toggle('is-active', ok); setTimeout(() => { b.textContent = 'Copy table'; b.classList.remove('is-active'); }, 1600); };
+  const legacy = () => { try { const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); done(ok); } catch (e) { done(false); } };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(() => done(true), legacy); else legacy();
+}
+function setCardView(v) { S.cardView = v; [...$('cvSeg').children].forEach(b => b.classList.toggle('is-active', b.dataset.cv === v)); $('cvFoot').hidden = v !== 'table'; renderCard(); }
 
 /* ═════════ CARD ═════════ */
-const kv = (l, v, o) => `<div class="cc-kv${o && o.minor ? ' cc-kv-minor' : ''}${o && o.long ? ' kv-long' : ''}"><div class="cc-kv-l">${l}</div><div class="cc-kv-v">${v}</div></div>`;
+const kv = (l, v, o) => `<div class="cc-kv${o && o.minor ? ' cc-kv-minor' : ''}${o && o.long ? ' kv-long' : ''}${o && o.wrap ? ' kv-wrap' : ''}"><div class="cc-kv-l">${l}</div><div class="cc-kv-v">${v}</div></div>`;
 function flowsTable(id) {
   const fl = liveFlows().filter(f => f.from === id || f.to === id); if (!fl.length) return '';
   let h = `<div class="cc-kv-tt-h"><b>Flows (GtC/yr)</b></div><div class="cc-kv-tt" style="grid-template-columns:minmax(0,1fr) auto auto"><div class="cc-kv-th">Flow</div><div class="cc-kv-th r">In</div><div class="cc-kv-th r">Out</div>`;
@@ -1343,6 +1423,7 @@ function cardStore(id) {
   const fl = liveFlows(), fin = fl.filter(f => f.to === id).reduce((a, f) => a + flowVal(f), 0), fout = fl.filter(f => f.from === id).reduce((a, f) => a + flowVal(f), 0);
   const d = S.tab === 'slow' ? 2 : 1, C = storeValue(id);
   let h = kv('Store', STORES[id].name, { long: true }) + kv('Carbon stored (GtC)', big(C));
+  if (S.tab === 'fast' && id === 'atm' && DATA && !ATOM.on) h += kv(CO2_AVG, fmt(DATA.season[Math.floor(S.month + 0.5) % 12], 1), { wrap: true });
   if (S.tab === 'human' && id === 'atm' && DATA) h += kv('CO₂ (ppm)', fmt(yearRow(S.year).ppm, 1));
   h += kv('Flow in (GtC/yr)', fin ? fmt(fin, d) : '0') + kv('Flow out (GtC/yr)', fout ? fmt(fout, d) : '0');
   if (S.tab === 'human') h += kv('Net change (GtC/yr)', fmt(fin - fout, 1));
@@ -1392,23 +1473,26 @@ function cardHuman() {
 function renderCard() {
   const sel = S.sel, flowOn = sel.kind === 'flow' && FL[sel.id] && liveFlows().includes(FL[sel.id]), storeOn = sel.kind === 'store' && storesOn().includes(sel.id);
   let h;
-  if (S.tab === 'fast') h = ATOM.on && sel.kind === 'atom' ? cardAtom() : flowOn ? cardFlow(sel.id) : cardStore(storeOn ? sel.id : 'atm');
+  if (S.cardView === 'table') h = cardTable();
+  else if (S.tab === 'fast') h = ATOM.on && sel.kind === 'atom' ? cardAtom() : flowOn ? cardFlow(sel.id) : cardStore(storeOn ? sel.id : 'atm');
   else if (S.tab === 'slow') h = cardSlow() + (flowOn ? '<div class="cc-kv-tt-h"><b>Selected flow</b></div>' + cardFlow(sel.id) : storeOn && sel.id !== 'atm' ? '<div class="cc-kv-tt-h"><b>Selected store</b></div>' + kv('Store', STORES[sel.id].name, { long: true }) + kv('Carbon stored (GtC)', big(STORES[sel.id].C)) : '');
   else h = flowOn ? cardFlow(sel.id) : storeOn && sel.id !== 'atm' ? cardStore(sel.id) : cardHuman();
-  $('card').innerHTML = h;
+  $('card').innerHTML = h; tblPending = false;
 }
+$('cvSeg').addEventListener('click', e => { const v = e.target.dataset.cv; if (v) setCardView(v); });
+$('bCopy').addEventListener('click', tblCopy);
 
 /* ═════════ INTERACTION ═════════ */
 function hitTest(px, py) {
   fitView(SW, SH); const [x, y] = toDesign(px, py);
   // flows first (near the line or its number)
-  let best = null, bd = 9 / V.s;
+  for (const id of storesOn()) { const R = HITR.store[id]; if (R && px >= R.x && px <= R.x + R.w && py >= R.y && py <= R.y + R.h) return { kind: 'store', id }; }
+  let best = null, bd = 11 / V.s;
   for (const f of liveFlows()) {
-    const L = PATHS[f.id].lab; if (S.nums && Math.abs(x - L[0]) < 18 && Math.abs(y - L[1]) < 9) return { kind: 'flow', id: f.id };
+    const R = HITR.flow[f.id]; if (S.nums && R && px >= R.x - 2 && px <= R.x + R.w + 2 && py >= R.y - 2 && py <= R.y + R.h + 2) return { kind: 'flow', id: f.id };
     const T = pathLUT(f.id); for (const p of T.pts) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = { kind: 'flow', id: f.id }; } }
   }
   if (best) return best;
-  for (const id of storesOn()) { const L = SPOTS[id].lab; if (Math.abs(x - L[0]) < 60 && Math.abs(y - L[1]) < 10) return { kind: 'store', id }; }
   for (const id of storesOn()) if (SPOTS[id].hit(x, y)) return { kind: 'store', id };
   return null;
 }
@@ -1429,20 +1513,14 @@ cvS.addEventListener('click', e => {
   if (!h) return; if (ATOM.on && S.tab === 'fast') { ATOM.on = false; $('bAtom').textContent = 'Follow an atom'; }
   S.sel = h; S.zoom = true; renderCard();
 });
-let gDrag = false;
-function graphPick(e) { if (S.tab !== 'human' || !GL) return; const r = cvG.getBoundingClientRect(), x = e.clientX - r.left; const y = Math.round(lerp(1750, 2100, clamp((x - GL.L.x) / GL.L.w, 0, 1))); setYear(y); }
-cvG.addEventListener('pointerdown', e => { if (S.tab !== 'human') return; gDrag = true; cvG.setPointerCapture(e.pointerId); graphPick(e); });
-cvG.addEventListener('pointermove', e => { if (gDrag) graphPick(e); });
-cvG.addEventListener('pointerup', () => { gDrag = false; });
-
-function setYear(y) { S.year = clamp(Math.round(y), 1750, 2100); $('yR').value = S.year; $('yOut').textContent = S.year; setHumanFlows(); renderCard(); }
+function setYear(y) { const y0 = S.year; S.year = clamp(Math.round(y), 1750, 2100); tblYears(capturing ? S.year : y0, S.year); $('yR').value = S.year; $('yOut').textContent = S.year; setHumanFlows(); renderCard(); }
 $('yR').addEventListener('input', e => { S.hPlay = false; $('hPlay').textContent = 'Play'; setYear(+e.target.value); });
 $('hPlay').addEventListener('click', () => { S.hPlay = !S.hPlay; if (S.hPlay && S.year >= 2100) setYear(1750); $('hPlay').textContent = S.hPlay ? 'Pause' : 'Play'; });
-$('scenSeg').addEventListener('click', e => { const s = e.target.dataset.s; if (!s) return; S.scen = s; [...$('scenSeg').children].forEach(b => b.classList.toggle('is-active', b.dataset.s === s)); setHumanFlows(); renderCard(); });
-document.querySelectorAll('[data-sol]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.sol; S.sol[k] = !S.sol[k]; b.classList.toggle('is-active', S.sol[k]); setHumanFlows();
+$('scenSeg').addEventListener('click', e => { const s = e.target.dataset.s; if (!s) return; S.scen = s; [...$('scenSeg').children].forEach(b => b.classList.toggle('is-active', b.dataset.s === s)); setHumanFlows(); tblClearFuture(); renderCard(); });
+document.querySelectorAll('[data-sol]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.sol; S.sol[k] = !S.sol[k]; b.classList.toggle('is-active', S.sol[k]); setHumanFlows(); tblClearFuture();
   if (S.sol[k]) { S.solLens = k; S.sel = { kind: 'flow', id: 'hsol' }; S.zoom = true; } else if (!anySol() && S.sel.kind === 'flow' && S.sel.id === 'hsol') S.sel = { kind: 'store', id: 'atm' };
   renderCard(); }));
-function setMonth(m) { S.month = m; $('mR').value = m; $('mOut').textContent = MONTHS[Math.floor(m + 0.5) % 12]; }
+function setMonth(m) { if (!capturing) tblMonth(m); if (Math.floor(m + 0.5) !== Math.floor(S.month + 0.5)) tblPending = true; S.month = m; $('mR').value = m; $('mOut').textContent = MONTHS[Math.floor(m + 0.5) % 12]; }
 $('mR').addEventListener('input', e => { S.mPlay = false; $('mPlay').textContent = 'Play'; setMonth(+e.target.value); });
 $('mPlay').addEventListener('click', () => { S.mPlay = !S.mPlay; $('mPlay').textContent = S.mPlay ? 'Pause' : 'Play'; });
 $('bAtom').addEventListener('click', () => { if (ATOM.on && !ATOM.done) { ATOM.on = false; $('bAtom').textContent = 'Follow an atom'; S.sel = { kind: 'store', id: 'atm' }; renderCard(); return; } atomStart(); $('bAtom').textContent = 'Stop'; });
@@ -1468,9 +1546,9 @@ $('tabSeg').addEventListener('click', e => { const k = e.target.dataset.tab; if 
 /* ═════════ DIRECTIONS ═════════
    Steps only: each line starts with a verb and names a control. ?guide=<id> loads guides/carbon-cycle.json. */
 const DIRS = {
-  fast: ['Click any store or arrow to see it up close and read its numbers in the card.', 'Press Follow an atom and watch where one carbon atom travels.', 'Switch to Choose to pick each next stop yourself.', 'Press Follow an atom again for a new trip.', 'Drag the Month slider or press Play.', 'Watch the forest and the chart below as the months change.'],
-  slow: ['Press Play to run three million years.', 'Drag Volcano activity up or down while it runs.', 'Press Reset, choose a Start from button, and press Play.', 'Read CO₂, temperature and the flows in the card.', 'Click any arrow or store to see it up close.'],
-  human: ['Press Play, or drag the Year slider or the chart.', 'Pick Low, Intermediate or High for the years after 2025.', 'Read where each year\'s carbon goes in the card.', 'Click any arrow or store to see it up close.', 'Click the Surface ocean label to see its chemistry.', 'Turn on one or more Solutions and compare.']
+  fast: ['Click any store or arrow to see it up close and read its numbers in the card.', 'Press Follow an atom and watch where one carbon atom travels.', 'Switch to Choose to pick each next stop yourself.', 'Press Follow an atom again for a new trip.', 'Drag the Month slider or press Play.', 'Watch the forest as the months change.', 'Open Data table to see each month fill in.'],
+  slow: ['Press Play to run three million years.', 'Drag Volcano activity up or down while it runs.', 'Press Reset, choose a Start from button, and press Play.', 'Read CO₂, temperature and the flows in the card.', 'Open Data table to see a row fill in every half million years.', 'Click any arrow or store to see it up close.'],
+  human: ['Press Play or drag the Year slider.', 'Pick Low, Intermediate or High for the years after 2025.', 'Read where each year\'s carbon goes in the card.', 'Click any arrow or store to see it up close.', 'Click the Surface ocean label to see its chemistry.', 'Turn on one or more Solutions and compare.', 'Open Data table to see a row fill in every 25 years.']
 };
 let lesson = null;
 function dirFill() { const g = lesson && (!lesson.tab || lesson.tab === S.tab) ? lesson : null; $('dirTitle').textContent = g && g.title ? g.title : 'Directions';
@@ -1492,12 +1570,13 @@ function advance(dt) {
   simT += dt;
   if (S.tab === 'fast') { if (S.mPlay) setMonth((S.month + dt * 1.1) % 12); atomStep(dt); }
   if (S.tab === 'slow' && S.slow.play) { slowAdvance(dt * SM.Tmax / 12); setSlowFlows(); if (Math.floor(simT * 5) !== Math.floor((simT - dt) * 5)) renderCard(); if (!S.slow.play) $('sPlay').textContent = 'Play'; }
-  if (S.tab === 'human' && S.hPlay) { const y = S.year + dt * 30; if (y >= 2100) { setYear(2100); S.hPlay = false; $('hPlay').textContent = 'Play'; } else { S.year = y; $('yR').value = Math.round(y); $('yOut').textContent = Math.round(y); setHumanFlows(); if (Math.floor(y) !== Math.floor(y - dt * 30)) renderCard(); } }
+  if (S.tab === 'human' && S.hPlay) { const y = S.year + dt * 30; if (y >= 2100) { setYear(2100); S.hPlay = false; $('hPlay').textContent = 'Play'; } else { tblYears(S.year, y); S.year = y; $('yR').value = Math.round(y); $('yOut').textContent = Math.round(y); setHumanFlows(); if (Math.floor(y) !== Math.floor(y - dt * 30)) renderCard(); } }
   stepParticles(dt);
+  if (tblPending) renderCard();
 }
 function frame(ts) {
   const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0.016; last = ts;
-  if (!capturing) { advance(dt); drawScene(dt); drawGraph(); }
+  if (!capturing) { advance(dt); drawScene(dt); }
   requestAnimationFrame(frame);
 }
 
@@ -1614,7 +1693,7 @@ function cardModel() {
   const walk = el => { for (const e of el.children) { if (e.hidden) continue;
     if (e.classList.contains('cc-kv')) out.push({ l: e.querySelector('.cc-kv-l').textContent, v: e.querySelector('.cc-kv-v').textContent, minor: e.classList.contains('cc-kv-minor'), long: e.classList.contains('kv-long') });
     else if (e.classList.contains('cc-kv-tt-h')) out.push({ h: e.querySelector('b').textContent, note: e.querySelector('i') ? e.querySelector('i').textContent : '' });
-    else if (e.classList.contains('cc-kv-tt')) { const n = getComputedStyle(e).gridTemplateColumns.split(' ').length, cells = [...e.children].map(d => ({ t: d.textContent, name: d.classList.contains('cc-kv-rh') || d.classList.contains('cc-kv-th'), minor: d.classList.contains('cc-kv-minor'), sw: d.querySelector('.sw') ? d.querySelector('.sw').style.background : '' })); out.push({ tt: cells, n }); }
+    else if (e.classList.contains('cc-kv-tt')) { const head = e.dataset.head === '1', n = getComputedStyle(e).gridTemplateColumns.split(' ').length, cells = [...e.children].map(d => ({ t: d.textContent, name: d.classList.contains('cc-kv-rh') || d.classList.contains('cc-kv-th'), minor: d.classList.contains('cc-kv-minor'), sw: d.querySelector('.sw') ? d.querySelector('.sw').style.background : '' })); out.push({ tt: cells, n, head }); }
     else walk(e); } };
   walk($('card')); return out;
 }
@@ -1628,8 +1707,11 @@ function drawCardCanvas(c, L) {
     if (r.tt) { const rows = r.tt.length / r.n;
       for (let i = 0; i < rows; i++) { const row = r.tt.slice(i * r.n, (i + 1) * r.n); let x = X0;
         if (row[0].sw) { c.fillStyle = row[0].sw; c.beginPath(); c.arc(x + 5, y + 13, 5, 0, 7); c.fill(); x += 16; }
-        const colW = r.n === 2 ? 90 : 74;
-        c.textAlign = 'left'; c.fillStyle = row[0].minor ? '#A6A499' : NAME; fit(row[0].t, X1 - x - (r.n - 1) * colW - 4, 16, 700, F_BODY); c.fillText(row[0].t, x, y + 13);
+        const colW = r.head ? (r.n === 2 ? 170 : r.n === 3 ? 92 : 76) : r.n === 2 ? 90 : 74;
+        if (r.head && i === 0) { c.font = '700 14px ' + F_BODY; const W0 = X1 - x - (r.n - 1) * colW - 4, ls = row.map((cell, k) => wrapText(c, cell.t, k ? colW - 8 : W0)), nl = Math.max(...ls.map(a => a.length)); c.fillStyle = NAME;
+          ls.forEach((a, k) => { c.textAlign = k ? 'right' : 'left'; const xx = k ? X1 - (r.n - 1 - k) * colW : x; a.forEach((t, j) => c.fillText(t, xx, y + 11 + (nl - a.length + j) * 16)); });
+          y += nl * 16 + 8; rule(); continue; }
+        c.textAlign = 'left'; c.fillStyle = row[0].minor ? '#A6A499' : r.head ? NUM : NAME; fit(row[0].t, X1 - x - (r.n - 1) * colW - 4, 16, 700, r.head ? F_MONO : F_BODY); c.fillText(row[0].t, x, y + 13);
         for (let k = 1; k < r.n; k++) { const cell = row[k], xr = X1 - (r.n - 1 - k) * colW; c.textAlign = 'right'; c.fillStyle = cell.name ? NAME : cell.minor ? '#A6A499' : NUM; fit(cell.t, colW - 6, 16, 700, cell.name ? F_BODY : F_MONO); c.fillText(cell.t, xr, y + 13); }
         y += 25; rule(); if (y > L.y + L.h - 20) break; }
       y += 2; continue; }
@@ -1639,23 +1721,21 @@ function drawCardCanvas(c, L) {
   }
   c.textBaseline = 'alphabetic';
 }
-let offS = null, offG = null;
+let offS = null;
 function renderStage(Lr, s) {
-  if (!offS) { offS = document.createElement('canvas'); offG = document.createElement('canvas'); }
-  const hS = Math.round(Lr.h * 0.68), hG = Lr.h - hS, sz = (cv, w, h) => { if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } };
-  sz(offS, Math.round(Lr.w * s), Math.round(hS * s)); sz(offG, Math.round(Lr.w * s), Math.round(hG * s));
-  const keep = [cx, gx, SW, SH, GW, GH, dpr, bgCache, GL];
-  cx = offS.getContext('2d'); gx = offG.getContext('2d'); SW = GW = Lr.w; SH = hS; GH = hG; dpr = s; bgCache = {};
-  try { drawScene(0); drawGraph(); } finally { [cx, gx, SW, SH, GW, GH, dpr, bgCache, GL] = keep; }
-  return hS;
+  if (!offS) offS = document.createElement('canvas');
+  const w = Math.round(Lr.w * s), h = Math.round(Lr.h * s); if (offS.width !== w || offS.height !== h) { offS.width = w; offS.height = h; }
+  const keep = [cx, SW, SH, dpr, bgCache];
+  cx = offS.getContext('2d'); SW = Lr.w; SH = Lr.h; dpr = s; bgCache = {};
+  try { drawScene(0); } finally { [cx, SW, SH, dpr, bgCache] = keep; }
 }
 function compose(oc, s, what) {
   oc.setTransform(s, 0, 0, s, 0, 0); oc.fillStyle = '#1E2320'; oc.fillRect(0, 0, EXW, EXH); oc.fillStyle = '#3CA3AE'; oc.fillRect(0, 0, EXW, 3);
   oc.textAlign = 'left'; oc.textBaseline = 'alphabetic'; oc.fillStyle = '#E8E4D9'; oc.font = '700 26px ' + F_DISP; oc.fillText('The Carbon Cycle', 16, 38);
   oc.fillStyle = '#A6A499'; oc.font = '500 15px ' + F_BODY; oc.fillText(stampLine(), 16, 62);
   oc.textAlign = 'right'; oc.fillStyle = '#948F82'; oc.font = '700 13px ' + F_MONO; oc.fillText('contextclimate.io', EXW - 16, 38);
-  const Lr = what === 'stage' ? EXSOLO : EXS, hS = renderStage(Lr, s);
-  oc.save(); rr(oc, Lr.x, Lr.y, Lr.w, Lr.h, 6); oc.clip(); oc.drawImage(offS, Lr.x, Lr.y, Lr.w, hS); oc.drawImage(offG, Lr.x, Lr.y + hS, Lr.w, Lr.h - hS); oc.restore();
+  const Lr = what === 'stage' ? EXSOLO : EXS; renderStage(Lr, s);
+  oc.save(); rr(oc, Lr.x, Lr.y, Lr.w, Lr.h, 6); oc.clip(); oc.drawImage(offS, Lr.x, Lr.y, Lr.w, Lr.h); oc.restore();
   if (what !== 'stage') drawCardCanvas(oc, EXC);
   oc.textAlign = 'left'; oc.fillStyle = '#948F82'; oc.font = '400 12px ' + F_BODY; oc.fillText(CREDIT[S.tab], 16, EXH - 10);
   oc.fillStyle = '#3CA3AE'; oc.fillRect(0, EXH - 2, EXW, 2);
@@ -1664,8 +1744,8 @@ const slug = () => 'carbon-cycle_' + (S.tab === 'fast' ? (ATOM.on ? 'atom' : 'fa
 function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 let xSaved = null;
 function beginCapture() { capturing = true; document.body.classList.add('capturing'); $('xbtn').disabled = true;
-  xSaved = { month: S.month, year: S.year, slow: JSON.stringify({ t: S.slow.t, I: S.slow.I, hist: S.slow.hist, play: S.slow.play }), parts: parts.slice(), simT, mPlay: S.mPlay, hPlay: S.hPlay }; S.mPlay = S.hPlay = false; S.slow.play = false; }
-function endCapture(msg) { setMonth(xSaved.month); setYear(xSaved.year); const z = JSON.parse(xSaved.slow); Object.assign(S.slow, z); parts = xSaved.parts; simT = xSaved.simT;
+  xSaved = { month: S.month, year: S.year, slow: JSON.stringify({ t: S.slow.t, I: S.slow.I, hist: S.slow.hist, play: S.slow.play }), parts: parts.slice(), simT, mPlay: S.mPlay, hPlay: S.hPlay, tbl: JSON.stringify(TBL) }; S.mPlay = S.hPlay = false; S.slow.play = false; }
+function endCapture(msg) { setMonth(xSaved.month); setYear(xSaved.year); const z = JSON.parse(xSaved.slow); Object.assign(S.slow, z); parts = xSaved.parts; simT = xSaved.simT; Object.assign(TBL, JSON.parse(xSaved.tbl));
   setSlowFlows(); renderCard(); capturing = false; document.body.classList.remove('capturing'); $('xbtn').disabled = false; xStat.textContent = msg || '';
   $('mPlay').textContent = 'Play'; $('hPlay').textContent = 'Play'; $('sPlay').textContent = 'Play'; }
 function exportPNG(what) {
@@ -1759,7 +1839,7 @@ async function exportLensGIF() {       // one 6-second loop of the close-up
 }
 const xbtn = $('xbtn'), xmenu = $('xmenu');
 function buildExportMenu() { const an = S.tab === 'fast' ? (ATOM.on ? 'One atom\'s trip' : 'A year of seasons') : S.tab === 'slow' ? 'Three million years' : '1750 to 2100';
-  xmenu.innerHTML = `<button data-x="whole">PNG &middot; Whole tool <span>2560&times;1440</span></button><button data-x="stage">PNG &middot; Scene and chart <span>2560&times;1440</span></button><button data-x="card">PNG &middot; Readout card <span>960&times;1958</span></button>${lensTarget() ? '<button data-x="lens">PNG &middot; Close-up <span>1600&times;1800</span></button>' : ''}<hr>${lensTarget() ? '<button data-x="lensgif">GIF &middot; Close-up <span>480&times;540</span></button>' : ''}<button data-x="gif">GIF &middot; ${an} <span>960&times;540</span></button><button data-x="mp4">MP4 &middot; ${an} <span>1920&times;1080</span></button>`;
+  xmenu.innerHTML = `<button data-x="whole">PNG &middot; Whole tool <span>2560&times;1440</span></button><button data-x="stage">PNG &middot; Scene <span>2560&times;1440</span></button><button data-x="card">PNG &middot; Readout card <span>960&times;1958</span></button>${lensTarget() ? '<button data-x="lens">PNG &middot; Close-up <span>1600&times;1800</span></button>' : ''}<hr>${lensTarget() ? '<button data-x="lensgif">GIF &middot; Close-up <span>480&times;540</span></button>' : ''}<button data-x="gif">GIF &middot; ${an} <span>960&times;540</span></button><button data-x="mp4">MP4 &middot; ${an} <span>1920&times;1080</span></button>`;
   xmenu.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => { setMenu(false); const x = b.dataset.x; if (x === 'gif') exportGIF(); else if (x === 'mp4') exportMP4(); else if (x === 'lens') exportLensPNG(); else if (x === 'lensgif') exportLensGIF(); else exportPNG(x); })); }
 function setMenu(open) { if (open) buildExportMenu(); xmenu.classList.toggle('open', open); xbtn.setAttribute('aria-expanded', open); }
 xbtn.addEventListener('click', e => { e.stopPropagation(); setMenu(!xmenu.classList.contains('open')); });
@@ -1771,13 +1851,14 @@ slowReset(); setSlowFlows();
 if (Q.get('m') != null) setMonth(clamp(+Q.get('m'), 0, 11)); else setMonth(6);
 if (S.atomMode === 'choose') [...$('atomSeg').children].forEach(b => b.classList.toggle('is-active', b.dataset.am === 'choose'));
 if (Q.get('nums') === '0') { S.nums = false; for (const k of ['tNums', 'tNums2', 'tNums3']) $(k).classList.remove('is-active'); }
-sizeCanvases();
+liveCx = cx; sizeCanvases();
+if (S.cardView === 'table') setCardView('table');
 let rt = 0; if (window.ResizeObserver) new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(sizeCanvases, 60); }).observe($('stage')); else window.addEventListener('resize', sizeCanvases);
 fetch('data/carbon-cycle.json', { cache: 'default' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
   DATA = d;
   if (Q.get('sc') && DATA.scen[Q.get('sc')]) { S.scen = Q.get('sc'); [...$('scenSeg').children].forEach(b => b.classList.toggle('is-active', b.dataset.s === S.scen)); }
   for (const k of (Q.get('sol') || '').split(',')) if (SOLS[k]) { S.sol[k] = true; document.querySelector(`[data-sol="${k}"]`).classList.add('is-active'); }
-  setYear(Q.get('y') ? +Q.get('y') : DATA.histEnd); renderCard();
+  S.year = Q.get('y') ? +Q.get('y') : DATA.histEnd; setYear(S.year); renderCard();
 }).catch(() => { dataErr = true; renderCard(); });
 const tab0 = Q.get('tab'); if (tab0 === 'slow' || tab0 === 'human') setTab(tab0); else renderCard();
 if (Q.get('preset') && PRESETS[Q.get('preset')]) setPreset(Q.get('preset'));
@@ -1787,7 +1868,8 @@ function renderThumb(c) {     // the scene alone into a given canvas at 2× (thu
   const keep = [cx, SW, SH, dpr, bgCache]; cx = c.getContext('2d'); SW = c.width / 2; SH = c.height / 2; dpr = 2; bgCache = {};
   try { drawScene(0); } finally { [cx, SW, SH, dpr, bgCache] = keep; } return c.toDataURL('image/png');
 }
-window.__cc = { renderThumb, S, ATOM, FLOWS, STORES, slowAdvance, slowReset, slowNow, yearRow, oceanChem, solEffect, irf, setTab, setYear, setMonth, atomStart, exp: { exportPNG, exportGIF, exportMP4, exportLensPNG, exportLensGIF, compose, composeLens, cardModel }, lens: { target: lensTarget, layout: lensLayout, info: lensInfo, disc: drawLensDisc, LINFO, SINFO, SOLINFO, setT: t => { LT = t; } }, atomChoose, data: () => DATA, capturing: () => capturing, advance };
+window.__hitr = () => HITR;
+window.__cc = { renderThumb, TBL, tblModel, tblText, setCardView, S, ATOM, FLOWS, STORES, slowAdvance, slowReset, slowNow, yearRow, oceanChem, solEffect, irf, setTab, setYear, setMonth, atomStart, exp: { exportPNG, exportGIF, exportMP4, exportLensPNG, exportLensGIF, compose, composeLens, cardModel }, lens: { target: lensTarget, layout: lensLayout, info: lensInfo, disc: drawLensDisc, LINFO, SINFO, SOLINFO, setT: t => { LT = t; } }, atomChoose, data: () => DATA, capturing: () => capturing, advance };
 requestAnimationFrame(frame);
 </script>
 </body>
