@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>The Sun's Path — ContextClimate</title>
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="cc-print.js"></script>
 <style>
   /* Sun-gold is the content color for the Sun and its path; teal marks the date and latitude controls. */
   :root{ --tool-accent:#F5A340; --teal:#3CA3AE; --teal-dim:rgba(60,163,174,0.16); --gold-dim:rgba(245,163,64,0.16); }
@@ -1584,6 +1585,37 @@ document.addEventListener('click',e=>{ if(!xmenu.contains(e.target)) setMenu(fal
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') setMenu(false); });
 xmenu.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{ setMenu(false); const x=b.dataset.x;
   if(x==='gif') exportGIF(); else if(x==='mp4') exportMP4(); else exportPNG(x); }));
+
+// ══════════════ BLACK & WHITE PDF (shared cc-print.js) ══════════════
+// A sky dome for the current latitude, drawn from the dome's current camera, with a table for the four snap dates.
+// The teacher copy adds the three paths, their sunrise, noon and sunset points, and the table values.
+const CP=window.CCPrint;
+const PDF_DATES=[[80,'Mar 21'],[172,'Jun 21'],[266,'Sep 23'],[355,'Dec 21']];
+function pdfRow(N){ const dec=declination(N), dl=daylightHours(LAT,dec), na=noonAltitude(LAT,dec), ra=sunriseAzimuth(LAT,dec), polar=dl<=0.05||dl>=23.95;
+  return [polar?'—':compass16(ra)+' '+Math.round(ra)+'°', polar?'—':fmtTime((12-dl/2)*60), (na<0?MINUS:'')+Math.abs(na).toFixed(1),
+    polar?'—':compass16(360-ra)+' '+Math.round(360-ra)+'°', polar?'—':fmtTime((12+dl/2)*60), dl<=0.05?'0h 00m':dl>=23.95?'24h 00m':fmtHM(dl)]; }
+function pdfDome(d,teacher){ const W=792,H=612;
+  CP.page(d,W,H,{title:'The Sun’s path · sky dome', sub:placeLabel()+(teacher?' · filled in':''), teacher, src:'Spencer (1971) declination · Sun’s center at the horizon. ContextClimate · The Sun’s Path.'});
+  const F={x:150,y:82,w:492,h:318}, D=CP.dome(d,F,{az:VIEW.az,el:VIEW.el});
+  CP.text(d,'Tick marks: every 10° around the horizon and up the north–south arc',F.x+F.w/2,F.y+F.h+8,{s:8,c:CP.S,a:'center'});
+  if(teacher){ const sets=[[172,'Jun 21',[],2],[80,'Mar 21 · Sep 23',[7,3.5],1.6],[355,'Dec 21',[1.8,2.8],1.8]];
+    for(const [N,name,dash,w] of sets){ const dec=declination(N), runs=dayPath(dec); if(!runs.length) continue;
+      for(const r of runs){ const pts=(r.closed?r.concat([r[0]]):r).map(D.P); CP.line(d,pts,{w,dash});
+        if(!r.closed) for(const v of [r[0],r[r.length-1]]){ const q=D.P(v); d.setFillColor('#ffffff'); CP.pen(d,{w:0.9,c:CP.K}); d.circle(q[0],q[1],3,'FD'); } }
+      const na=noonAltitude(LAT,dec); if(na<=0) continue;
+      const q=D.P(D.vec(na,noonAz(LAT,dec))); d.setFillColor(CP.K); d.circle(q[0],q[1],2.6,'F'); CP.knock(d,name,q[0],q[1]-7,{s:8.5,b:true,a:'center'}); }
+    let x=F.x+F.w+8; const y0=F.y+40; CP.text(d,'Sun’s path',x,y0,{s:8.5,b:true});
+    sets.forEach(([N,name,dash,w],i)=>{ const y=y0+16+i*15; CP.line(d,[[x,y-3],[x+28,y-3]],{w,dash}); CP.text(d,name,x+33,y,{s:8.5}); });
+    const y1=y0+16+3*15+4; d.setFillColor('#ffffff'); CP.pen(d,{w:0.9,c:CP.K}); d.circle(x+14,y1-3,3,'FD'); CP.text(d,'Sunrise, sunset',x+33,y1,{s:8.5});
+    d.setFillColor(CP.K); d.circle(x+14,y1+12,2.6,'F'); CP.text(d,'Solar noon',x+33,y1+15,{s:8.5}); }
+  const rows=PDF_DATES.map(([N,nm])=>[nm].concat(teacher?pdfRow(N):['','','','','','']));
+  const cw=[76,104,104,116,104,104,104], gx=(W-cw.reduce((a,v)=>a+v,0))/2;
+  CP.grid(d,gx,418,cw,24,['Date','Sunrise direction','Sunrise time (solar)','Noon Sun’s altitude (°)','Sunset direction','Sunset time (solar)','Daylight'],rows,{hh:26,hs:8.4,ns:10,vs:10.5});
+}
+async function pdfBuild(o){ const d=CP.doc('l'); pdfDome(d,o.teacher); return d; }
+const printUI=CP.mount({ before:xbtn.parentNode, status:expStatus, teacher:true, pages:[{id:'dome',label:'Sky dome and table',checked:true}],
+  filename:()=>'the-suns-path_'+fmtLat(LAT).replace('°','').replace('.','-'), build:async o=>pdfBuild(o), onStart:stopPlay });
+window.__sp={ pdfBuild, setLat:v=>setLat(v), setView:(az,el)=>{ VIEW.az=az; VIEW.el=el; }, state:()=>({LAT,dayOfYear,timeMin,VIEW}) };
 
 // ── per-mode starting state: By hour = today at sunrise; By day = Jan 1 at sunrise ──
 function todayIndex(){ const t=new Date(); return Math.min(365,dayIndex(new Date(Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())))); }

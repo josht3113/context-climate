@@ -7,7 +7,7 @@
  * CCPrint.ready()          loads jsPDF and the embedded fonts (mount calls it for you)
  * CCPrint.doc(orient)      new letter-size jsPDF document in points, fonts registered
  * Drawing helpers: page, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside,
- *   hatch, shape, legend, table, kv, geoBase, fit, axes, line.  Colors: CCPrint.K / S / M / L.
+ *   hatch, shape, legend, table, grid, kv, geoBase, fit, axes, line, dome.  Colors: CCPrint.K / S / M / L.
  * jsPDF is served from vendor/ (self-hosted so school filters that block CDNs don't break printing);
  * the jsDelivr copy is only a fallback.
  */
@@ -128,6 +128,43 @@ function axes(d,F,o){ const ax=o.x, ay=o.y, X=v=>F.x+(v-ax.min)/(ax.max-ax.min)*
 /* polyline through page points with a pen {w,c,dash} */
 function line(d,pts,o){ if(pts.length<2) return; pen(d,Object.assign({w:1,c:K},o||{})); pts.forEach((q,i)=>i?d.lineTo(q[0],q[1]):d.moveTo(q[0],q[1])); d.stroke(); d.setLineDashPattern([],0); }
 
+/* ── ruled table to write in: wrapped, centered headers; first o.names columns are names (left), the rest values (right) ──
+ * grid(d, x, y, cw:[col widths], rh, head, rows, {hh, hs, ns, vs, names}) → y of its bottom */
+function grid(d,x,y,cw,rh,head,rows,o){ o=o||{}; const hh=o.hh||30, w=cw.reduce((a,v)=>a+v,0), cx=[x]; cw.forEach(v=>cx.push(cx[cx.length-1]+v));
+  head.forEach((h,i)=>{ d.setFont('PublicSans','bold'); d.setFontSize(o.hs||7.6); const ls=d.splitTextToSize(String(h),cw[i]-6);
+    ls.forEach((l,k)=>text(d,l,(cx[i]+cx[i+1])/2,y+hh-5-(ls.length-1-k)*9,{s:o.hs||7.6,b:true,a:'center'})); });
+  pen(d,{w:0.35,c:M}); for(let i=1;i<rows.length;i++){ d.moveTo(x,y+hh+i*rh); d.lineTo(x+w,y+hh+i*rh); }
+  cx.slice(1,-1).forEach(v=>{ d.moveTo(v,y+hh); d.lineTo(v,y+hh+rows.length*rh); }); d.stroke();
+  pen(d,{w:0.8,c:K}); d.rect(x,y+hh,w,rows.length*rh,'S');
+  rows.forEach((r,i)=>r.forEach((t,k)=>{ if(t===''||t==null) return; const yy=y+hh+i*rh+rh/2+3;
+    if(k<(o.names!=null?o.names:1)) text(d,t,cx[k]+5,yy,{s:o.ns||8.6,b:true}); else text(d,t,cx[k+1]-7,yy,{f:'CourierPrime',b:true,s:o.vs||9.5,a:'right'}); }));
+  return y+hh+rows.length*rh; }
+
+/* ── sky dome: the observer's sky as a hemisphere seen from outside (x east, y north, z up) ──
+ * dome(d, F, {az, el, ticks}) draws the outline, horizon (far half dashed), meridian, compass points, zenith and observer,
+ *   with 10° ticks along the horizon and the meridian unless ticks:false.
+ * az = direction the camera looks, el = how far it looks down (degrees).
+ * Returns {K, cx, cy, vec(alt,az), P(v)→[x,y], far(v)}: P maps a unit vector to page points, far = on the side away from the camera. */
+function dome(d,F,o){ o=o||{}; const R=Math.PI/180, e=Math.max(6,Math.min(60,o.el==null?16:o.el))*R, a=(o.az==null?307:o.az)*R;
+  const FV=[Math.cos(e)*Math.sin(a),Math.cos(e)*Math.cos(a),-Math.sin(e)], RV=[Math.cos(a),-Math.sin(a),0],
+    UV=[RV[1]*FV[2]-RV[2]*FV[1],RV[2]*FV[0]-RV[0]*FV[2],RV[0]*FV[1]-RV[1]*FV[0]], dt=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+  const Rk=Math.min((F.w/2-30)/1.12,(F.h-44)/(1+Math.sin(e)*1.14)), cx=F.x+F.w/2, cy=F.y+F.h-22-Rk*Math.sin(e)*1.14;
+  const vec=(alt,az)=>{ const h=alt*R, A=az*R; return [Math.cos(h)*Math.sin(A),Math.cos(h)*Math.cos(A),Math.sin(h)]; };
+  const P=v=>[cx+Rk*dt(v,RV),cy-Rk*dt(v,UV)], far=v=>dt(v,FV)>0, sc=(v,k)=>[v[0]*k,v[1]*k,v[2]*k];
+  const arc=[]; for(let t=180;t>=0;t-=2) arc.push([cx+Rk*Math.cos(t*R),cy-Rk*Math.sin(t*R)]);
+  const front=[], back=[]; for(let t=0;t<=180;t+=2){ front.push([cx+Rk*Math.cos(t*R),cy+Rk*Math.sin(e)*Math.sin(t*R)]); back.push([cx+Rk*Math.cos(t*R),cy-Rk*Math.sin(e)*Math.sin(t*R)]); }
+  line(d,back,{w:0.8,dash:[4,3]}); line(d,arc,{w:1.4}); line(d,front,{w:1.4});
+  const mer=[]; for(let t=0;t<=180;t+=3) mer.push(P([0,Math.cos(t*R),Math.sin(t*R)])); line(d,mer,{w:0.5,c:S});
+  if(o.ticks!==false){ pen(d,{w:0.5,c:K});
+    for(let z=0;z<360;z+=10){ const p=P(vec(0,z)), q=P(sc(vec(0,z),z%90===0?1.07:1.04)); d.moveTo(p[0],p[1]); d.lineTo(q[0],q[1]); }
+    for(const z of [0,180]) for(let h=10;h<90;h+=10){ const v=vec(h,z), k=h%30===0?0.03:0.018, p=P([v[0]-k,v[1],v[2]]), q=P([v[0]+k,v[1],v[2]]); d.moveTo(p[0],p[1]); d.lineTo(q[0],q[1]); }
+    d.stroke(); }
+  for(let z=0;z<360;z+=45){ const big=z%90===0, p=P(sc(vec(0,z),big?1.13:1.1)); knock(d,['N','NE','E','SE','S','SW','W','NW'][z/45],p[0],p[1]+(big?4:3),{f:'CourierPrime',b:true,s:big?12:8.5,c:big?K:S,a:'center'}); }
+  const zp=P([0,0,1]); pen(d,{w:0.9,c:K}); d.moveTo(zp[0]-4,zp[1]); d.lineTo(zp[0]+4,zp[1]); d.moveTo(zp[0],zp[1]-4); d.lineTo(zp[0],zp[1]+4); d.stroke();
+  text(d,'Zenith',zp[0],cy-Rk-6,{s:8.5,b:true,a:'center'});
+  d.setFillColor(K); d.circle(cx,cy,2.2,'F'); knock(d,'Observer',cx,cy+12,{s:8,b:true,a:'center'});
+  return {K:Rk,cx,cy,vec,P,far}; }
+
 /* ── header button + options panel ──
  * mount({ before: element the button goes in front of, status: element for messages,
  *   pages:[{id,label,checked,show:()=>bool}], toggles:[{id,label,checked,show:()=>bool}], teacher:true|false,
@@ -166,5 +203,5 @@ function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==
 let lastBlob=null;
 function save(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
 
-window.CCPrint={K,S,M,L, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, axes, line, mount, save, get lastBlob(){ return lastBlob; }};
+window.CCPrint={K,S,M,L, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, axes, line, grid, dome, mount, save, get lastBlob(){ return lastBlob; }};
 })();
