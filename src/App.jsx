@@ -1,4 +1,4 @@
-import { HashRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import Header                      from './components/Header'
 import Landing                     from './pages/Landing'
 import WeatherAndClimate           from './pages/WeatherAndClimate'
@@ -32,6 +32,7 @@ import SunspotButterflyDiagram      from './pages/SunspotButterflyDiagram'
 import SolarOutput                  from './pages/SolarOutput'
 import Igneous                     from './pages/Igneous'
 import ScrollToTop                 from './components/ScrollToTop'
+import RouteMeta                   from './components/RouteMeta'
 import EarthAndSpace               from './pages/EarthAndSpace'
 import Teachers                    from './pages/Teachers'
 import Links                       from './pages/Links'
@@ -183,8 +184,11 @@ function handleContactClick(e) {
 }
 
 // ── App shell ─────────────────────────────────────────
-// HashRouter is used so that GitHub Pages works correctly
-// with client-side routing (no server config needed).
+// BrowserRouter gives every page a plain address (/record-watch). GitHub Pages
+// has no server-side routing, so scripts/postbuild.mjs writes one HTML file per
+// route after the build; without that file a page would 404 on a direct visit.
+// Old /#/route links are sent to the plain address by the script at the top of
+// index.html.
 // To add a new page:
 //   1. Create src/pages/YourPage.jsx
 //   2. Import it here
@@ -193,8 +197,9 @@ function handleContactClick(e) {
 
 export default function App() {
   return (
-   <HashRouter>
+   <BrowserRouter>
   <ScrollToTop />
+  <RouteMeta />
   <Header />
       {/* NOTE: overflowX was previously set inline here (`overflow-x: hidden`)
           to prevent horizontal scrollbars from wide page content. That's been
@@ -387,6 +392,7 @@ export default function App() {
           <Route path="/earthandspace/mineral-properties-lab"      element={<MineralPropertiesLab />}       />
           <Route path="/earthandspace/contrails"                   element={<Contrails />}                  />
           <Route path="/earthandspace/vocab"                       element={<Vocab />}                    />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
       <footer style={{
@@ -455,6 +461,6 @@ export default function App() {
           </a>
         </div>
       </footer>
-    </HashRouter>
+    </BrowserRouter>
   )
 }

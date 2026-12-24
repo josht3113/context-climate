@@ -1,7 +1,7 @@
 import { useLocation } from 'react-router-dom'
 
 export default function CoreFurnace() {
-  // the tool keeps its state in #s=…, which the HashRouter URL can't carry, so links send ?s=… instead
+  // the tool keeps its state in #s=…, so page links send ?s=… instead
   const q = new URLSearchParams(useLocation().search)
   const s = q.get('s')
   const lab = q.get('lab') === '1'

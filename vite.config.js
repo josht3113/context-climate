@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { toolRenamePlugin } from './scripts/clean-urls.mjs'
 
 // ── Build stamp ───────────────────────────────────────────────────────────────
 // Feeds the "Updated <Mon> <Year>" half of the hero's tool-count tag. Evaluated
@@ -23,7 +24,7 @@ const BUILD_DATE = new Intl.DateTimeFormat('en-US', {
 }).format(new Date())
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), toolRenamePlugin()],
   // This must match your GitHub repo name exactly
   base: '/',
   define: {

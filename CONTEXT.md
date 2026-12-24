@@ -19,7 +19,7 @@ A personal weather and climate data visualization site built by Josh Timlin (jos
 
 ## Stack
 - Vite + React
-- React Router (HashRouter — required for GitHub Pages)
+- React Router (BrowserRouter, plain addresses like /record-watch; scripts/postbuild.mjs writes one HTML file per route so GitHub Pages can serve them)
 - CSS Modules for component styles
 - Google Fonts: Barlow Condensed (display), Barlow (body), IBM Plex Mono (data/labels)
 - No component library — everything custom
@@ -92,7 +92,7 @@ CNAME                      # contextclimate.io
 - `.io` domain over `.com` (taken) or `.net`
 - Bracket mark for header logo; heatmap grid reserved for favicon
 - Dark theme chosen and locked in
-- HashRouter used (not BrowserRouter) — GitHub Pages doesn't support server-side routing
+- BrowserRouter with a post-build step (scripts/postbuild.mjs): per-route HTML, link-preview images in dist/og/, sitemap.xml, 404.html. Tool files that share a name with a route are renamed to <name>.tool.html in dist/ only. Old /#/route links redirect via the script at the top of index.html
 - No component library — keeping it lean and custom
 - Geo badge on right side of nav (Variation 2 from header mockup session)
 - Teaching content (joshtimlin.com) kept fully separate from this site
