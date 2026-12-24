@@ -132,6 +132,7 @@ import HubblesLawExplorer          from './pages/HubblesLawExplorer'
 import MoonPhaseSimulator          from './pages/MoonPhaseSimulator'
 import EclipseExplorer             from './pages/EclipseExplorer'
 import TrackingTheMoon             from './pages/TrackingTheMoon'
+import FullMoonAltitudes           from './pages/FullMoonAltitudes'
 import TemperatureClimatology      from './pages/TemperatureClimatology'
 import DewpointClimatology         from './pages/DewpointClimatology'
 import TornadoTrackExplorer        from './pages/TornadoTrackExplorer'
@@ -326,6 +327,7 @@ export default function App() {
           <Route path="/earthandspace/moon-phase-simulator"        element={<MoonPhaseSimulator />}        />
           <Route path="/earthandspace/eclipse-explorer"            element={<EclipseExplorer />}           />
           <Route path="/earthandspace/tracking-the-moon"           element={<TrackingTheMoon />}           />
+          <Route path="/earthandspace/full-moon-altitudes"         element={<FullMoonAltitudes />}         />
           <Route path="/earthandspace/suns-path"                   element={<SunsPath />}                  />
           <Route path="/earthandspace/sun-calendar"                element={<SunCalendar />}               />
           <Route path="/earthandspace/sun-position"                element={<SunPosition />}               />
