@@ -6,7 +6,7 @@
  * CCLesson.build(lesson, { sections:[ids], teacher:bool, answers:{...}, images:{id:{data,w,h}} }) → jsPDF document
  * CCLesson.loadImages(lesson) → images map for build(); a picture that is not on the server prints as a labeled frame
  *
- * A lesson is { title, course, imgDir, sections:[{ id, label, head, blocks:[...] }] }.
+ * A lesson is { title, course, imgDir, figures:{ id: (d, P, x, y, w, h) => draws in that box }, sections:[{ id, label, blocks:[...] }] }.
  * Block types (t): day, ask, part, sub, p, step, bul, q, blanks, tbl, given, check, choices, circle,
  *   img, beakers, graph, cq, guide, sp.   In text, **bold** marks bold.
  * Teacher copy: tbl / blanks / check / choices / circle take their values from answers[blk.ans] when
@@ -106,11 +106,14 @@ B.circle = (d, b, w, ctx) => { const key = ctx.teacher ? b.key : null, rh = 21;
     [r.a, 'OR', r.b].forEach((t, k) => { const bold = k === 1, tw = P.textW(d, t, { s: BODY, b: bold }); P.text(d, t, cx, yb, { s: BODY, b: bold });
       if (key && k !== 1 && key[i] === (k === 0 ? 'a' : 'b')) { P.pen(d, { w: 1, c: K }); d.ellipse(cx + tw / 2, yb - 3.4, tw / 2 + 8, 9, 'S'); } cx += tw + 18; }); }); } }; };
 
-/* picture carried over from the original activity; a labeled frame when the file is not there */
-B.img = (d, b, w, ctx) => { const cells = (b.ids || [b.id]).map((id, i) => ({ id, cap: (b.caps || [b.cap])[i], im: ctx.images[id] })), gap = 12, cw = (Math.min(w, b.w || w) - gap * (cells.length - 1)) / cells.length, bh = b.h || 150;
-  return { h: bh + 12, draw(x, y) { const x0 = x + (w - (cw * cells.length + gap * (cells.length - 1))) / 2; cells.forEach((c, i) => { const cx = x0 + i * (cw + gap);
-    if (c.im) { const a = c.im.w / c.im.h; let iw = cw, ih = cw / a; if (ih > bh) { ih = bh; iw = bh * a; } d.addImage(c.im.data, c.im.fmt, cx + (cw - iw) / 2, y + (bh - ih) / 2, iw, ih, c.id, 'FAST'); }
-    else { P.pen(d, { w: 0.6, c: M, dash: [3, 3] }); d.rect(cx, y, cw, bh, 'S'); d.setLineDashPattern([], 0); const ls = wrap(d, 'Picture: ' + c.cap, cw - 24, { s: 9 }); drawLines(d, ls, cx + 12, y + bh / 2 - hLines(ls, 12) / 2, { s: 9, lead: 12, c: S }); } }); } }; };
+/* picture: a figure drawn by the lesson (lesson.figures[id]), an image file, or a labeled frame when neither is there */
+B.img = (d, b, w, ctx) => { const cells = (b.ids || [b.id]).map((id, i) => ({ id, cap: (b.caps || [b.cap])[i], credit: (b.credits || [b.credit])[i], im: ctx.images[id], fig: ctx.figures[id] })), gap = 12,
+    cw = (Math.min(w, b.w || w) - gap * (cells.length - 1)) / cells.length, bh = b.h || 150, cr = cells.some(c => c.credit) ? 10 : 0;
+  return { h: bh + cr + 12, draw(x, y) { const x0 = x + (w - (cw * cells.length + gap * (cells.length - 1))) / 2; cells.forEach((c, i) => { const cx = x0 + i * (cw + gap); let right = cx + cw;
+    if (c.fig) c.fig(d, P, cx, y, cw, bh);
+    else if (c.im) { const a = c.im.w / c.im.h; let iw = cw, ih = cw / a; if (ih > bh) { ih = bh; iw = bh * a; } d.addImage(c.im.data, c.im.fmt, cx + (cw - iw) / 2, y + (bh - ih) / 2, iw, ih, c.id, 'FAST'); right = cx + (cw + iw) / 2; }
+    else { P.pen(d, { w: 0.6, c: M, dash: [3, 3] }); d.rect(cx, y, cw, bh, 'S'); d.setLineDashPattern([], 0); const ls = wrap(d, 'Picture: ' + c.cap, cw - 24, { s: 9 }); drawLines(d, ls, cx + 12, y + bh / 2 - hLines(ls, 12) / 2, { s: 9, lead: 12, c: S }); }
+    if (c.credit) P.text(d, c.credit, right, y + bh + 8, { s: 6.6, c: S, a: 'right' }); }); } }; };
 
 /* three beakers to shade, with a "How full?" blank under each */
 B.beakers = (d, b, w, ctx) => { const vals = ctx.teacher && b.ans ? ctx.answers[b.ans] : null, sizes = b.sizes, bh = 118;
@@ -140,7 +143,7 @@ const FOLLOW = { img: 1, given: 1, choices: 1, check: 1, circle: 1, graph: 1, bl
 const leads = (b, next) => !!LEADS[b.t] || b.lead || (!!next && FOLLOW[next.t] && ((b.t === 'q' && !b.lines && !b.space) || b.t === 'p'));
 
 function build(lesson, o) { P = window.CCPrint; K = P.K; S = P.S; M = P.M; L = P.L; o = o || {};
-  const d = P.doc('p'), ctx = { teacher: !!o.teacher, answers: o.answers || {}, images: o.images || {} };
+  const d = P.doc('p'), ctx = { teacher: !!o.teacher, answers: o.answers || {}, images: o.images || {}, figures: lesson.figures || {} };
   const want = lesson.sections.filter(s => !o.sections || o.sections.includes(s.id));
   let pageNo = 0, y = 0, first = true;
   const furniture = (sec, opening) => { pageNo++;
@@ -160,7 +163,7 @@ function build(lesson, o) { P = window.CCPrint; K = P.K; S = P.S; M = P.M; L = P
 
 /* fetch the lesson's pictures; missing ones are simply left out */
 async function loadImages(lesson) { const out = {}, ids = [];
-  lesson.sections.forEach(s => s.blocks.forEach(b => { if (b.t === 'img') (b.ids || [b.id]).forEach(id => ids.push(id)); }));
+  lesson.sections.forEach(s => s.blocks.forEach(b => { if (b.t === 'img') (b.ids || [b.id]).forEach(id => { if (!(lesson.figures && lesson.figures[id])) ids.push(id); }); }));
   await Promise.all(ids.map(async id => { for (const ext of ['png', 'jpg']) { try { const r = await fetch((lesson.imgDir || '') + id + '.' + ext, { cache: 'no-cache' }); if (!r.ok || !/^image\//.test(r.headers.get('content-type') || '')) continue;
     const blob = await r.blob(), data = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
     const im = await new Promise((res, rej) => { const e = new Image(); e.onload = () => res(e); e.onerror = rej; e.src = data; });
