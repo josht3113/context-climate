@@ -291,6 +291,15 @@ export const ES_SECTIONS = [
             thumb:       '/thumbs/eclipse-explorer.webp',
             status:      'live',
           },
+          {
+            tags:        ['Moon Motion'],
+            title:       'Full Moon Altitudes',
+            description: 'Compare how high each real full Moon climbs with the noon Sun that same day, seen from space and from the ground at any latitude. Step through a year of full Moons, then follow each year\'s highest and lowest full Moon through the Moon\'s 18.6-year cycle.',
+            footerTags:  ['Altitude', 'Declination', 'Lunar Standstill'],
+            to:          '/earthandspace/full-moon-altitudes',
+            thumb:       '/thumbs/full-moon-altitudes.webp',
+            status:      'live',
+          },
         ],
       },
       {
