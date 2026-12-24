@@ -493,7 +493,7 @@ var CC_KEPLER = (function () {
   }
   function params() {
     const p = new URLSearchParams(location.search);
-    try { const h = window.top.location.hash || '', i = h.indexOf('?'); if (i >= 0) new URLSearchParams(h.slice(i + 1)).forEach((v, k) => { if (!p.has(k)) p.set(k, v); }); } catch (e) {}
+    try { const h = window.top.location.hash || window.top.location.search || '', i = h.indexOf('?'); if (i >= 0) new URLSearchParams(h.slice(i + 1)).forEach((v, k) => { if (!p.has(k)) p.set(k, v); }); } catch (e) {}
     return p;
   }
   // segmented control: host element with buttons carrying data-v; onPick(v)
