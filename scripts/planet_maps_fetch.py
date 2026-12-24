@@ -2,7 +2,7 @@
 """One-off fetch of global image maps for the Planet Rotation & Tilt tool.
 Downloads source mosaics (NASA / USGS / Wikimedia Commons), reduces them to
 4096-wide JPEGs in data/planet-maps/, and writes a log of what was found."""
-import json, os, subprocess, re, urllib.parse
+import json, os, subprocess, re, time, urllib.parse
 import requests
 
 OUT = 'data/planet-maps'
@@ -78,6 +78,8 @@ def run_downloads():
         if not done: log('  ** nothing worked for', key)
 
 def usgs_index():
+    return
+def _unused():
     log('== USGS planetarymaps mosaic index')
     try:
         t = requests.get('https://planetarymaps.usgs.gov/mosaic/', headers=UA, timeout=60).text
@@ -93,12 +95,14 @@ def usgs_index():
 def commons_search():
     api = 'https://commons.wikimedia.org/w/api.php'
     for q in CAND['search']:
+        time.sleep(6)
         log(f'== commons search: {q}')
         try:
             r = requests.get(api, headers=UA, timeout=60, params={
                 'action': 'query', 'format': 'json', 'generator': 'search', 'gsrsearch': q,
                 'gsrnamespace': 6, 'gsrlimit': 14, 'prop': 'imageinfo',
                 'iiprop': 'size|extmetadata', 'iiextmetadatafilter': 'LicenseShortName|Artist'}).json()
+            if 'error' in r: log('  api error', str(r['error'])[:200])
             pages = sorted(r.get('query', {}).get('pages', {}).values(), key=lambda p: p.get('index', 0))
             for p in pages:
                 ii = (p.get('imageinfo') or [{}])[0]; em = ii.get('extmetadata', {})
