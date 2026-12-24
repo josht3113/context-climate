@@ -5,11 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloud Formation Lab</title>
 <link rel="stylesheet" href="core-sample-tools.css">
+<script src="cc-print.js"></script>
+<script src="cc-lesson.js"></script>
+<script src="lessons/cloud-formation-lab.js"></script>
 <style>
 :root { --tool-accent: var(--accent-earth); }
 html, body { height: 100%; }
 body { padding: 0; overflow: hidden; min-height: 0; }
-.app { height: 100vh; display: flex; flex-direction: column; padding: 10px 12px 12px; gap: 10px; }
+.app { height: 100vh; display: flex; flex-direction: column; padding: 10px 12px 12px; gap: 10px; position: relative; }
 
 /* header */
 .top { display: flex; align-items: center; gap: 18px; min-height: 42px; }
@@ -20,7 +23,24 @@ body { padding: 0; overflow: hidden; min-height: 0; }
 .exp { display: flex; align-items: center; gap: 6px; }
 .exp .cc-btn { padding: 6px 12px; font-size: 13px; }
 .exp .cc-btn:disabled { opacity: .4; cursor: default; }
-#status { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-secondary); min-width: 0; white-space: nowrap; }
+#status { font-family: var(--font-mono); font-size: 13px; color: var(--color-text-secondary); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top .tb { padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.dir-panel { position: absolute; right: 12px; top: 58px; z-index: 20; width: min(470px, calc(100% - 24px)); max-height: calc(100% - 74px); overflow: auto;
+  background: var(--color-surface); border: 1px solid var(--color-border-hover); border-radius: var(--radius-lg); padding: 12px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+.dir-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.dir-h b { font-family: var(--font-display); font-size: 19px; color: var(--color-text-primary); }
+.dir-h .cc-btn { padding: 5px 10px; font-size: 13px; }
+.dir-panel ol { margin: 0; padding-left: 22px; }
+.dir-panel h3 { margin: 12px 0 2px; font-family: var(--font-body); font-size: 16px; font-weight: 700; color: #F2C96B; }
+.dir-panel h3:first-child { margin-top: 0; }
+.dir-panel li { font-size: 16px; line-height: 1.4; color: var(--color-text-primary); padding: 4px 0; }
+.dir-panel li::marker { font-family: var(--font-mono); font-weight: 700; color: var(--tool-accent); }
+.smp { min-width: 38px; padding: 8px 10px; font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
+.controls .gl { font-family: var(--font-mono); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-secondary); margin-right: 2px; }
+.nas .ns { display: none; }
+@media (max-width: 1500px) { .nas .nl { display: none; } .nas .ns { display: inline; }
+  .controls.psy .slider .sl .lf { display: none; } .controls.psy .slider .sl .ls { display: inline; } .controls.psy .go { min-width: 92px; padding: 9px 12px; } .controls.psy .slider { min-width: 120px; gap: 7px; } }
+.smp.is-active { background: var(--tool-accent); border-color: var(--tool-accent); color: var(--color-bg); }
 
 /* body */
 .main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; }
@@ -110,11 +130,16 @@ body { padding: 0; overflow: hidden; min-height: 0; }
     <div class="spacer"></div>
     <span id="status"></span>
     <a class="cc-btn x-link" id="adLink" target="_top" href="#">Atmospheric Density &rarr;</a>
-    <div class="exp">
+    <button class="cc-btn tb" id="bDir" aria-expanded="false">Directions</button>
+    <div class="exp" id="expBox">
       <button class="cc-btn" id="bPNG">↓ PNG</button>
       <button class="cc-btn" id="bGIF">↓ GIF</button>
       <button class="cc-btn" id="bMP4">↓ MP4</button>
     </div>
+  </div>
+  <div class="dir-panel" id="dirPanel" hidden>
+    <div class="dir-h"><b>Directions</b><button class="cc-btn" id="dirClose" aria-label="Close directions">Close</button></div>
+    <div id="dirList"></div>
   </div>
   <div class="main">
     <div class="scene">
@@ -132,7 +157,7 @@ body { padding: 0; overflow: hidden; min-height: 0; }
         </div>
         <div class="chips" id="chipsPsy">
           <div class="cc-segmented">
-            <button class="cc-segmented-btn" data-table="dp">Dewpoint</button>
+            <button class="cc-segmented-btn" data-table="dp">Dew point</button>
             <button class="cc-segmented-btn" data-table="rh">Relative Humidity</button>
           </div>
         </div>
@@ -266,7 +291,7 @@ function parcelAt(pr, z) {
   return { z, T, Td, p, w, cw, rh, vol };
 }
 
-/* ── ESSRT dewpoint and relative humidity charts ──────────────────
+/* ── dew point and relative humidity charts (2011 Reference Tables; not in the 2026 edition) ──
    rows: dry-bulb −20 … 30 °C (step 2) · columns: wet-bulb depression 0 … 15 C° */
 const ESRT_DP = [
   [-20, -33], [-18, -28], [-16, -24], [-14, -21, -36], [-12, -18, -28], [-10, -14, -22],
@@ -288,6 +313,7 @@ const ESRT_RH = [
   [100, 91, 82, 74, 66, 58, 51, 44, 36, 30, 23, 17, 11, 5], [100, 92, 83, 75, 68, 60, 53, 46, 40, 33, 27, 21, 15, 10, 4],
   [100, 92, 84, 76, 69, 62, 55, 49, 42, 36, 30, 25, 20, 14, 9, 4], [100, 92, 85, 77, 70, 64, 57, 51, 45, 39, 34, 28, 23, 18, 13, 9],
   [100, 93, 86, 78, 71, 65, 59, 53, 47, 42, 36, 31, 26, 21, 17, 12], [100, 93, 86, 79, 72, 66, 61, 55, 49, 44, 39, 34, 29, 25, 20, 16]];
+const CHART_SRC = 'Dew point and relative humidity charts: NYS Earth Science Reference Tables, 2011 edition';
 const dryRow = T => Math.round((T + 20) / 2);
 const maxDep = T => { const i = dryRow(T); return Math.min(ESRT_DP[i].length, ESRT_RH[i].length) - 1; };
 
@@ -298,6 +324,8 @@ const S = {
   psy: { T: 20, d: 9, wet: 20, phase: 'rest', m: 0, ang: 0, om: 0, target: 0, table: 'dp', lookup: false, everSpun: false },
   rise: { T0: 24, Td0: 12, z: 0, dir: 0, nuclei: true },
 };
+/* ?lesson=1 — the link printed on the lesson sheet: opens Directions, keeps the three fixed air samples, student copy only */
+const LESSON = (() => { const p = urlParams(); return p.get('lesson') === '1' || p.get('guide') === 'lesson'; })();
 let capturing = false, clock = 0, dirty = true;
 
 /* ═════════════════════════════ CAPACITY ════════════════════════════ */
@@ -511,7 +539,7 @@ function drawCapDay(c, W, H, o, L) {
   // legend
   let lx = px0 + 6; const ly = L.top + 20;
   lx += legendItem(c, lx, ly, C_TEMP, 'Air temperature') + 20;
-  lx += legendItem(c, lx, ly, C_DEW, 'Dewpoint', true) + 20;
+  lx += legendItem(c, lx, ly, C_DEW, 'Dew point', true) + 20;
   legendItem(c, lx, ly, C_RH, 'Relative humidity');
   if (o.hit) o.hit.day = { L, xH };
 }
@@ -912,7 +940,7 @@ function drawRise(c, W, H, o) {
   // legend
   const narrow = px1 - px0 < 300; let lx = narrow ? gx + 14 : px0 + 4; const ly = top + 20;
   lx += legendItem(c, lx, ly, C_TEMP, 'Dry-bulb temperature') + 18;
-  legendItem(c, lx, ly, C_DEW, narrow ? 'Dew pt.' : 'Dewpoint', true);
+  legendItem(c, lx, ly, C_DEW, narrow ? 'Dew pt.' : 'Dew point', true);
   if (o.hit) o.hit.rise = { L, px: pxp, py, r };
 }
 
@@ -950,8 +978,8 @@ function cardPsy() {
     { l: 'Dry-bulb temperature', v: String(ps.T), u: '°C' },
     { l: 'Wet-bulb temperature', v: String(Math.round(ps.wet)), u: '°C' }];
   if (ps.lookup) { const rd = psyRead(ps);
-    rows.push({ l: 'Difference', v: String(rd.d), u: 'C°' }, { l: 'Dewpoint', v: rd.ok ? String(rd.dp) : '—', u: rd.ok ? '°C' : '' }, { l: 'Relative humidity', v: rd.ok ? String(rd.rh) : '—', u: rd.ok ? '%' : '' }); }
-  return { eb: 'Sling psychrometer', rows, src: 'Dewpoint and relative humidity charts: NYS Earth Science Reference Tables.' };
+    rows.push({ l: 'Difference', v: String(rd.d), u: 'C°' }, { l: 'Dew point', v: rd.ok ? String(rd.dp) : '—', u: rd.ok ? '°C' : '' }, { l: 'Relative humidity', v: rd.ok ? String(rd.rh) : '—', u: rd.ok ? '%' : '' }); }
+  return { eb: 'Sling psychrometer', rows, src: CHART_SRC + '.' };
 }
 function cardRise() {
   const rs = S.rise, pr = profile(rs.T0, rs.Td0, rs.nuclei), st = parcelAt(pr, rs.z);
@@ -992,7 +1020,7 @@ function slider(lbl, min, max, step, val, txt, on, opts = {}) {
   return sl;
 }
 function renderControls() {
-  ctl.innerHTML = '';
+  ctl.innerHTML = ''; ctl.classList.toggle('psy', S.tab === 'psy');
   const add = el => ctl.appendChild(el), sep = () => add(mk('div', 'sep'));
   if (S.tab === 'cap') {
     const cp = S.cap;
@@ -1021,8 +1049,11 @@ function renderControls() {
     sep();
     add(slider(['Dry bulb', 'Dry'], -20, 30, 2, ps.T, ps.T + ' °C', v => { ps.T = v; ps.d = Math.min(ps.d, maxDep(v)); resetWick(ps); renderControls(); refresh(false); return v + ' °C'; }));
     const md = maxDep(ps.T);
-    add(slider(['Humidity', 'Hum.'], 0, md, 1, md - ps.d, null, v => { ps.d = md - v; resetWick(ps); syncSpin(); refresh(false); }, { lo: 'dry', hi: 'humid', off: md === 0 }));
-    const nb = mk('button', 'cc-btn go2', '<span class="lf">New air sample</span><span class="ls">New sample</span>'); nb.onclick = () => { newSample(); renderControls(); refresh(false); }; add(nb);
+    add(slider(['Humidity', 'Hum.'], 0, md, 1, md - ps.d, null, v => { ps.d = md - v; resetWick(ps); syncSpin(); syncSamples(); refresh(false); }, { lo: 'dry', hi: 'humid', off: md === 0 }));
+    sep();
+    { const grp = mk('div', 'grp'); grp.appendChild(mk('span', 'gl', 'Sample')); SAMPLES.forEach((sm, i) => { const b = mk('button', 'cc-btn smp' + (ps.T === sm.T && ps.d === sm.d ? ' is-active' : ''), String(i + 1));
+        b.setAttribute('aria-label', 'Sample ' + (i + 1)); b.onclick = () => { setSample(i); renderControls(); refresh(false); }; grp.appendChild(b); }); add(grp); }
+    if (!LESSON) { const nb = mk('button', 'cc-btn go2 nas', '<span class="nl">New air sample</span><span class="ns">New</span>'); nb.onclick = () => { newSample(); renderControls(); refresh(false); }; add(nb); }
     const lk = mk('button', 'cc-btn tgl' + (ps.lookup ? ' is-active' : ''), 'Show lookup'); lk.onclick = () => { ps.lookup = !ps.lookup; refresh(true); }; add(lk);
   } else {
     const rs = S.rise;
@@ -1035,11 +1066,15 @@ function renderControls() {
     const nb = mk('button', 'cc-btn tgl' + (rs.nuclei ? ' is-active' : ''), 'Condensation nuclei'); nb.onclick = () => { rs.nuclei = !rs.nuclei; refresh(true); }; add(nb);
   }
 }
+function syncSamples() { ctl.querySelectorAll('.smp').forEach((b, i) => b.classList.toggle('is-active', S.psy.T === SAMPLES[i].T && S.psy.d === SAMPLES[i].d)); }
 function syncPresets() { ctl.querySelectorAll('.preset').forEach(b => b.classList.toggle('is-active', !S.cap.compare && Math.abs(S.cap.T - +b.dataset.t) < 0.01)); }
 function syncPlay() { const b = document.getElementById('bPlay'); if (b) b.textContent = S.cap.playing ? '❚❚ Pause' : '▶ Play'; }
 function syncTime() { const s = document.getElementById('slTime'); if (s) { s.querySelector('input').value = S.cap.hour; s.querySelector('.sv').textContent = clock12(S.cap.hour); } }
 let lastSpinTxt = '';
 function syncSpin() { const b = document.getElementById('bSpin'); if (!b) return; const t = spinning(S.psy) ? '■ Stop' : '⟳ Spin'; if (t !== lastSpinTxt) { b.textContent = t; lastSpinTxt = t; } }
+/* lesson link: three fixed air samples, so every student reads the same thermometers */
+const SAMPLES = [{ T: 20, d: 1 }, { T: 20, d: 5 }, { T: 20, d: 9 }];
+function setSample(i) { const ps = S.psy, sm = SAMPLES[i]; ps.T = sm.T; ps.d = sm.d; resetWick(ps); }
 function newSample() {
   const ps = S.psy, r = Math.random;
   let T, d; do { T = -4 + 2 * Math.floor(r() * 18); d = Math.floor(r() * (maxDep(T) + 1)); } while ((T === ps.T && d === ps.d) || maxDep(T) < 2);
@@ -1062,7 +1097,7 @@ function placeChips(W, H) {
 }
 
 /* tabs */
-function setTab(t) { S.tab = t; S.cap.playing = false; S.rise.dir = 0; document.querySelectorAll('#tabs [data-tab]').forEach(x => x.classList.toggle('is-active', x.dataset.tab === t)); refresh(true); }
+function setTab(t) { S.tab = t; S.cap.playing = false; S.rise.dir = 0; if (!dirPanel.hidden) setTimeout(dirFill, 0); document.querySelectorAll('#tabs [data-tab]').forEach(x => x.classList.toggle('is-active', x.dataset.tab === t)); refresh(true); }
 document.querySelectorAll('#tabs [data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
 /* ═══════════════════════════ CANVAS / LOOP ═════════════════════════ */
@@ -1157,7 +1192,7 @@ function stampText() {
 }
 function footText() {
   if (S.tab === 'cap') return S.cap.view === 'day' ? 'Idealized clear, calm day · saturation over water at sea-level pressure' : 'Saturation over water at sea-level pressure (Bolton 1980)';
-  if (S.tab === 'psy') return 'Dewpoint and relative humidity charts: NYS Earth Science Reference Tables';
+  if (S.tab === 'psy') return CHART_SRC;
   return 'Dry rate 9.8 °C per km · saturated rate from parcel temperature and pressure · standard atmosphere · parcel expansion exaggerated';
 }
 function drawCardCanvas(c, x, y, w, h, m) {
@@ -1396,16 +1431,81 @@ document.getElementById('bPNG').onclick = exportPNG;
 document.getElementById('bGIF').onclick = exportGIF;
 document.getElementById('bMP4').onclick = exportMP4;
 
+/* ═════════════════════════════ DIRECTIONS ══════════════════════════
+   Settings and what to record, one line per step, for the parts of the lesson sheet that use the open tab. */
+const DIRS = {
+  cap: [['Part A · Capacity tab, Beaker view', ['Set Water vapor to 6.0 g/kg. Set air temperature to 30, 20 and 10 °C. Record all five readouts each time.', 'Turn on Compare 10° · 20° · 30°. Sketch the three beakers.',
+      'Turn off Compare. Lower air temperature below 10 °C until relative humidity reads 100%. Record air temperature and dew point.', 'Set air temperature to 20 °C. Set Water vapor to 14.7, 10.6, 7.6 and 3.8 g/kg. Record dew point and relative humidity each time.']],
+    ['Part B · Capacity tab, 24 Hours view', ['Set Dew point to 10 °C. Press Play.', 'Use the time slider to find the highest and the lowest relative humidity. Record time, air temperature, dew point and relative humidity at each.']]],
+  psy: [['Part C · Psychrometer tab', ['For Samples 1, 2 and 3, press Spin. Record dry-bulb and wet-bulb temperature.', 'Turn on Show lookup. Record dew point and relative humidity for each sample.', 'Slide Humidity to humid and press Spin.']]],
+  rise: [['Part D · Rising Air tab', ['Set Surface temperature to 24 °C and Dew point to 12 °C. Condensation nuclei on.', 'Record the readouts at 0 m. Press Rise. Stop at 500, 1,000, 1,500 and 2,000 m and record the readouts.', 'Press Sink.']],
+    ['Part E · Rising Air tab', ['Keep Surface temperature at 24 °C. Set Dew point to 20, 16, 12 and 8 °C. Record Cloud base each time.', 'Set Surface temperature to 30 °C and Dew point to 22 °C. Record Cloud base.', 'Press Rise until the parcel is above the cloud base. Press Sink.']],
+    ['Part F · Rising Air tab', ['Set Surface temperature to 24 °C and Dew point to 12 °C. Turn Condensation nuclei off.', 'Press Rise to 2,000 m. Record relative humidity and whether a cloud is present.']]]
+};
+const dirPanel = document.getElementById('dirPanel'), bDir = document.getElementById('bDir');
+function dirFill() { const box = document.getElementById('dirList'); box.textContent = ''; dirPanel.scrollTop = 0;
+  for (const [h, steps] of DIRS[S.tab]) { const e = document.createElement('h3'); e.textContent = h; box.appendChild(e);
+    const ol = document.createElement('ol'); for (const t of steps) { const li = document.createElement('li'); li.textContent = t; ol.appendChild(li); } box.appendChild(ol); } }
+function dirOpen(on) { dirPanel.hidden = !on; bDir.setAttribute('aria-expanded', String(on)); bDir.classList.toggle('is-active', on); if (on) dirFill(); }
+bDir.addEventListener('click', () => dirOpen(dirPanel.hidden));
+document.getElementById('dirClose').addEventListener('click', () => dirOpen(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !dirPanel.hidden) dirOpen(false); });
+
+/* ═══════════════════ LESSON SHEET (cc-print.js + cc-lesson.js) ══════════════════
+   Teacher-copy values are read from the same card rows the student sees, at the settings the sheet gives. */
+function lessonAnswers() {
+  const keep = JSON.stringify({ tab: S.tab, unit: S.unit, cap: S.cap, psy: S.psy, rise: S.rise });
+  const rows = () => Object.fromEntries(cardModel().rows.map(r => [r.l, String(r.v)]));
+  const A = {};
+  try {
+    S.unit = 'C'; S.tab = 'cap'; Object.assign(S.cap, { view: 'now', compare: false, playing: false });
+    A.a1 = [30, 20, 10].map(t => { S.cap.T = t; S.cap.W = 6.0; const c = rows(); return [null, c['Maximum water vapor'], null, c['Relative humidity'], c['Dew point']]; });
+    A.beak = [10, 20, 30].map(t => { S.cap.T = t; S.cap.W = 6.0; return rows()['Relative humidity']; });
+    A.a4 = [null, null]; for (let t = 10; t >= -10; t--) { S.cap.T = t; S.cap.W = 6.0; const c = rows(); if (+c['Relative humidity'] >= 100) { A.a4 = [c['Air temperature'], c['Dew point']]; break; } }
+    A.a2 = [14.7, 10.6, 7.6, 3.8].map(w => { S.cap.T = 20; S.cap.W = w; const c = rows(); return [null, null, c['Dew point'], String(20 - c['Dew point']), c['Relative humidity']]; });
+    S.cap.view = 'day'; S.cap.dTd = 10;
+    const day = []; for (let h = 0; h < 24; h += 0.25) { S.cap.hour = h; const c = rows(), st = dayAt(h, 10); day.push({ h, c, T: st.T, rh: st.rh }); }
+    /* first time step with the extreme readout; when later steps show the same readouts the key gives the whole span */
+    const pick = hi => { const best = day.reduce((a, b) => (hi ? +b.c['Relative humidity'] > +a.c['Relative humidity'] : +b.c['Relative humidity'] < +a.c['Relative humidity']) ? b : a), c = best.c;
+      let last = best; for (const e of day) if (e.h > last.h && e.h - last.h < 0.3 && e.c['Relative humidity'] === c['Relative humidity'] && e.c['Air temperature'] === c['Air temperature']) last = e;
+      return [null, last === best ? clock12(best.h) : clock12(best.h).replace(/ [AP]M$/, '') + '\u2013' + clock12(last.h), c['Air temperature'], c['Dew point'], String(c['Air temperature'] - c['Dew point']), c['Relative humidity']]; };
+    A.b1 = [pick(true), pick(false)];
+    const hot = day.reduce((a, b) => b.T > a.T ? b : a), wet = day.reduce((a, b) => b.rh > a.rh ? b : a);
+    A.b_q1 = [wet.h >= 3 && wet.h <= 8, Math.abs(hot.h - 12) < 0.5, true, false, true, hot.h >= 12 && hot.h <= 18];
+    S.tab = 'psy';
+    A.c1 = SAMPLES.map((sm, i) => { Object.assign(S.psy, { T: sm.T, d: sm.d, wet: sm.T - sm.d, lookup: true }); const c = rows();
+      return [null, c['Dry-bulb temperature'], c['Wet-bulb temperature'], c['Difference'], c['Dew point'], String(c['Dry-bulb temperature'] - c['Dew point']), c['Relative humidity']]; });
+    S.tab = 'rise'; Object.assign(S.rise, { T0: 24, Td0: 12, nuclei: true, dir: 0 });
+    const up = [0, 500, 1000, 1500, 2000].map(z => { S.rise.z = z; return rows(); });
+    A.d1 = up.map(c => [null, c['Air pressure'], c['Parcel volume'], c['Temperature'], c['Dew point'], c['Relative humidity']]);
+    A.d3 = [(up[0]['Temperature'] - up[2]['Temperature']).toFixed(1)];
+    S.rise.z = 0;
+    A.e1 = [20, 16, 12, 8].map(td => { S.rise.T0 = 24; S.rise.Td0 = td; return [null, null, String(24 - td), rows()['Cloud base']]; });
+    S.rise.T0 = 30; S.rise.Td0 = 22; A.e2 = [rows()['Cloud base']];
+    Object.assign(S.rise, { T0: 24, Td0: 12, nuclei: false, z: 2000 }); { const c = rows(), pr = profile(24, 12, false), st = parcelAt(pr, 2000); A.f1 = [c['Relative humidity'], st.cw > 0.005 ? 'Yes' : 'No']; }
+  } finally { const k = JSON.parse(keep); S.tab = k.tab; S.unit = k.unit; Object.assign(S.cap, k.cap); Object.assign(S.psy, k.psy); Object.assign(S.rise, k.rise); }
+  return A;
+}
+if (window.CCPrint && window.CCLesson && window.CC_LESSONS) {
+  const lesson = window.CC_LESSONS['cloud-formation-lab'];
+  CCPrint.mount({ before: document.getElementById('expBox'), status: document.getElementById('status'), teacher: !LESSON,
+    pages: lesson.sections.map(sec => ({ id: sec.id, label: sec.label, checked: true })),
+    filename: () => 'cloud-formation-lab-lesson',
+    build: async o => CCLesson.build(lesson, { sections: o.pages, teacher: o.teacher, answers: o.teacher ? lessonAnswers() : {}, images: await CCLesson.loadImages(lesson) }) });
+}
+
 /* ═══════════════════════════════ INIT ══════════════════════════════ */
 { const p = urlParams(), t = p.get('tab'), map = { cap: 'cap', capacity: 'cap', psy: 'psy', psychrometer: 'psy', rise: 'rise', rising: 'rise', 'rising-air': 'rise' };
   if (map[t]) { S.tab = map[t]; document.querySelectorAll('#tabs [data-tab]').forEach(x => x.classList.toggle('is-active', x.dataset.tab === S.tab)); }
-  if (p.get('unit') === 'F') S.unit = 'F'; }
+  if (p.get('unit') === 'F') S.unit = 'F';
+  if (LESSON) setSample(0); }
 (async function init() {
   renderControls(); renderCard(); updateExportButtons(); updateLink();
   try { await Promise.all([`700 16px ${FD}`, `600 14px ${FB}`, `700 14px ${FB}`, `500 13px ${FB}`, `700 14px ${FM}`, `600 13px ${FM}`].map(f => document.fonts.load(f))); } catch (e) {}
   resize(); requestAnimationFrame(loop);
+  if (LESSON) dirOpen(true);
 })();
-window.__CFL = { S, hit: () => HIT, refresh, draw, compose, cardModel, profile, parcelAt, sample, dayAt, psyStep, startSpin, stopSpin, ESRT_DP, ESRT_RH, wsat, tdFromW, lzw, buildPalette, gifBytes, exportGIF, exportPNG, exportMP4, sweep, setTab };
+window.__CFL = { lessonAnswers, LESSON, S, hit: () => HIT, refresh, draw, compose, cardModel, profile, parcelAt, sample, dayAt, psyStep, startSpin, stopSpin, ESRT_DP, ESRT_RH, wsat, tdFromW, lzw, buildPalette, gifBytes, exportGIF, exportPNG, exportMP4, sweep, setTab };
 </script>
 </body>
 </html>
