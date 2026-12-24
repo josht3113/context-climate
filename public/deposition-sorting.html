@@ -58,7 +58,7 @@ body { padding: 0; overflow: hidden; min-height: 0; }
   background: var(--color-surface-2); border: 1px solid var(--color-border-hover); border-radius: 4px; padding: 4px 6px; }
 
 /* control bar */
-.controls { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--color-border);
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--color-border);
   background: var(--color-surface); min-height: 54px; }
 .controls .grp { display: flex; gap: 6px; align-items: center; }
 .controls .sep { width: 1px; align-self: stretch; background: var(--color-border); margin: 2px 4px; }
@@ -127,6 +127,10 @@ body { padding: 0; overflow: hidden; min-height: 0; }
 .controls .lbl { font-family: var(--font-body); font-weight: 700; font-size: 14px; color: var(--color-text-secondary); white-space: nowrap; }
 .controls .cc-segmented-btn { padding: 9px 12px; font-size: 13px; white-space: nowrap; }
 .controls .xg { display: flex; align-items: center; gap: 8px; }
+.controls .row2 { flex-basis: 100%; display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; }
+.controls .row2 .lbl { margin-left: 8px; }
+.controls .row2 .cc-btn.hot { padding: 8px 14px; font-size: 14px; }
+.secol-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .snap.sq { min-width: 38px; padding: 9px 8px; font-family: var(--font-mono); font-size: 15px; font-weight: 700; }
 @media (max-height: 700px) {
   .card .lg { padding: 7px 0 6px; gap: 4px 10px; }
@@ -164,7 +168,7 @@ body { padding: 0; overflow: hidden; min-height: 0; }
   .go { min-width: 0; padding: 9px 12px; }
 }
 
-.secfg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding: 6px 10px 8px 80px; border-top: 1px solid var(--color-border); }
+.secfg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 14px; padding: 6px 12px 8px 98px; border-top: 1px solid var(--color-border); background: var(--color-surface); }
 .secol { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; align-items: center; }
 .secol b { grid-row: 1 / 4; font-family: var(--font-display); font-size: 20px; color: var(--color-text-primary); padding: 0 4px; }
 .secol select { font-family: var(--font-body); font-size: 13px; font-weight: 600; color: var(--color-text-primary); min-width: 0; width: 100%;
@@ -1306,7 +1310,14 @@ var SETTLE = (function () {
   function resetDrop() { S.v = 0; S.playing = false; S.played = false; drops = [makeDrop(0, 100)]; }
   function lastT0() { return drops[drops.length - 1].t0; }
   function clockNow() { return S.mode === 'mixed' ? lastT0() + S.v : S.v; }
-  function rate(v) { return v < 60 ? 1 : 1 + Math.pow((v - 60) / 20, 2); }
+  // Play speed. Race: real time while grains are still landing close together, then a time-lapse so no wait is longer than a few seconds.
+  // Mixed sediment: real time for 10 s, then the clock keeps doubling so a week takes about 15 s more.
+  function rate(v) {
+    if (S.mode !== 'compare') return v < 10 ? 1 : 0.73 * v;
+    var L = cols.map(landTime).filter(isFinite).sort(function (a, b) { return a - b; }), a = 0;
+    for (var i = 0; i < L.length; i++) { if (v < L[i] - 1e-9) return Math.max(1, (L[i] - a) / (i === 0 ? 10 : 6)); a = L[i]; }
+    return 1;
+  }
   function landTime(cf) { var ws = colWs(cf); return ws > 0 ? 1 / ws : Infinity; }
   function endTime() {
     if (S.mode === 'compare') { var t = 0; cols.forEach(function (cf) { var l = landTime(cf); if (isFinite(l)) t = Math.max(t, l); }); return Math.min(TMAX, Math.max(t, 1)); }
@@ -1334,20 +1345,49 @@ var SETTLE = (function () {
     return { left: tot ? left / tot : 0, fines: tot ? fines / tot : 0 };
   }
 
-  // ── drawing ──
-  function tube(c, x, w, top, bot) {
-    var g = c.createLinearGradient(0, top, 0, bot); g.addColorStop(0, 'rgba(70,138,170,0.30)'); g.addColorStop(1, 'rgba(40,96,128,0.42)');
-    c.fillStyle = g; c.fillRect(x, top, w, bot - top);
-    c.strokeStyle = 'rgba(232,228,217,0.6)'; c.lineWidth = 2;
-    c.beginPath(); c.moveTo(x, top - 16); c.lineTo(x, bot); c.lineTo(x + w, bot); c.lineTo(x + w, top - 16); c.stroke();
-    c.strokeStyle = 'rgba(232,228,217,0.35)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x, top); c.lineTo(x + w, top); c.stroke();
+  // ── drawing: a lab bench with glass cylinders ──
+  var INK = '#22302B';
+  function paintLab(c, w, h) {
+    var by = h - 44, g = c.createLinearGradient(0, 0, 0, by), x, y;
+    g.addColorStop(0, '#E9F0F1'); g.addColorStop(1, '#CEDCE1'); c.fillStyle = g; c.fillRect(0, 0, w, by);
+    c.strokeStyle = 'rgba(255,255,255,0.6)'; c.lineWidth = 1.2;                         // wall tiles
+    for (y = by - 70; y > 0; y -= 70) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+    for (var row = 0, yy = by; yy > 0; yy -= 70, row++) for (x = (row % 2 ? 70 : 0); x < w; x += 140) { c.beginPath(); c.moveTo(x, yy); c.lineTo(x, yy - 70); c.stroke(); }
+    var lg = c.createLinearGradient(0, 0, w * 0.6, by); lg.addColorStop(0, 'rgba(255,255,255,0.35)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = lg; c.fillRect(0, 0, w, by);
+    c.fillStyle = 'rgba(40,60,70,0.10)'; c.fillRect(0, by - 6, w, 6);                    // shadow where the wall meets the bench
+    c.fillStyle = '#D2A675'; c.fillRect(0, by, w, 13);
+    c.fillStyle = '#B4865A'; c.fillRect(0, by + 13, w, h - by - 13);
+    c.strokeStyle = 'rgba(90,60,30,0.45)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(0, by + 13); c.lineTo(w, by + 13); c.stroke();
+    var r = rng(41); c.strokeStyle = 'rgba(90,60,30,0.16)'; c.lineWidth = 1;
+    for (var i = 0; i < 26; i++) { var gx = r() * w, gy = by + 16 + r() * (h - by - 18), gl = 40 + r() * 120; c.beginPath(); c.moveTo(gx, gy); c.quadraticCurveTo(gx + gl / 2, gy + (r() - 0.5) * 4, gx + gl, gy); c.stroke(); }
   }
-  function scale(c, x, top, bot) {
-    c.strokeStyle = 'rgba(232,228,217,0.45)'; c.fillStyle = COL.text2; c.font = F.mono(13, 700); c.textAlign = 'right'; c.textBaseline = 'middle'; c.lineWidth = 1;
+  // glass cylinder: back and water first, then (after the grains) the front glass
+  function cyl(c, x, w, top, bot, by) {
+    c.fillStyle = 'rgba(60,40,20,0.20)'; c.beginPath(); c.ellipse(x + w / 2 + 8, by + 6, w * 0.72, 5, 0, 0, 7); c.fill();
+    c.fillStyle = '#E3EEF2'; c.strokeStyle = 'rgba(70,100,115,0.75)'; c.lineWidth = 1.2; roundRect(c, x - 13, bot + 1, w + 26, by - bot + 3, 3); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.42)'; c.fillRect(x, top - 18, w, 18);
+    var g = c.createLinearGradient(0, top, 0, bot); g.addColorStop(0, '#A9D8EE'); g.addColorStop(1, '#7DBCE0');
+    c.fillStyle = g; c.fillRect(x, top, w, bot - top);
+  }
+  function cylFront(c, x, w, top, bot) {
+    c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(x + w * 0.1, top - 16, w * 0.09, bot - top + 16);
+    c.fillStyle = 'rgba(255,255,255,0.10)'; c.fillRect(x + w * 0.8, top - 16, w * 0.05, bot - top + 16);
+    c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 1.2;
+    for (var cm = 10; cm < 100; cm += 10) { var y = top + (bot - top) * cm / 100; c.beginPath(); c.moveTo(x + 2, y); c.lineTo(x + (cm === 50 ? 16 : 10), y); c.stroke(); }
+    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 2; c.beginPath(); c.moveTo(x, top); c.lineTo(x + w, top); c.stroke();
+    c.strokeStyle = 'rgba(56,86,102,0.85)'; c.lineWidth = 2.2; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(x, top - 18); c.lineTo(x, bot); c.lineTo(x + w, bot); c.lineTo(x + w, top - 18); c.stroke();
+    c.beginPath(); c.ellipse(x + w / 2, top - 18, w / 2 + 3, 3.5, 0, 0, 7); c.fillStyle = 'rgba(255,255,255,0.55)'; c.fill(); c.stroke();
+  }
+  // metre stick beside the first cylinder
+  function stick(c, x, top, bot) {
+    c.fillStyle = '#EBCB78'; c.strokeStyle = '#8A6A2A'; c.lineWidth = 1.2; c.fillRect(x - 13, top - 4, 13, bot - top + 8); c.strokeRect(x - 13, top - 4, 13, bot - top + 8);
+    c.strokeStyle = '#4A3A18'; c.fillStyle = INK; c.font = F.mono(14, 700); c.textAlign = 'right'; c.textBaseline = 'middle'; c.lineWidth = 1.2;
     for (var cm = 0; cm <= 100; cm += 10) {
       var y = top + (bot - top) * cm / 100;
-      c.beginPath(); c.moveTo(x - (cm % 50 === 0 ? 10 : 6), y); c.lineTo(x, y); c.stroke();
-      if (cm % 20 === 0) c.fillText(cm + ' cm', x - 13, y);
+      c.beginPath(); c.moveTo(x - (cm % 50 === 0 ? 13 : 7), y); c.lineTo(x, y); c.stroke();
+      if (cm % 20 === 0) c.fillText(cm + ' cm', x - 19, y);
     }
   }
   function grainPath(c, x, y, r, shape, ang, seed) {
@@ -1365,29 +1405,32 @@ var SETTLE = (function () {
   }
   // flat grains swing side to side as they fall: three swings over the metre
   function flutter(cf, f) { return cf.shape === 'flat' ? { dx: Math.sin(f * Math.PI * 6), a: 0.45 * Math.cos(f * Math.PI * 6) } : { dx: 0, a: 0 }; }
-  function scene() { return { mode: S.mode, preset: S.preset, clock: clockNow(), cols: cols, drops: drops }; }
+  function scene() { return { mode: S.mode, preset: S.preset, clock: clockNow(), v: S.v, lapse: rate(S.v), cols: cols, drops: drops }; }
+  function clockChip(c, sc) {
+    var b = pill(c, 12, 26, 'Time since drop', fmtDur(sc.v === undefined ? sc.clock : sc.v), { align: 'left', size: 16 });
+    if (sc.lapse > 1.5 && (sc.v === undefined ? sc.clock : sc.v) > 0) pill(c, b.x + b.w + 8, 26, 'Clock', '×' + fmtNum(Math.round(sc.lapse)), { align: 'left', size: 16, ring: '#F2C96B', ringW: 1.5 });
+  }
 
   function drawCompare(c, w, h, sc) {
-    var top = 92, bot = h - 46, left = 84, slot = (w - left - 10) / 3, tw = Math.min(slot * 0.5, 150);
+    var by = h - 44, top = 98, bot = by - 8, left = 98, slot = (w - left - 12) / 3, tw = Math.min(slot * 0.42, 136);
     var lands = sc.cols.map(landTime), fin = lands.filter(isFinite).sort(function (a, b) { return a - b; });
     var dt = (fin.length ? fin[0] : 2) / 7;        // strobe interval: the fastest grain leaves seven marks
     var vary = sc.preset === 'custom' ? null : PRESETS[sc.preset].vary;
     for (var i = 0; i < 3; i++) {
-      var cf = sc.cols[i], x0 = left + slot * i + (slot - tw) / 2, d = SIZES[cf.size][1], cl = SED.classOf(d);
+      var cf = sc.cols[i], x0 = left + slot * i + (slot - tw) / 2, d = SIZES[cf.size][1], cl = SED.classOf(d), cx = x0 + tw / 2;
       var r = gR(d), ws = colWs(cf), col = tint(cl.col, DENS[cf.dens][1]);
-      tube(c, x0, tw, top, bot);
-      if (i === 0) scale(c, x0 - 8, top, bot);
-      c.fillStyle = COL.text; c.font = F.disp(22); c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(NAMES[i], x0 + tw / 2, top - 44);
-      c.font = F.body(14, 600); c.fillStyle = COL.text;
+      cyl(c, x0, tw, top, bot, by);
+      if (i === 0) stick(c, x0 - 10, top, bot);
       var desc = vary === 'size' ? SIZES[cf.size][0] + ' · ' + fmtMm(d) : vary === 'shape' ? SED.SHAPES[cf.shape].name : vary === 'dens' ? DENS[cf.dens][0] + ' · ' + (DENS[cf.dens][1] / 1000).toFixed(2) + ' g/cm³'
         : SIZES[cf.size][0] + ' · ' + SED.SHAPES[cf.shape].name.toLowerCase() + ' · ' + DENS[cf.dens][0].toLowerCase();
-      fitText(c, desc, x0 + tw / 2, top - 24, slot - 8);
-      var span = bot - top - 2 * r - 4, X = function (f) { var fl = flutter(cf, f); return x0 + tw / 2 + fl.dx * Math.min(tw * 0.26, 26); };
+      pill(c, cx, top - 40, NAMES[i], desc, { size: vary ? 16 : slot > 330 ? 15 : 13, min: i === 0 ? 6 : left + slot * i + 3, max: left + slot * (i + 1) - 3 });
+      var span = bot - top - 2 * r - 4, X = function (f) { var fl = flutter(cf, f); return cx + fl.dx * Math.min(tw * 0.26, 26); };
       var Y = function (f) { return top + r + 2 + span * f; };
       if (ws <= 0) {                                  // floats at the surface
-        c.fillStyle = col; grainPath(c, x0 + tw / 2, top + r * 0.4, r, cf.shape, 0, 7 + i); c.fill();
-        c.strokeStyle = 'rgba(20,24,18,0.7)'; c.lineWidth = 1.2; c.stroke();
-        c.font = F.mono(15, 700); c.fillStyle = COL.text; c.textBaseline = 'top'; c.fillText('floats', x0 + tw / 2, bot + 12);
+        c.fillStyle = col; grainPath(c, cx, top + r * 0.4, r, cf.shape, 0, 7 + i); c.fill();
+        c.strokeStyle = 'rgba(20,24,18,0.8)'; c.lineWidth = 1.3; c.stroke();
+        cylFront(c, x0, tw, top, bot);
+        pill(c, cx, by + 25, 'Floats', null, { size: 16 });
         continue;
       }
       var f = clamp(ws * sc.clock, 0, 1);
@@ -1395,37 +1438,34 @@ var SETTLE = (function () {
       for (var k = 7; k >= 1; k--) {
         var tk = sc.clock - k * dt; if (tk <= 0) continue;
         var fk = clamp(ws * tk, 0, 1); if (fk >= 1) continue;
-        c.globalAlpha = 0.5 * (1 - k / 8); c.fillStyle = col;
+        c.globalAlpha = 0.55 * (1 - k / 8); c.fillStyle = col;
         grainPath(c, X(fk), Y(fk), r, cf.shape, flutter(cf, fk).a, 7 + i); c.fill();
       }
       c.globalAlpha = 1; c.fillStyle = col;
       grainPath(c, X(f), Y(f), r, cf.shape, flutter(cf, f).a, 7 + i); c.fill();
-      c.strokeStyle = 'rgba(20,24,18,0.75)'; c.lineWidth = 1.2; c.stroke();
-      // finish order and time
-      if (f >= 1) {
-        var place = fin.indexOf(lands[i]) + 1, lab = ['1st', '2nd', '3rd'][place - 1] + ' · ' + fmtDur(lands[i]);
-        c.font = F.mono(16, 700); c.textBaseline = 'top'; var tw2 = c.measureText(lab).width + 16;
-        c.fillStyle = place === 1 ? COL.accent : 'rgba(232,228,217,0.14)';
-        roundRect(c, x0 + tw / 2 - tw2 / 2, bot + 9, tw2, 25, 5); c.fill();
-        c.fillStyle = place === 1 ? COL.bg : COL.text; c.fillText(lab, x0 + tw / 2, bot + 13);
+      c.strokeStyle = 'rgba(20,24,18,0.85)'; c.lineWidth = 1.3; c.stroke();
+      cylFront(c, x0, tw, top, bot);
+      if (f >= 1) {                                   // finish order and time
+        var place = fin.indexOf(lands[i]) + 1;
+        pill(c, cx, by + 25, ['1st', '2nd', '3rd'][place - 1], fmtDur(lands[i]), place === 1 ? { size: 16, bg: COL.accent, col: '#12211F', subCol: '#12211F', ring: '#FFFFFF' } : { size: 16 });
       }
     }
+    c.font = F.mono(14, 700); c.fillStyle = INK; c.textAlign = 'right'; c.textBaseline = 'middle';
     if (vary) {                                       // what is held the same
       var held = [];
       if (vary !== 'size') held.push(SIZES[sc.cols[0].size][0].toLowerCase() + ' ' + fmtMm(SIZES[sc.cols[0].size][1]));
       if (vary !== 'shape') held.push(SED.SHAPES[sc.cols[0].shape].name.toLowerCase() + ' shape');
       if (vary !== 'dens') held.push(DENS[sc.cols[0].dens][0].toLowerCase());
-      c.font = F.mono(13); c.fillStyle = COL.text2; c.textAlign = 'left'; c.textBaseline = 'top';
-      c.fillText('Same in all three: ' + held.join(' · '), 12, 10);
+      c.fillText('Same in all three: ' + held.join(' · '), w - 12, 18);
     }
-    c.font = F.mono(13); c.fillStyle = COL.text2; c.textAlign = 'right'; c.textBaseline = 'top';
-    c.fillText('faded marks every ' + fmtDur(dt), w - 10, 10);
+    c.font = F.mono(14); c.fillText('faded marks every ' + fmtDur(dt) + ' · 1 m of still water', w - 12, vary ? 37 : 18);
+    clockChip(c, sc);
   }
 
   function drawMixed(c, w, h, sc, lab) {
-    var top = 58, bot = h - 34, tw = clamp(w * 0.34, 150, 340), xm = clamp(w * 0.13, 84, 150), colH = bot - top;
-    var sx = xm + tw + clamp(w * 0.11, 56, 110), sw = clamp(w * 0.13, 84, 130);
-    tube(c, xm, tw, top, bot); scale(c, xm - 8, top, bot);
+    var by = h - 44, top = 78, bot = by - 8, tw = clamp(w * 0.32, 150, 330), xm = clamp(w * 0.15, 104, 170), colH = bot - top;
+    var sx = xm + tw + clamp(w * 0.12, 64, 120), sw = clamp(w * 0.13, 84, 130);
+    cyl(c, xm, tw, top, bot, by); stick(c, xm - 10, top, bot);
     var t = sc.clock, pieces = bedPieces(t, sc.drops), bedT = 0;
     pieces.forEach(function (p) { bedT += p.th; });
     var bedTop = bot - bedT * colH;
@@ -1441,10 +1481,10 @@ var SETTLE = (function () {
           if (u > -0.08 && u < 1.08) { var wgt = clamp(Math.min(u + 0.08, 1.08 - u) / 0.16, 0, 1) * b.share / FPOUR; if (b.k === 'silt') sil += wgt; else cla += wgt; }
         });
       });
-      var a = clamp(Math.pow((sil + cla) * 0.9, 0.7) * 0.62, 0, 0.88);
+      var a = clamp(Math.pow((sil + cla) * 0.9, 0.7) * 0.7, 0, 0.92);
       if (a < 0.004) { hz.addColorStop(j / NY, 'rgba(140,122,88,0)'); continue; }
       anyHz = true;
-      var mixc = mixHex(mixHex(CCOL.silt, CCOL.clay, cla / (sil + cla)).replace(/rgb\((\d+),(\d+),(\d+)\)/, function (m, r, g, b) { return '#' + [r, g, b].map(function (v) { return (+v).toString(16).padStart(2, '0'); }).join(''); }), '#8C7A58', 0.5);
+      var mixc = mixHex(mixHex(CCOL.silt, CCOL.clay, cla / (sil + cla)).replace(/rgb\((\d+),(\d+),(\d+)\)/, function (m, r, g, b) { return '#' + [r, g, b].map(function (v) { return (+v).toString(16).padStart(2, '0'); }).join(''); }), '#8C7A58', 0.55);
       hz.addColorStop(j / NY, mixc.replace('rgb(', 'rgba(').replace(')', ',' + a.toFixed(3) + ')'));
     }
     if (anyHz) { c.fillStyle = hz; c.fillRect(xm + 1, top, tw - 2, bedTop - top); }
@@ -1454,58 +1494,64 @@ var SETTLE = (function () {
       d.grains.forEach(function (g) {
         var y = top + (g.u + g.ws * (t - d.t0)) * colH;
         if (y >= bedTop - 1) return;
-        drawGrainAt(c, xm + 4 + (tw - 8) * g.x, y, gR(g.d) * 0.5, CCOL[g.k], g.rot);
+        drawGrainAt(c, xm + 4 + (tw - 8) * g.x, y, Math.max(1.6, gR(g.d) * 0.5), CCOL[g.k], g.rot, true);
       });
     });
-    // bed in the tube
+    // bed in the cylinder
     var y = bot;
     pieces.forEach(function (p) {
       var hh = p.th * colH; if (hh < 0.05) return;
-      c.fillStyle = mixHex(CCOL[p.k], '#1E2320', 0.18); c.fillRect(xm + 1, y - hh, tw - 2, hh + 0.4); y -= hh;
+      c.fillStyle = mixHex(CCOL[p.k], '#4A3826', p.k === 'clay' ? 0.08 : 0.22); c.fillRect(xm + 1, y - hh, tw - 2, hh + 0.4); y -= hh;
     });
-    if (bedT > 0) { c.fillStyle = COL.text2; c.font = F.mono(13); c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillText('bed thickness exaggerated', xm + 4, bot + 26); }
+    cylFront(c, xm, tw, top, bot);
+    if (bedT > 0) { c.font = F.mono(13, 700); c.textAlign = 'center'; c.textBaseline = 'middle'; halo(c, 'BED THICKNESS EXAGGERATED', xm + tw / 2, by + 26); }
     // bed close-up: the same bed, zoomed, grains at relative size
-    var sTop = top + 30, sBot = bot, Z = (sBot - sTop) / (Math.max(2, sc.drops.length) * BEDF * colH);
-    c.fillStyle = 'rgba(40,96,128,0.42)'; c.fillRect(sx, sTop, sw, sBot - sTop);
+    var sTop = top + 34, sBot = bot, Z = (sBot - sTop) / (Math.max(2, sc.drops.length) * BEDF * colH);
     var zTop = sBot - bedT * colH * Z;
     if (bedT > 0) {
-      c.fillStyle = 'rgba(232,228,217,0.10)'; c.strokeStyle = 'rgba(232,228,217,0.45)'; c.lineWidth = 1;
+      c.fillStyle = 'rgba(255,255,255,0.35)'; c.strokeStyle = 'rgba(56,86,102,0.6)'; c.lineWidth = 1;
       c.beginPath(); c.moveTo(xm + tw, bedTop); c.lineTo(sx, zTop); c.lineTo(sx, sBot); c.lineTo(xm + tw, bot); c.closePath(); c.fill(); c.stroke();
     }
+    c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(sx + 3, sTop + 4, sw, sBot - sTop);
+    var wg = c.createLinearGradient(0, sTop, 0, sBot); wg.addColorStop(0, '#A9D8EE'); wg.addColorStop(1, '#7DBCE0'); c.fillStyle = wg; c.fillRect(sx, sTop, sw, sBot - sTop);
     c.save(); c.beginPath(); c.rect(sx, sTop, sw, sBot - sTop); c.clip();
     var yy = sBot, labs = [];
     pieces.forEach(function (p, pi) {
       var hh = p.th * colH * Z; if (hh < 0.05) return;
-      strata(c, sx, yy - hh, sw, hh, p.k, p.di * 97 + p.bi * 13 + 5, BINS[p.bi].d);
+      strata(c, sx, yy - hh, sw, hh, p.k, p.di * 97 + p.bi * 13 + 5, BINS[p.bi].d, true);
       labs.push({ k: p.k, y0: yy - hh, y1: yy, di: p.di });
       yy -= hh;
     });
     c.restore();
-    c.strokeStyle = 'rgba(232,228,217,0.6)'; c.lineWidth = 1.5; c.strokeRect(sx, sTop, sw, sBot - sTop);
-    c.font = F.mono(13, 700); c.fillStyle = COL.text; c.textAlign = 'center'; c.textBaseline = 'bottom';
-    c.fillText('BED CLOSE-UP', sx + sw / 2, sTop - 18); c.font = F.mono(13); c.fillStyle = COL.text2; c.fillText('zoomed in ×' + Math.round(Z), sx + sw / 2, sTop - 3);
+    c.strokeStyle = '#FFFFFF'; c.lineWidth = 2.5; c.strokeRect(sx, sTop, sw, sBot - sTop);
+    c.strokeStyle = 'rgba(56,86,102,0.85)'; c.lineWidth = 1; c.strokeRect(sx - 1.5, sTop - 1.5, sw + 3, sBot - sTop + 3);
+    pill(c, sx + sw / 2, sTop - 22, 'Bed close-up', '×' + Math.round(Z), { size: 15, max: w - 6 });
     // class names beside the close-up (merged runs of the same class)
     if (!lab) {
       var runs = [];
       labs.forEach(function (L) { var last = runs[runs.length - 1]; if (last && last.k === L.k) last.y0 = L.y0; else runs.push({ k: L.k, y0: L.y0, y1: L.y1 }); });
-      c.font = F.mono(13, 700); c.textAlign = 'left'; c.textBaseline = 'middle'; var lastY = 1e9;
+      c.font = F.mono(14, 700); c.textAlign = 'left'; c.textBaseline = 'middle'; var lastY = 1e9;
       runs.forEach(function (R) {
         if (R.y1 - R.y0 < 12) return;
-        var ym = Math.min((R.y0 + R.y1) / 2, lastY - 15); if (ym < sTop + 6) return; lastY = ym;
-        c.fillStyle = COL.text2; c.fillText(R.k, sx + sw + 8, ym);
+        var ym = Math.min((R.y0 + R.y1) / 2, lastY - 16); if (ym < sTop + 6) return; lastY = ym;
+        c.fillStyle = INK; c.fillText(R.k, sx + sw + 9, ym);
       });
     }
+    c.font = F.mono(14); c.fillStyle = INK; c.textAlign = 'right'; c.textBaseline = 'middle';
+    c.fillText('1 m of still water', w - 12, 18);
+    clockChip(c, sc);
   }
   function draw(c, w, h, sc, opt) {
     sc = sc || scene(); opt = opt || {};
-    c.fillStyle = COL.surf; c.fillRect(0, 0, w, h);
+    c.drawImage(bgLayer('lab|' + w + '|' + h, w, h, paintLab), 0, 0, w, h);
     if (sc.mode === 'compare') drawCompare(c, w, h, sc); else drawMixed(c, w, h, sc, LAB);
   }
 
   // ── controls ──
   var LMAX = Math.log10(TMAX + 1);
+  function snapList() { return (S.mode === 'compare' ? SNAPS.filter(function (s) { return s[0] <= Math.max(60, endTime()); }) : SNAPS).map(function (s) { return { v: s[0], l: s[1], s: '' }; }); }
   var ctl = {
-    snaps: SNAPS.map(function (s) { return { v: s[0], l: s[1], s: '' }; }),
+    get snaps() { return snapList(); },
     slider: { min: 0, max: 1000, step: 1, label: 'Time since drop', to: function (v) { return Math.round(1000 * Math.log10(v + 1) / LMAX); }, from: function (x) { return Math.pow(10, x / 1000 * LMAX) - 1; }, fmt: fmtDur },
     eps: 0.05,
     value: function () { return S.v; },
@@ -1516,25 +1562,37 @@ var SETTLE = (function () {
       S.playing = true; S.played = true;
     },
     playing: function () { return S.playing; },
-    atEnd: function () { return S.played && S.v >= endTime() - 1e-6; }
+    atEnd: function () { return S.played && S.v >= endTime() - 1e-6; },
+    extra: function (bar) {
+      var row = mk('div', 'row2', '<div class="cc-segmented" id="seMode"><button class="cc-segmented-btn" data-m="compare">Settling race</button><button class="cc-segmented-btn" data-m="mixed">Mixed sediment</button></div>'
+        + '<span class="lbl" id="sePreL">Compare</span><div class="cc-segmented" id="sePre">' + PKEYS.map(function (k) { return '<button class="cc-segmented-btn" data-p="' + k + '">' + (k === 'custom' ? 'Custom' : PRESETS[k].name) + '</button>'; }).join('') + '</div>'
+        + '<button class="cc-btn hot" id="seDrop">+ Drop another</button>');
+      bar.appendChild(row);
+      el.drop = $('seDrop'); el.pre = $('sePre'); el.preL = $('sePreL');
+      row.querySelectorAll('#seMode .cc-segmented-btn').forEach(function (b) { b.onclick = function () { setMode(b.dataset.m); }; });
+      row.querySelectorAll('#sePre .cc-segmented-btn').forEach(function (b) { b.onclick = function () { setPreset(b.dataset.p); }; });
+      el.drop.onclick = function () {
+        if (drops.length >= MAXDROP) return;
+        drops.push(makeDrop(clockNow(), 100 + drops.length)); S.v = 0; S.playing = true; S.played = true;
+      };
+      syncBar();
+    }
   };
-
+  function syncBar() {
+    document.querySelectorAll('#seMode .cc-segmented-btn').forEach(function (x) { x.classList.toggle('is-active', x.dataset.m === S.mode); });
+    document.querySelectorAll('#sePre .cc-segmented-btn').forEach(function (b) { b.classList.toggle('is-active', b.dataset.p === S.preset); });
+    if (el.pre) { el.pre.hidden = S.mode !== 'compare'; el.preL.hidden = S.mode !== 'compare'; el.drop.hidden = S.mode !== 'mixed'; }
+  }
+  function refresh() { resetDrop(); buildCfg(); if (SHELL.mods.length && mod() === SETTLE) { renderControls(); relayout(); } }
   function setPreset(p) {
     if (S.preset === 'custom') custom = cloneCols(cols);
     S.preset = p;
     cols = p === 'custom' ? cloneCols(custom) : cloneCols(PRESETS[p].cols);
-    el.view.querySelectorAll('#sePre .cc-segmented-btn').forEach(function (b) { b.classList.toggle('is-active', b.dataset.p === p); });
-    resetDrop(); buildCfg(); layout();
+    refresh();
   }
-  function setMode(m) {
-    S.mode = m;
-    el.view.querySelectorAll('#seMode .cc-segmented-btn').forEach(function (x) { x.classList.toggle('is-active', x.dataset.m === m); });
-    resetDrop(); buildCfg(); layout();
-  }
+  function setMode(m) { S.mode = m; refresh(); }
   function buildCfg() {
     el.cfg.hidden = !(S.mode === 'compare' && S.preset === 'custom');
-    el.pre.hidden = S.mode !== 'compare';
-    el.drop.hidden = S.mode !== 'mixed';
     if (el.cfg.hidden) { el.cfg.innerHTML = ''; return; }
     el.cfg.innerHTML = cols.map(function (cf, i) {
       function sel(name, opts, val) {
@@ -1546,42 +1604,29 @@ var SETTLE = (function () {
       return '<div class="secol"><b>' + NAMES[i] + '</b>' + sel('size', SIZES, cf.size) + sel('shape', SHAPE_OPTS, cf.shape) + sel('dens', DENS, cf.dens) + '</div>';
     }).join('');
     el.cfg.querySelectorAll('select').forEach(function (s) {
-      s.addEventListener('change', function () { var i = +s.dataset.col, k = s.dataset.k; cols[i][k] = k === 'shape' ? s.value : +s.value; custom = cloneCols(cols); resetDrop(); });
+      s.addEventListener('change', function () { var i = +s.dataset.col, k = s.dataset.k; cols[i][k] = k === 'shape' ? s.value : +s.value; custom = cloneCols(cols); resetDrop(); renderControls(); });
     });
   }
   function mount(v) {
-    el.view = v;
-    v.innerHTML = '<div class="pn"><div class="ph">'
-      + '<div class="cc-segmented" id="seMode"><button class="cc-segmented-btn is-active" data-m="compare">Settling race</button><button class="cc-segmented-btn" data-m="mixed">Mixed sediment</button></div>'
-      + '<span class="pl nx">1 m of still water</span><span class="sp"></span>'
-      + '<span class="pl nx2" id="sePreL">Compare</span><div class="cc-segmented" id="sePre">' + PKEYS.map(function (k) { return '<button class="cc-segmented-btn' + (k === 'size' ? ' is-active' : '') + '" data-p="' + k + '">' + (k === 'custom' ? 'Custom' : PRESETS[k].name) + '</button>'; }).join('') + '</div>'
-      + '<button class="cc-btn hot" id="seDrop">+ Drop another</button></div>'
-      + '<div class="cw" id="seW"><canvas id="seCv"></canvas></div><div class="secfg" id="seCfg"></div></div>';
-    el.cv = $('seCv'); el.cfg = $('seCfg'); el.drop = $('seDrop'); el.pre = $('sePre');
-    v.querySelectorAll('#seMode .cc-segmented-btn').forEach(function (b) { b.onclick = function () { setMode(b.dataset.m); }; });
-    v.querySelectorAll('#sePre .cc-segmented-btn').forEach(function (b) { b.onclick = function () { setPreset(b.dataset.p); }; });
-    el.drop.onclick = function () {
-      if (drops.length >= MAXDROP) return;
-      drops.push(makeDrop(clockNow(), 100 + drops.length)); S.v = 0; S.playing = true; S.played = true;
-    };
+    el.view = v; v.classList.add('bleed');
+    v.innerHTML = '<div class="secol-wrap"><div class="cw" id="seW"><canvas id="seCv" aria-label="Settling scene: glass cylinders of still water on a lab bench."></canvas></div><div class="secfg" id="seCfg"></div></div>';
+    el.cv = $('seCv'); el.cfg = $('seCfg');
     var q = urlParams();
     if (q.get('mode') === 'mixed') S.mode = 'mixed';
     if (PRESETS[q.get('compare')]) { S.preset = q.get('compare'); cols = cloneCols(PRESETS[S.preset].cols); }
-    v.querySelectorAll('#seMode .cc-segmented-btn').forEach(function (x) { x.classList.toggle('is-active', x.dataset.m === S.mode); });
-    v.querySelectorAll('#sePre .cc-segmented-btn').forEach(function (b) { b.classList.toggle('is-active', b.dataset.p === S.preset); });
     resetDrop(); buildCfg();
   }
-  function layout() { el.preL = $('sePreL'); if (el.preL) el.preL.hidden = S.mode !== 'compare'; var b = boxOf($('seW')); W = b.w; H = b.h; }
+  function layout() { var b = boxOf($('seW')); W = b.w; H = b.h; }
   function frame(dt) {
     if (S.playing) {
       var end = endTime(), left = dt;
       while (left > 1e-6 && S.v < end) { var h = Math.min(left, 0.02); S.v = Math.min(end, S.v + h * rate(S.v)); left -= h; }
       if (S.v >= end) S.playing = false;
     }
-    el.drop.disabled = drops.length >= MAXDROP;
+    if (el.drop) el.drop.disabled = drops.length >= MAXDROP;
     draw(sizeCanvas(el.cv, W, H), W, H);
   }
-  function clockNote(v) { var r = rate(v); return r < 1.5 ? 'real time' : 'clock ×' + fmtSig(r); }
+  function clockNote(v) { var r = rate(v); return r < 1.5 || v <= 0 ? 'real time' : 'clock ×' + fmtNum(Math.round(r)); }
   function card() {
     var rows = [{ l: 'Time since drop', v: fmtDur(S.v), sub: clockNote(S.v) }];
     if (S.mode === 'compare') {
@@ -1645,8 +1690,8 @@ var SETTLE = (function () {
     CP.grid(d, 540, top - 6, [46, 90, 90], 34, ['Tube', 'Time to reach bottom', 'Settling speed (cm/s)'], rows, { names: 1, hh: 30 });
   }
   function dirs() {
-    return S.mode === 'compare' ? ['Choose Size, Shape or Density.', 'Press Play and watch the three grains fall.', 'Read Time to reach bottom for each tube in the card.', 'Use the time buttons to jump to a moment.', 'Choose Custom to pick your own three grains.']
-      : ['Press Play and watch the mixed sediment settle.', 'Use the time buttons to jump from seconds to one week.', 'Read the bed close-up from bottom to top.', 'Press + Drop another to add a second layer.'];
+    return S.mode === 'compare' ? ['Choose Size, Shape or Density.', 'Press Play and watch the three grains fall.', 'Watch for the Clock tag: the clock speeds up while you wait for a slow grain.', 'Read Time to reach bottom for each tube in the card.', 'Use the time buttons to jump to a moment.', 'Choose Custom to pick your own three grains.']
+      : ['Press Play and watch the mixed sediment settle.', 'Watch the Clock tag: the clock speeds up from seconds to one week.', 'Use the time buttons to jump to a moment.', 'Read the bed close-up from bottom to top.', 'Press + Drop another to add a second layer.'];
   }
   return { label: 'Settling', mount: mount, layout: layout, frame: frame, card: card, dirs: dirs, pdf: pdf, png: png, sweep: sweep, ctl: ctl,
            _test: { S: S, setMode: setMode, setPreset: setPreset, bedPieces: bedPieces, suspended: suspended, BINS: BINS, drops: function () { return drops; }, endTime: endTime } };
