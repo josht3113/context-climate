@@ -205,6 +205,15 @@ export const ES_SECTIONS = [
             status:      'live',
           },
           {
+            tags:        ['Rotation'],
+            title:       'Planet Rotation & Tilt',
+            description: 'All eight planets, the Moon and Pluto turning side by side on one clock, each on its true axial tilt. Compare them at equal or true size, from the side or from above, then look at any one up close.',
+            footerTags:  ['Rotation & Revolution', 'Axial Tilt'],
+            to:          '/earthandspace/planet-rotation',
+            thumb:       '/thumbs/planet-rotation.webp',
+            status:      'live',
+          },
+          {
             tags:        ["Earth's Rotation"],
             title:       'Foucault Pendulum',
             description: 'Time-lapse a Foucault pendulum at any latitude and compare how fast, and which way, its swing turns from pole to equator.',
