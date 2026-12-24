@@ -109,6 +109,7 @@ import SurfaceMap                     from './pages/SurfaceMap'
 import SurfaceAnalysis               from './pages/SurfaceAnalysis'
 import SeafloorSpreading               from './pages/SeafloorSpreading'
 import PlanetaryRetrograde         from './pages/PlanetaryRetrograde'
+import PlanetRotation              from './pages/PlanetRotation'
 import MissionToMars               from './pages/MissionToMars'
 import PlanetFormation             from './pages/PlanetFormation'
 import HrDiagram                   from './pages/HrDiagram'
@@ -312,6 +313,7 @@ export default function App() {
           <Route path="/earthandspace/hurricane-hazards"     element={<HurricaneHazards />}        />
           <Route path="/earthandspace/tornado-climatology"   element={<TornadoClimatology />}      />
           <Route path="/earthandspace/planetary-retrograde"         element={<PlanetaryRetrograde />}       />
+          <Route path="/earthandspace/planet-rotation"              element={<PlanetRotation />}            />
           <Route path="/earthandspace/mission-to-mars"               element={<MissionToMars />}             />
           <Route path="/earthandspace/planet-formation"              element={<PlanetFormation />}           />
           <Route path="/surface-map"                              element={<SurfaceMap />}               />
