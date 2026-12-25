@@ -8,6 +8,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/turning-sky',
   '/earthandspace/tracking-the-moon',
   '/earthandspace/moon-phase-simulator',
+  '/earthandspace/kepler-law3-periods',
   '/earthandspace/tidal-rhythm',
   '/earthandspace/kepler-triangulation',
   '/earthandspace/orders-of-magnitude',
