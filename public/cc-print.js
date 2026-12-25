@@ -19,7 +19,7 @@ const PDFJS='vendor/pdf.min.mjs', PDFJS_WORKER='vendor/pdf.worker.min.mjs', PNG_
 const LIB='vendor/jspdf.umd.min.js', LIB_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 const FONTS=[['PublicSans-Regular.ttf','PublicSans','normal'],['PublicSans-Bold.ttf','PublicSans','bold'],['ZillaSlab-Bold.ttf','ZillaSlab','bold'],
   ['CourierPrime-Regular.ttf','CourierPrime','normal'],['CourierPrime-Bold.ttf','CourierPrime','bold']];
-const K='#111111', S='#555555', M='#8a8a8a', L='#c4c4c4';
+const K='#111111', S='#555555', M='#5e5e5e', L='#7a7a7a', GRAT='#b0b0b0';      // ink, secondary text, main grid lines, fine grid lines (dark enough to survive a photocopier), map latitude/longitude lines
 let libP=null, fontData=null;
 
 function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load '+src)); document.head.appendChild(s); }); }
@@ -36,7 +36,8 @@ function textW(d,s,o){ o=o||{}; d.setFont(o.f||'PublicSans',o.b?'bold':'normal')
 function knock(d,s,x,y,o){ o=o||{}; const w=textW(d,s,o), h=o.s||9, x0=o.a==='center'?x-w/2:o.a==='right'?x-w:x; d.setFillColor('#ffffff'); d.rect(x0-1.6,y-h*0.78,w+3.2,h*1.02,'F'); text(d,s,x,y,o); }
 
 /* ── pens and paths ── */
-function pen(d,o){ if(o.w!=null) d.setLineWidth(o.w); if(o.c) d.setDrawColor(o.c); d.setLineDashPattern(o.dash||[],0); if(o.cap) d.setLineCap(o.cap); }
+/* thinnest printed line: 0.4 pt, main grid lines 0.6 pt */
+function pen(d,o){ if(o.w!=null) d.setLineWidth(Math.max(o.w,o.c===M?0.6:0.4)); if(o.c) d.setDrawColor(o.c); d.setLineDashPattern(o.dash||[],0); if(o.cap) d.setLineCap(o.cap); }
 function geoCtx(d){ return {moveTo:(x,y)=>d.moveTo(x,y), lineTo:(x,y)=>d.lineTo(x,y), closePath:()=>d.close(), arc:()=>{}, beginPath:()=>{}}; }
 function ringsPath(d,p,polys){ for(const poly of polys) for(const ring of poly){ ring.forEach((ll,i)=>{ const q=p(ll); if(i) d.lineTo(q[0],q[1]); else d.moveTo(q[0],q[1]); }); d.close(); } }
 function rectPath(d,F){ d.moveTo(F.x,F.y); d.lineTo(F.x+F.w,F.y); d.lineTo(F.x+F.w,F.y+F.h); d.lineTo(F.x,F.y+F.h); d.close(); }
@@ -93,9 +94,9 @@ function fit(a,x,y,w,h){ let fw=w, fh=w/a; if(fh>h){ fh=h; fw=h*a; } return {x,y
 /* grid, borders, coast, frame and edge labels. base {land,lakes,admin0,admin1}; praw = projection without clipExtent */
 function geoBase(d,F,p,praw,base,o){ o=o||{}; const step=o.step||10, lab=o.labStep||step, path=d3.geoPath(p,geoCtx(d)), LO=o.lon||[-180,180], LA=o.lat||[-80,85];
   clipRect(d,F);
-  pen(d,{w:0.3,c:L}); for(let lo=Math.ceil(LO[0]/step)*step;lo<=LO[1];lo+=step) path({type:'LineString',coordinates:d3.range(LA[0],LA[1]+1,2).map(la=>[lo,la])});
+  pen(d,{w:0.4,c:GRAT}); for(let lo=Math.ceil(LO[0]/step)*step;lo<=LO[1];lo+=step) path({type:'LineString',coordinates:d3.range(LA[0],LA[1]+1,2).map(la=>[lo,la])});
   for(let la=Math.ceil(LA[0]/step)*step;la<=LA[1];la+=step) path({type:'LineString',coordinates:d3.range(LO[0],LO[1]+1,2).map(lo=>[lo,la])}); d.stroke();
-  if(base.admin1){ pen(d,{w:0.25,c:'#9a9a9a'}); path(base.admin1); d.stroke(); }
+  if(base.admin1){ pen(d,{w:0.4,c:'#7c7c7c'}); path(base.admin1); d.stroke(); }
   if(base.admin0){ pen(d,{w:0.45,c:'#5a5a5a'}); path(base.admin0); d.stroke(); }
   if(base.lakes){ pen(d,{w:0.4,c:K}); path(base.lakes); d.stroke(); }
   pen(d,{w:0.65,c:K}); path(base.land); d.stroke();
@@ -112,11 +113,11 @@ function geoBase(d,F,p,praw,base,o){ o=o||{}; const step=o.step||10, lab=o.labSt
 function axes(d,F,o){ const ax=o.x, ay=o.y, X=v=>F.x+(v-ax.min)/(ax.max-ax.min)*F.w, Y=v=>F.y+F.h-(v-ay.min)/(ay.max-ay.min)*F.h;
   const seq=(a,lo,hi,st)=>{ const out=[]; if(!(st>0)) return out; for(let v=Math.ceil(lo/st-1e-9)*st;v<=hi+1e-9;v+=st) out.push(+v.toFixed(6)); return out; };
   if(o.grid!==false){
-    if(ax.minor){ pen(d,{w:0.2,c:L}); seq(0,ax.min,ax.max,ax.minor).forEach(v=>{ d.moveTo(X(v),F.y); d.lineTo(X(v),F.y+F.h); }); d.stroke(); }
-    if(ay.minor){ pen(d,{w:0.2,c:L}); seq(0,ay.min,ay.max,ay.minor).forEach(v=>{ d.moveTo(F.x,Y(v)); d.lineTo(F.x+F.w,Y(v)); }); d.stroke(); }
-    pen(d,{w:0.45,c:M}); seq(0,ax.min,ax.max,ax.step).forEach(v=>{ d.moveTo(X(v),F.y); d.lineTo(X(v),F.y+F.h); });
+    if(ax.minor){ pen(d,{w:0.55,c:L}); seq(0,ax.min,ax.max,ax.minor).forEach(v=>{ d.moveTo(X(v),F.y); d.lineTo(X(v),F.y+F.h); }); d.stroke(); }
+    if(ay.minor){ pen(d,{w:0.55,c:L}); seq(0,ay.min,ay.max,ay.minor).forEach(v=>{ d.moveTo(F.x,Y(v)); d.lineTo(F.x+F.w,Y(v)); }); d.stroke(); }
+    pen(d,{w:0.9,c:M}); seq(0,ax.min,ax.max,ax.step).forEach(v=>{ d.moveTo(X(v),F.y); d.lineTo(X(v),F.y+F.h); });
     seq(0,ay.min,ay.max,ay.step).forEach(v=>{ d.moveTo(F.x,Y(v)); d.lineTo(F.x+F.w,Y(v)); }); d.stroke(); }
-  pen(d,{w:0.8,c:K}); d.rect(F.x,F.y,F.w,F.h,'S');
+  pen(d,{w:1.4,c:K}); d.rect(F.x,F.y,F.w,F.h,'S');
   const fx=ax.fmt||(v=>String(v)), fy=ay.fmt||(v=>String(v)), tf={f:'CourierPrime',b:true,s:8,c:K};
   (ax.ticks||seq(0,ax.min,ax.max,ax.step).map(v=>({v,t:fx(v)}))).forEach(t=>text(d,t.t,X(t.v),F.y+F.h+11,Object.assign({a:'center'},tf)));
   (ay.ticks||seq(0,ay.min,ay.max,ay.step).map(v=>({v,t:fy(v)}))).forEach(t=>text(d,t.t,F.x-4,Y(t.v)+2.8,Object.assign({a:'right'},tf)));
@@ -136,9 +137,9 @@ function line(d,pts,o){ if(pts.length<2) return; pen(d,Object.assign({w:1,c:K},o
 function grid(d,x,y,cw,rh,head,rows,o){ o=o||{}; const hh=o.hh||30, w=cw.reduce((a,v)=>a+v,0), cx=[x]; cw.forEach(v=>cx.push(cx[cx.length-1]+v));
   head.forEach((h,i)=>{ d.setFont('PublicSans','bold'); d.setFontSize(o.hs||7.6); const ls=d.splitTextToSize(String(h),cw[i]-6);
     ls.forEach((l,k)=>text(d,l,(cx[i]+cx[i+1])/2,y+hh-5-(ls.length-1-k)*9,{s:o.hs||7.6,b:true,a:'center'})); });
-  pen(d,{w:0.35,c:M}); for(let i=1;i<rows.length;i++){ d.moveTo(x,y+hh+i*rh); d.lineTo(x+w,y+hh+i*rh); }
+  pen(d,{w:0.7,c:M}); for(let i=1;i<rows.length;i++){ d.moveTo(x,y+hh+i*rh); d.lineTo(x+w,y+hh+i*rh); }
   cx.slice(1,-1).forEach(v=>{ d.moveTo(v,y+hh); d.lineTo(v,y+hh+rows.length*rh); }); d.stroke();
-  pen(d,{w:0.8,c:K}); d.rect(x,y+hh,w,rows.length*rh,'S');
+  pen(d,{w:1.2,c:K}); d.rect(x,y+hh,w,rows.length*rh,'S');
   rows.forEach((r,i)=>r.forEach((t,k)=>{ if(t===''||t==null) return; const yy=y+hh+i*rh+rh/2+3;
     if(k<(o.names!=null?o.names:1)) text(d,t,cx[k]+5,yy,{s:o.ns||8.6,b:true}); else text(d,t,cx[k+1]-7,yy,{f:'CourierPrime',b:true,s:o.vs||9.5,a:'right'}); }));
   return y+hh+rows.length*rh; }
@@ -242,5 +243,5 @@ function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==
 let lastBlob=null;
 function save(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
 
-window.CCPrint={K,S,M,L, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, axes, line, grid, dome, toPNG, zip, mount, save, get lastBlob(){ return lastBlob; }};
+window.CCPrint={K,S,M,L,GRAT, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, axes, line, grid, dome, toPNG, zip, mount, save, get lastBlob(){ return lastBlob; }};
 })();
