@@ -21,6 +21,7 @@ export const PRINT_ROUTES = new Set([
   '/radioactive_decay_simulator',
   '/earthandspace/kepler-triangulation',
   '/earthandspace/planetary-retrograde',
+  '/earthandspace/sediment-transport',
   '/earthandspace/orders-of-magnitude',
   '/earthandspace/hr-diagram',
   '/earthandspace/hubbles-law-explorer',
