@@ -215,6 +215,7 @@
     </aside>
   </div>
 </div>
+<script src="cc-print.js"></script>
 <script src="long-island-glacial-terrain/lib/three.min.js"></script>
 <script src="long-island-glacial-terrain/lib/OrbitControls.js"></script>
 <script>
@@ -270,8 +271,8 @@ function scenarioOf(tab){
 
 const CACHE=new Map(); let worker=null, runId=0, running=null;
 function makeWorker(){ worker=new Worker('sand-dunes-model.js'); worker.onmessage=onWorker; worker.onerror=e=>{ console.error(e); $('busy').textContent='The model could not run in this browser'; }; }
-function getScenario(tab){
-  const def=scenarioOf(tab); if(!def) return null;
+function getScenario(tab,def0){
+  const def=def0||scenarioOf(tab); if(!def) return null;
   let S=CACHE.get(def.key);
   if(!S){ S={def, key:def.key, NX:def.nx, NY:def.ny, DX:def.dx, Lx:def.nx*def.dx, Ly:def.ny*def.dx, T:def.T, SE:def.secEvery, GE:Math.max(1,Math.round(def.gridEvery/def.secEvery))*def.secEvery, // the worker saves a grid every whole number of section steps
 
@@ -1256,6 +1257,66 @@ document.addEventListener('click',e=>{ if(!xmenu.contains(e.target)) setMenu(fal
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') setMenu(false); });
 
 
+/* ═══════════════════════ BLACK & WHITE PRINT SHEETS (shared cc-print.js) ═══════════════════════ */
+const PDF_PAGES=[{id:'dune',tab:'mig wind',label:'Parts of a dune'},{id:'move',tab:'mig',label:'Track a moving dune'},{id:'beds',tab:'beds',label:'Cross-beds: find the wind'},{id:'li',tab:'li',label:'Walking Dunes, Long Island'}];
+const PDF_VAL = { f: 'CourierPrime', b: true, s: 12 }, pdfNeg = v => String(v).replace('-', '\u2212');
+function pdfKit(o) { const P = window.CCPrint, tc = !!o.teacher, k = { P, tc, d: null, W: 0, H: 0 };
+  k.start = (or, title, sub, src) => { if (!k.d) k.d = P.doc(or); else k.d.addPage('letter', or); k.W = k.d.internal.pageSize.getWidth(); k.H = k.d.internal.pageSize.getHeight(); P.page(k.d, k.W, k.H, { title, sub, src, teacher: tc }); return k.d; };
+  k.ln = (x0, y0, x1, y1, w, c, dash) => P.line(k.d, [[x0, y0], [x1, y1]], { w: w || 1, c: c || P.K, dash: dash || [] });
+  k.arrow = (x0, y0, x1, y1, w, hl) => { const d = k.d, a = Math.atan2(y1 - y0, x1 - x0); hl = hl || 9; k.ln(x0, y0, x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7, w || 1.6);
+    d.setFillColor(P.K); d.moveTo(x1, y1); d.lineTo(x1 - Math.cos(a - 0.42) * hl, y1 - Math.sin(a - 0.42) * hl); d.lineTo(x1 - Math.cos(a + 0.42) * hl, y1 - Math.sin(a + 0.42) * hl); d.close(); d.fill(); };
+  k.num = (n, x, y) => { k.d.setFillColor('#ffffff'); P.pen(k.d, { w: 0.9, c: P.K }); k.d.circle(x, y, 9, 'FD'); P.text(k.d, String(n), x, y + 3.6, { s: 10, b: true, a: 'center' }); };
+  k.names = (list, x, y, w, cols) => { const cw = w / cols, rows = Math.ceil(list.length / cols); list.forEach((t, i) => { const cx = x + Math.floor(i / rows) * cw, cy = y + (i % rows) * 27; k.num(i + 1, cx + 9, cy - 4); k.ln(cx + 24, cy + 2, cx + cw - 16, cy + 2, 0.6, P.S); if (tc) P.text(k.d, t, cx + 28, cy - 1.5, { s: 10.5, b: true }); }); };
+  k.blank = (lab, unit, val, x, y, bw) => { const lw = P.textW(k.d, lab, { s: 10 }) + 5; P.text(k.d, lab, x, y, { s: 10 }); k.ln(x + lw, y + 2, x + lw + bw, y + 2, 0.6, P.S); if (unit) P.text(k.d, unit, x + lw + bw + 4, y, { s: 10 }); if (tc) P.text(k.d, val, x + lw + bw / 2, y - 1, Object.assign({ a: 'center' }, PDF_VAL)); };
+  k.v = s => tc ? pdfNeg(s) : '';
+  return k; }
+/* contour lines of a grid (row 0 = north) at one level → polylines of [col, row] */
+function isoLines(g, w, h, lv) { const segs = new Map(), key = p => Math.round(p[0] * 64) + '_' + Math.round(p[1] * 64), out = [], add = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) { const kk = key(p); if (!segs.has(kk)) segs.set(kk, []); segs.get(kk).push(q); } };
+  const f = (a, b) => (lv - a) / (b - a); for (let r = 0; r < h - 1; r++) for (let c = 0; c < w - 1; c++) { const A = g[r * w + c] - 0, B = g[r * w + c + 1], C = g[(r + 1) * w + c + 1], D_ = g[(r + 1) * w + c], n = (A > lv) + (B > lv) * 2 + (C > lv) * 4 + (D_ > lv) * 8; if (n === 0 || n === 15) continue;
+    const T_ = () => [c + f(A, B), r], R = () => [c + 1, r + f(B, C)], Bo = () => [c + f(D_, C), r + 1], L = () => [c, r + f(A, D_)];
+    if (n === 1 || n === 14) add(L(), T_()); else if (n === 2 || n === 13) add(T_(), R()); else if (n === 4 || n === 11) add(R(), Bo()); else if (n === 8 || n === 7) add(Bo(), L()); else if (n === 3 || n === 12) add(L(), R()); else if (n === 6 || n === 9) add(T_(), Bo()); else if (n === 5) { add(L(), T_()); add(R(), Bo()); } else { add(T_(), R()); add(Bo(), L()); } }
+  const take = p => { const l = segs.get(key(p)); if (!l || !l.length) return null; const q = l.pop(), m = segs.get(key(q)), i = m.findIndex(v => key(v) === key(p)); if (i >= 0) m.splice(i, 1); return q; };
+  const walk = kk => { const [x, y] = kk.split('_').map(v => v / 64), pl = [[x, y]]; let q = take(pl[0]); while (q) { pl.push(q); q = take(q); } if (pl.length > 1) out.push(pl); };
+  for (const [kk, l] of segs) if (l.length === 1) walk(kk); for (const [kk, l] of segs) while (l.length) walk(kk); return out; }
+async function pdfBuild(o){ const k=pdfKit(o), {P,tc}=k, NAME='Sand Dunes & Cross-Bedding', SRC=NAME+' · minimal dune model (Kroy, Sauermann & Herrmann, 2002)', has=l=>l.some(id=>o.pages.includes(id)), wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const vt=(s,x,y)=>{ const d=k.d; d.setFont('PublicSans','bold'); d.setFontSize(10); d.setTextColor(P.K); d.text(s,x,y+d.getTextWidth(s)/2,{angle:90}); };
+  /* run a scenario to the end; the one on screen finishes first so the two don't trade places */
+  const finish=async(tab,def)=>{ for(let i=0;i<1500;i++){ const c=scen(); if(c&&!c.done){ await wait(80); continue; } const S=getScenario(tab,def); if(S.done) return S; await wait(80); } throw new Error('model timed out'); };
+  const oneDef=()=>{ const q=st.mig.dunes; st.mig.dunes='one'; try{ return scenarioOf('mig'); } finally{ st.mig.dunes=q; } }, wn=WINDS[st.mig.wind];
+  const M1=has(['dune','move'])?await finish('mig',oneDef()):null; if(M1&&M1.metr.length<M1.sec.length) for(let n=M1.metr.length;n<M1.sec.length;n++) M1.metr.push(rowMetrics(M1,n));
+  let BD=null; if(has(['beds'])){ const q=st.beds.supply; if(q==='none') st.beds.supply='lots'; let def; try{ def=scenarioOf('beds'); } finally{ st.beds.supply=q; } BD=await finish('beds',def); } if(has(['li'])){ await LIload(); if(!LI.ready) throw new Error('Long Island data'); }
+  /* top of the slip face: where the steep side begins, q points per 2 m */
+  const brink=(p,q)=>{ let c=0; p.forEach((v,i)=>{ if(v[1]>p[c][1]) c=i; }); while(c<p.length-q-1&&(p[c][1]-p[c+q][1])/2<0.45) c++; return c; };
+  const row=(S,n,x0,x1,st_)=>{ const p=[]; for(let x=x0;x<=x1+1e-6;x+=st_) p.push([x,secH(S,n,x)]); return p; };
+  const pg={
+    dune(){ const S=M1, n=Math.round(4/S.SE), t=tracks(S,n)[0], b=bodies(S.sec[n],S.DX)[0], sl=slopesOf(S.sec[n],S.DX,b), d=k.start('l','Parts of a sand dune','Cut through the middle of a dune · true scale, so angles can be measured',SRC), F={x:40,y:112,w:712,h:190}, wd=56, s=F.w/wd, c=t.cxAt[n]+1, X=x=>F.x+(x-c+wd/2)*s, yg=F.y+F.h-24, Y=z=>yg-z*s, p=row(S,n,c-wd/2,c+wd/2,0.25);
+      d.setFillColor('#e2e2e2'); p.map(q=>[X(q[0]),Y(q[1])]).concat([[F.x+F.w,yg],[F.x,yg]]).forEach((q,i)=>i?d.lineTo(q[0],q[1]):d.moveTo(q[0],q[1])); d.close(); d.fill(); P.line(d,p.map(q=>[X(q[0]),Y(q[1])]),{w:2.4}); k.ln(F.x,yg,F.x+F.w,yg,1.4); [0,1,2].forEach(i=>k.arrow(F.x+20,F.y+4+i*17,F.x+96,F.y+4+i*17,2,10)); P.text(d,'Wind',F.x+104,F.y+25,{s:12,b:true});
+      let ci=0; p.forEach((q,i)=>{ if(q[1]>p[ci][1]) ci=i; }); const br=brink(p,8);const cr=p[ci], at=x=>[X(x),Y(p.reduce((a,q)=>Math.abs(q[0]-x)<Math.abs(a[0]-x)?q:a)[1])], tag=(i,q,dx,dy)=>{ k.ln(q[0],q[1],q[0]+dx,q[1]+dy,0.9); k.num(i,q[0]+dx,q[1]+dy); }; let e=br; while(e<p.length-1&&p[e][1]>0.4) e++; const fx=(p[br][0]+p[e][0])/2+0.2;
+      tag(1,at(cr[0]-11),-14,-38); tag(2,at(cr[0]),0,-36); tag(3,at(fx),40,-26); k.ln(F.x+20,yg+16,F.x+20+10*s,yg+16,2.4); P.text(d,'10 m',F.x+26+10*s,yg+19.5,{s:10,b:true});
+      k.names(['Windward (stoss) slope','Crest','Slip face'],40,346,712,3); P.grid(d,40,372,[200,130],30,['','Measured'],[['Dune height (m)',k.v(b.H.toFixed(1))],['Windward slope (°)',k.v(sl.stoss.toFixed(0))],['Slip face angle (°)',k.v(sl.lee.toFixed(0))]],{hh:18,hs:9.6,ns:11,vs:12.5}); P.text(d,'Where does sand erode? Where is it deposited?',400,404,{s:11}); [['Erodes:','windward slope'],['Deposited:','slip face']].forEach(([a,v],i)=>{ const y=432+i*30; P.text(d,a,400,y,{s:11,b:true}); k.ln(468,y+2,740,y+2,0.6,P.S); if(tc) P.text(d,v,474,y-1.5,{s:11,b:true}); }); },
+
+    move(){ const S=M1, T=[0,3,6,9,12], N=T.map(t=>Math.min(S.sec.length-1,Math.round(t/S.SE))), tr=tracks(S,N[4])[0], x0=Math.floor((tr.cxAt[0]-24)/10)*10, W=Math.max(120,Math.ceil((tr.cxAt[N[4]]-x0+22)/20)*20), d=k.start('p','Track a moving dune','One dune, seen every 3 years · wind '+wn.mph+' mph, blowing to the right',SRC+' · sand-moving wind for part of each year'), F={x:76,w:484}, s=F.w/W, X=x=>F.x+(x-x0)*s, crest=[];
+      T.forEach((t,i)=>{ const yg=146+i*58, p=row(S,N[i],x0,x0+W,0.5); crest.push(Math.round(p[brink(p,4)][0]-x0)); d.setFillColor('#e2e2e2'); p.map(q=>[X(q[0]),yg-q[1]*s*1.5]).concat([[F.x+F.w,yg],[F.x,yg]]).forEach((q,j)=>j?d.lineTo(q[0],q[1]):d.moveTo(q[0],q[1])); d.close(); d.fill(); });
+      const yb=146+4*58; for(let v=0;v<=W;v+=2) k.ln(X(x0+v),92,X(x0+v),yb+5,v%10===0?0.9:0.55,v%10===0?P.M:P.L); T.forEach((t,i)=>{ const yg=146+i*58; P.line(d,row(S,N[i],x0,x0+W,0.5).map(q=>[X(q[0]),yg-q[1]*s*1.5]),{w:2.2}); k.ln(F.x,yg,F.x+F.w,yg,1.3); P.text(d,t+' yr',F.x-8,yg,{s:10.5,b:true,a:'right'}); if(tc){ const x=X(x0+crest[i]); k.arrow(x,yg-46,x,yg-32,1.8,7); } }); for(let v=0;v<=W;v+=20) P.text(d,String(v),X(x0+v),yb+17,{f:'CourierPrime',b:true,s:9.5,a:'center'}); P.text(d,'Distance along the ground (m)',F.x+F.w/2,yb+32,{s:10,b:true,a:'center'});
+      const ty=432; P.grid(d,36,ty,[56,92],40,['Time (yr)','Top of slip face (m)'],T.map((t,i)=>[String(t),k.v(crest[i])]),{hh:30,hs:9,ns:11,vs:12.5}); const mx=Math.ceil(Math.max(...crest)/20)*20+20, G={x:246,y:446,w:314,h:216}, ax=P.axes(d,G,{x:{min:0,max:12,step:3,minor:1,title:'Time (yr)'},y:{min:0,max:mx,step:20,minor:5,title:'Top of slip face (m)'},yTitleGap:32}); if(tc){ P.line(d,T.map((t,i)=>[ax.X(t),ax.Y(crest[i])]),{w:2}); T.forEach((t,i)=>P.shape(d,0,ax.X(t),ax.Y(crest[i]),3.4,true)); } k.blank('Average speed of the dune:','m/yr',((crest[4]-crest[0])/12).toFixed(1),246,714,54); },
+
+    beds(){ const S=BD, N=S.sec.length-1, d=k.start('l','Which way did the wind blow?','Sandstone made from old dunes · true scale',SRC+' · lines mark old slip faces, 0.4 years apart'), F={x:40,y:96,w:712,h:0}, x0=S.Lx/2-18, wd=36, zc=(()=>{ let z=1e9; for(let x=x0;x<=x0+wd;x+=0.5) z=Math.min(z,secH(S,N,x)); return Math.max(1.5,z); })(), sc=F.w/wd, ve=Math.min(2,Math.max(1,Math.floor(300/(zc*sc)*2)/2)), H=zc*sc*ve; F.h=H;
+      /* deposit time on a fine grid: the last time the surface was at or below z */
+      const gx=0.1, gz=0.025, w=Math.round(wd/gx)+1, h=Math.round(zc/gz)+1, G=new Float32Array(w*h); for(let i=0;i<w;i++){ const x=x0+i*gx; let j=h-1; const col=new Float32Array(h); let m=1e9; for(let n=N;n>=0&&j>=0;n--){ const v=secH(S,n,x); if(v<m){ m=v; while(j>=0&&j*gz>=v){ col[j]=n*S.SE; j--; } } } while(j>=0){ col[j]=-3; j--; } for(j=0;j<h;j++) G[(h-1-j)*w+i]=col[j]; }
+      const sm=l=>l.map((q,i)=>{ if(i<3||i>l.length-4) return q; let a=0,b=0; for(let j=-3;j<=3;j++){ a+=l[i+j][0]; b+=l[i+j][1]; } return [a/7,b/7]; }), X=c=>F.x+c*gx*sc, Y=r=>F.y+r*gz*sc*ve; P.clipRect(d,F); d.setFillColor('#ededed'); d.rect(F.x,F.y,F.w,F.h,'F'); for(let t=0;t<=N*S.SE;t+=0.4) isoLines(G,w,h,t+0.013).filter(l=>l.length>8).forEach(l=>P.line(d,sm(l).map(q=>[X(q[0]),Y(q[1])]),{w:0.9}));
+      const old=new Float32Array(w*h).map((_,i)=>G[i]<-1?0:1); isoLines(old,w,h,0.5).forEach(l=>P.line(d,l.map(q=>[X(q[0]),Y(q[1])]),{w:1.6})); d.restoreGraphicsState(); P.pen(d,{w:1.6,c:P.K}); d.rect(F.x,F.y,F.w,F.h,'S'); const y=F.y+F.h; k.ln(F.x,y+14,F.x+5*sc,y+14,2.4); P.text(d,'5 m',F.x+5*sc+6,y+17.5,{s:10,b:true}); P.text(d,'West',F.x+2,F.y-6,{s:11,b:true}); P.text(d,'East',F.x+F.w-2,F.y-6,{s:11,b:true,a:'right'});
+      if(ve>1){ d.setFillColor('#ffffff'); d.rect(36,56,500,13,'F'); P.text(d,'Sandstone made from old dunes · vertical exaggeration '+ve+'\u00d7',36,65,{s:9.5,c:P.S}); } if(tc){ k.arrow(F.x+F.w/2-60,F.y-10,F.x+F.w/2+60,F.y-10,2.6,12); P.text(d,'Wind',F.x+F.w/2-68,F.y-6,{s:10.5,b:true,a:'right'}); } const by=y+52; k.blank('Layers slope down toward the:','','east',40,by,90); k.blank('Wind blew from the:','','west',330,by,90); k.blank('Dunes traveled toward the:','','east',40,by+28,90); },
+
+    li(){ const T=LI.meta.transect, Q=['2012','2014','2024'], M=T.measure, d=k.start('p','The Walking Dunes, Long Island','One dune at Napeague, measured by airplane in three years · vertical exaggeration 4\u00d7',NAME+' · lidar elevation: USACE 2012, USGS 3DEP 2014 and 2024 · wind: East Hampton Airport (KHTO), '+LI.meta.wind.years+', via Iowa Environmental Mesonet'), s0=-70, s1=100, F={x:76,y:92,w:484,h:0}, zT=16, sc=F.w/(s1-s0); F.h=zT*sc*4; const ax=P.axes(d,F,{x:{min:0,max:170,step:10,minor:5,title:'Distance along the section, WNW to ESE (m)',fmt:v=>v%20===0?String(v):''},y:{min:0,max:zT,step:4,minor:1,title:'Elevation (m)'},yTitleGap:28}), D=[[2,3],[7,4],[]], W=[1.8,1.8,2.6];
+      Q.forEach((y,i)=>{ let r=[]; P.clipRect(d,F); T.profiles[y].forEach((v,j)=>{ const s=T.s0+j*T.ds; if(v==null||s<s0||s>s1) return; r.push([ax.X(s-s0),ax.Y(v)]); }); P.line(d,r,{w:W[i],dash:D[i]}); d.restoreGraphicsState(); const x=F.x+i*110; P.line(d,[[x,F.y+F.h+42],[x+30,F.y+F.h+42]],{w:W[i],dash:D[i]}); P.text(d,y,x+36,F.y+F.h+45.5,{s:10.5,b:true}); });
+      if(tc) Q.forEach((y,i)=>{ const x=M[y].face_s, v=T.profiles[y][Math.round((x-T.s0)/T.ds)]; P.shape(d,0,ax.X(x-s0),ax.Y(v),4,true); }); const y0=F.y+F.h+72, f=Q.map(y=>Math.round(M[y].face_s-s0)); P.text(d,'Slip face: the steepest part of each line’s right side.',76,y0,{s:10}); P.grid(d,76,y0+6,[130,100],26,['','Slip face position (m)'],Q.map((y,i)=>[y,k.v(f[i])]),{hh:20,hs:9.2,ns:11,vs:12.5}); k.blank('Moved, 2012 to 2024:','m',f[2]-f[0],330,y0+52,46); k.blank('Average speed:','m/yr',((f[2]-f[0])/12).toFixed(1),330,y0+80,46);
+      const w=LI.meta.wind.dp, mx=Math.max(...w), R=84, cx=190, cy=y0+258; P.text(d,'Winds strong enough to move sand',cx,cy-R-30,{s:11,b:true,a:'center'}); [0.5,1].forEach(q=>{ P.pen(d,{w:0.9,c:P.M}); d.circle(cx,cy,R*q,'S'); }); w.forEach((v,i)=>{ const a0=(i*22.5-9-90)*Math.PI/180, a1=(i*22.5+9-90)*Math.PI/180, r=R*Math.sqrt(v/mx); d.setFillColor('#8a8a8a'); P.pen(d,{w:0.9,c:P.K}); d.moveTo(cx,cy); for(let q=0;q<=6;q++){ const a=a0+(a1-a0)*q/6; d.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r); } d.close(); d.fillStroke(); }); [['N',0,-R-6],['S',0,R+15],['E',R+12,4],['W',-R-12,4]].forEach(([t,x,y])=>P.text(d,t,cx+x,cy+y,{f:'CourierPrime',b:true,s:12,a:'center'})); P.text(d,'Petals point to where the wind came from.',cx,cy+R+32,{s:9.5,a:'center'});
+      [['Sand-moving winds come mostly from the:','west',cy-24],['Sand moves toward the:','east',cy+30]].forEach(([t,v,y])=>{ P.text(d,t,330,y,{s:10}); k.ln(330,y+24,540,y+24,0.6,P.S); if(tc) P.text(d,v,336,y+21,PDF_VAL); }); },
+  };
+  for(const id of o.pages) pg[id](); return k.d; }
+if(window.CCPrint){ const ui=CCPrint.mount({before:xbtn.parentNode,status:$('expStatus'),teacher:true,pages:PDF_PAGES,filename:o=>'sand-dunes'+(o.pages.length===1?'_'+o.pages[0]:'_sheets'),build:pdfBuild,onStart:()=>{ stopPlay(); st.liPlay=false; }});
+  ui.button.addEventListener('click',()=>{ setMenu(false); PDF_PAGES.forEach(p=>{ ui.panel.querySelector('[data-p="'+p.id+'"]').checked=p.tab.split(' ').includes(st.tab); }); ui.sync(); }); xbtn.addEventListener('click',()=>ui.close()); }
+
 /* ═══════════════════════ LOOP + INIT ═══════════════════════ */
 let last=performance.now(), cardT=0;
 function loop(t){ const dt=Math.min(0.05,(t-last)/1000); last=t;
@@ -1279,7 +1340,7 @@ sizeStage();
   requestAnimationFrame(loop);
   if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>requestRender());
 })();
-window.DUNES={st,scen,setTab,setT,render,CACHE,tracks,bodies,slopesOf,grainPath,bedsColumn,cardModel,LI};
+window.DUNES={ pdfBuild, PDF_PAGES,st,scen,setTab,setT,render,CACHE,tracks,bodies,slopesOf,grainPath,bedsColumn,cardModel,LI};
 })();
 </script>
 </body>
