@@ -128,6 +128,9 @@ canvas { display: block; }
   .ptab .hl { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .rtrack div { transition: none; } }
+#pslot, #pstat:empty { display: none; }
+#pstat { font: 13px var(--font-body); color: var(--color-text-secondary); white-space: nowrap; }
+@media (max-width: 1560px) { .isob .nm { display: none; } }
 </style>
 </head>
 <body>
@@ -139,6 +142,7 @@ canvas { display: block; }
   </div>
   <div class="sp"></div>
   <div id="isoRow"></div>
+  <span id="pstat" aria-live="polite"></span><span id="pslot"></span>
 </header>
 
 <section class="view on" id="vSim">
@@ -193,6 +197,7 @@ canvas { display: block; }
   </div>
 </section>
 
+<script src="cc-print.js"></script>
 <script>
 // ── ESSRT 2026 p. 12, in page order ──────────────────────────────────────
 var ISO = [
@@ -622,6 +627,39 @@ function setMode(m) {
 document.querySelectorAll('#modeSeg .cc-segmented-btn').forEach(function (b) { b.onclick = function () { setMode(b.dataset.mode); }; });
 var rT = 0;
 window.addEventListener('resize', function () { clearTimeout(rT); rT = setTimeout(function () { if (S.mode === 'sim') render(); else drawAge(); }, 60); });
+// ═════════════════ BLACK & WHITE PRINT SHEETS (shared cc-print.js) ═════════════════
+const PDF_PAGES = [{ id: 'atoms', mode: 'sim', label: 'Shade the parent atoms' }, { id: 'curve', mode: 'sim', label: 'Half-lives · table and graph' }, { id: 'date', mode: 'date', label: 'Date the samples · decay curve' }];
+const PDF_VAL = { f: 'CourierPrime', b: true, s: 12 }, pdfNeg = v => String(v).replace('-', '\u2212');
+function pdfKit(o) { const P = window.CCPrint, tc = !!o.teacher, k = { P, tc, d: null, W: 0, H: 0 };
+  k.start = (or, title, sub, src) => { if (!k.d) k.d = P.doc(or); else k.d.addPage('letter', or); k.W = k.d.internal.pageSize.getWidth(); k.H = k.d.internal.pageSize.getHeight(); P.page(k.d, k.W, k.H, { title, sub, src, teacher: tc }); return k.d; };
+  k.ln = (x0, y0, x1, y1, w, c, dash) => P.line(k.d, [[x0, y0], [x1, y1]], { w: w || 1, c: c || P.K, dash: dash || [] });
+  k.arrow = (x0, y0, x1, y1, w, hl) => { const d = k.d, a = Math.atan2(y1 - y0, x1 - x0); hl = hl || 9; k.ln(x0, y0, x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7, w || 1.6);
+    d.setFillColor(P.K); d.moveTo(x1, y1); d.lineTo(x1 - Math.cos(a - 0.42) * hl, y1 - Math.sin(a - 0.42) * hl); d.lineTo(x1 - Math.cos(a + 0.42) * hl, y1 - Math.sin(a + 0.42) * hl); d.close(); d.fill(); };
+  k.num = (n, x, y) => { k.d.setFillColor('#ffffff'); P.pen(k.d, { w: 0.9, c: P.K }); k.d.circle(x, y, 9, 'FD'); P.text(k.d, String(n), x, y + 3.6, { s: 10, b: true, a: 'center' }); };
+  k.names = (list, x, y, w, cols) => { const cw = w / cols, rows = Math.ceil(list.length / cols); list.forEach((t, i) => { const cx = x + Math.floor(i / rows) * cw, cy = y + (i % rows) * 27; k.num(i + 1, cx + 9, cy - 4); k.ln(cx + 24, cy + 2, cx + cw - 16, cy + 2, 0.6, P.S); if (tc) P.text(k.d, t, cx + 28, cy - 1.5, { s: 10.5, b: true }); }); };
+  k.blank = (lab, unit, val, x, y, bw) => { const lw = P.textW(k.d, lab, { s: 10 }) + 5; P.text(k.d, lab, x, y, { s: 10 }); k.ln(x + lw, y + 2, x + lw + bw, y + 2, 0.6, P.S); if (unit) P.text(k.d, unit, x + lw + bw + 4, y, { s: 10 }); if (tc) P.text(k.d, val, x + lw + bw / 2, y - 1, Object.assign({ a: 'center' }, PDF_VAL)); };
+  k.v = s => tc ? pdfNeg(s) : '';
+  return k; }
+async function pdfBuild(o) { const k = pdfKit(o), { P, tc } = k, NAME = 'Radioactive Decay Simulator', iso = ISO[S.iso], big = y => y === 0 ? '0' : y >= 1e9 ? +(y / 1e9).toPrecision(4) + ' billion' : y >= 1e6 ? +(y / 1e6).toPrecision(4) + ' million' : fmtN(y), pc = h => { const v = 100 * Math.pow(2, -h); return v >= 10 ? String(+v.toFixed(1)) : v.toFixed(1); };
+  const pg = {
+    atoms() { const d = k.start('l', 'Half-life: shade the parent atoms left', 'Each box starts with 64 atoms of ' + iso.par.toLowerCase() + ' · half-life ' + iso.hls.replace(/yr/, 'years'), NAME), r = (() => { let q = 11; return () => (q = q * 16807 % 2147483647) / 2147483647; })(), ord = Array.from({ length: 64 }, (_, i) => i); for (let i = 63; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ord[i], ord[j]] = [ord[j], ord[i]]; }
+      for (let h = 0; h < 6; h++) { const x = 36 + (h % 3) * 244, y = 84 + Math.floor(h / 3) * 246, n = 64 >> h, keep = new Set(ord.slice(0, n)); P.pen(d, { w: 1.1, c: P.K }); d.rect(x, y, 232, 238, 'S'); P.text(d, h === 0 ? 'Start' : h + (h === 1 ? ' half-life' : ' half-lives'), x + 10, y + 19, { s: 12.5, b: true }); P.text(d, h === 0 ? '0 years' : big(h * iso.hl) + ' years', x + 222, y + 19, { f: 'CourierPrime', b: true, s: 10.5, a: 'right' });
+        for (let i = 0; i < 64; i++) { const cx = x + 36 + (i % 8) * 22.9, cy = y + 40 + Math.floor(i / 8) * 21.4, on = h === 0 || tc && keep.has(i); d.setFillColor(on ? '#8f8f8f' : '#ffffff'); P.pen(d, { w: 1, c: P.K }); d.circle(cx, cy, 7.8, 'FD'); }
+        if (h === 0) P.text(d, 'Parent: 64      Daughter: 0', x + 10, y + 226, { s: 10.5, b: true }); else { k.blank('Parent:', '', String(n), x + 10, y + 226, 44); k.blank('Daughter:', '', String(64 - n), x + 112, y + 226, 44); } } },
+
+    curve() { const d = k.start('l', 'Decay of ' + iso.par.toLowerCase(), 'It decays to ' + iso.dau.toLowerCase() + ' · half-life ' + iso.hls.replace(/yr/, 'years') + ' · plot parent as dots and daughter as squares', NAME); P.grid(d, 36, 84, [58, 92, 64, 66], 42, ['Half-lives', 'Time (years)', 'Parent left (%)', 'Daughter (%)'], [0, 1, 2, 3, 4, 5, 6].map(h => [String(h), big(h * iso.hl), h === 0 ? '100' : k.v(pc(h)), h === 0 ? '0' : k.v(String(+(100 - pc(h)).toFixed(1)))]), { hh: 32, hs: 9.2, ns: 13, vs: 11.5 });
+      const F = { x: 362, y: 92, w: 390, h: 400 }, ax = P.axes(d, F, { x: { min: 0, max: 6, step: 1, minor: 0.25, title: 'Half-lives' }, y: { min: 0, max: 100, step: 10, minor: 2, title: 'Share of the atoms (%)' }, yTitleGap: 30 }); if (tc) { const f = h => 100 * Math.pow(2, -h), Q = Array.from({ length: 121 }, (_, i) => i / 20); P.line(d, Q.map(h => [ax.X(h), ax.Y(f(h))]), { w: 2.2 }); P.line(d, Q.map(h => [ax.X(h), ax.Y(100 - f(h))]), { w: 2.2, dash: [7, 4] }); for (let h = 0; h < 7; h++) { P.shape(d, 0, ax.X(h), ax.Y(f(h)), 3.4, true); P.shape(d, 1, ax.X(h), ax.Y(100 - f(h)), 3.6, true); } P.knock(d, 'Parent', ax.X(3.6), ax.Y(16), { s: 11, b: true }); P.knock(d, 'Daughter', ax.X(3.6), ax.Y(82), { s: 11, b: true }); }
+      k.blank('Parent and daughter are equal after', 'half-life', '1', 36, 456, 34); k.blank('Parent left after 2.5 half-lives:', '%', '18', 36, 486, 40); },
+
+    date() { const R = [['otzi', 'c14'], ['palisades', 'u235'], ['marcy', 'u235'], ['marcy', 'u238'], ['jackhills', 'u238']].map(([s, i]) => ({ s: SAMPLES.find(q => q.id === s), o: ISO.find(q => q.id === i) })), d = k.start('l', 'Date the samples', 'Read the half-lives from the curve, then multiply by the length of one half-life', NAME + ' · published ages: ETH Zürich; Dunning & Hodych 1990; Hamilton et al. 2004; Wilde et al. 2001'), F = { x: 72, y: 88, w: 680, h: 252 }, ax = P.axes(d, F, { x: { min: 0, max: 3, step: 0.5, minor: 0.05, title: 'Half-lives' }, y: { min: 0, max: 100, step: 10, minor: 5, title: 'Parent left (%)' }, yTitleGap: 28 }), f = h => 100 * Math.pow(2, -h); P.line(d, Array.from({ length: 151 }, (_, i) => [ax.X(i / 50), ax.Y(f(i / 50))]), { w: 2.4 });
+      if (tc) R.forEach((r, i) => { const h = r.s.age / r.o.hl; P.line(d, [[F.x, ax.Y(f(h))], [ax.X(h), ax.Y(f(h))], [ax.X(h), F.y + F.h]], { w: 1.4, dash: [5, 3] }); P.shape(d, 0, ax.X(h), ax.Y(f(h)), 3.4, true); const lo = i === 1 || i === 4; P.knock(d, 'ABCDE'[i], ax.X(h) + (lo ? 7 : 5), ax.Y(f(h)) + (lo ? 13 : -7), { s: 11.5, b: true }); });
+      P.grid(d, 36, 384, [24, 158, 92, 118, 96, 88, 144], 28, ['', 'Sample', 'Parent isotope', 'One half-life (years)', 'Parent left (%)', 'Half-lives', 'Age (years)'], R.map((r, i) => [' ABCDE'[i + 1], r.s.name, r.o.par, r.o.hls.replace(/ yr/, ''), String(+(100 * Math.pow(2, -r.s.age / r.o.hl)).toFixed(1)), k.v((r.s.age / r.o.hl).toFixed(2)), k.v(big(r.s.age))]), { hh: 20, hs: 9.2, ns: 10.2, vs: 11.5, names: 3 }); },
+  };
+  for (const id of o.pages) pg[id](); return k.d; }
+if (window.CCPrint) { const ui = CCPrint.mount({ before: $('pslot'), status: $('pstat'), teacher: true, pages: PDF_PAGES, filename: o => 'radioactive-decay' + (o.pages.length === 1 ? '_' + o.pages[0] : '_sheets'), build: pdfBuild });
+  ui.button.addEventListener('click', () => { PDF_PAGES.forEach(p => { ui.panel.querySelector('[data-p="' + p.id + '"]').checked = p.mode === S.mode; }); ui.sync(); }); }
+window.__RD = { S, ISO, SAMPLES, setIso, setMode, setSample, pdfBuild, PDF_PAGES };
+
 buildSamples();
 (function boot() {
   var q = new URLSearchParams(location.search);

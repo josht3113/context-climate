@@ -18,6 +18,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/kepler-law3-periods',
   '/earthandspace/seasons-explorer',
   '/earthandspace/tidal-rhythm',
+  '/radioactive_decay_simulator',
   '/earthandspace/kepler-triangulation',
   '/earthandspace/planetary-retrograde',
   '/earthandspace/orders-of-magnitude',
