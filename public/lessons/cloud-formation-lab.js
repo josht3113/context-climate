@@ -1,5 +1,7 @@
 /* Cloud Formation Lab — lesson sheet content for cc-lesson.js.
- * Student wording is Josh's (Lesson Planning project, Dec 24 2026). Tool-table answers are not stored here:
+ * Student wording is Josh's (Lesson Planning project, Dec 24–25 2026).
+ * The sheet is printed from `parts` (A–F, each one standing alone) in two named groups; assemble() at the end of
+ * this file decides what else prints with a given choice of parts: title, opening, definitions, conclusion, closing questions. Tool-table answers are not stored here:
  * blocks with `ans` are filled on the teacher copy from the tool's own readouts (lessonAnswers() in
  * cloud_formation_lab.html). Blocks with `key` carry answers that do not depend on the tool.
  * Line drawings are in `figures` at the end of this file. Photographs and outside charts go in
@@ -9,13 +11,27 @@
   course: 'Earth & Space Science',
   imgDir: 'lessons/cloud-formation-lab/',
   link: 'contextclimate.io/earthandspace/cloud-formation-lab?lesson=1',
-  sections: [
-  { id: 'day1', label: 'Day 1', blocks: [
+  groups: [{ id: 'vapor', label: 'Water Vapor in the Air' }, { id: 'cloud', label: 'From Rising Air to Cloud' }],
+  /* opening paragraph and pictures: printed when any of Parts D, E, F is */
+  intro: [
     { t: 'p', text: 'The formation of clouds in the atmosphere requires that certain conditions are met. Often, it is rising air that is associated with changes in the air\u2019s capacity to hold water vapor. We have discussed the conditions that lead to convection currents and the formation of sea breezes. These rising currents of air are often visible in the atmosphere as lines of cumulus clouds. A diagram and satellite image of this phenomenon over Long Island are shown below.' },
-    { t: 'img', ids: ['sea-breeze', 'satellite'], caps: ['sea-breeze diagram', 'satellite image of cumulus lines over Long Island'], credits: [null, 'Satellite image: NASA MODIS'], h: 132 },
-    { t: 'p', text: 'Open the Cloud Formation Lab: **contextclimate.io/earthandspace/cloud-formation-lab?lesson=1**' },
-    { t: 'day', text: 'DAY 1' },
-    { t: 'ask', text: 'Question for the day: What decides whether air is saturated?' },
+    { t: 'img', ids: ['sea-breeze', 'satellite'], caps: ['sea-breeze diagram', 'satellite image of cumulus lines over Long Island'], credits: [null, 'Satellite image: NASA MODIS'], h: 132 }
+  ],
+  link: [
+    { t: 'p', text: 'Open the Cloud Formation Lab: **contextclimate.io/earthandspace/cloud-formation-lab?lesson=1**' }
+  ],
+  /* printed inside Part A ({ t: 'defs' }); at the top of the sheet, with the dewpoint depression line, when Part A is left out */
+  defs: [
+    { t: 'p', text: '**Saturation:** the condition in which air contains the maximum amount of water vapor possible at a given temperature.' },
+    { t: 'p', text: '**Relative humidity:** the ratio of the actual amount of water vapor in the air to the maximum amount the air can hold at a given temperature, expressed as a percent.' },
+    { t: 'p', text: '**Dewpoint temperature:** the temperature to which air must be cooled in order to reach **saturation** (when relative humidity equals 100%).' },
+    { t: 'p', text: 'Although dewpoint is not measured directly, it is a strong indicator of the **actual amount of water vapor** in the air. **Higher dewpoint temperatures indicate more water vapor in the atmosphere.**' }
+  ],
+  depression: [
+    { t: 'p', text: 'Dewpoint depression = air temperature \u2212 dewpoint' }
+  ],
+  parts: [
+  { id: 'a', group: 'vapor', label: 'A \u00b7 Water vapor capacity', blocks: [
     { t: 'part', text: 'Part A: The capacity of air to hold water vapor is temperature dependent.' },
     { t: 'sub', text: 'Beaker Demonstration: Air Temperature and Water Vapor Capacity' },
     { t: 'step', text: 'Open the Capacity tab and choose the Beaker view.' },
@@ -32,10 +48,7 @@
       'The amount of water represents the actual amount of water vapor in the air and remains constant throughout the demonstration.',
       'Temperature is the only variable changing in this demonstration.'] },
     { t: 'q', n: 1, lines: 2, text: 'Describe how changes in air temperature affect the capacity of air to hold water vapor, as represented by the size of the beaker.' },
-    { t: 'p', text: '**Saturation:** the condition in which air contains the maximum amount of water vapor possible at a given temperature.' },
-    { t: 'p', text: '**Relative humidity:** the ratio of the actual amount of water vapor in the air to the maximum amount the air can hold at a given temperature, expressed as a percent.' },
-    { t: 'p', text: '**Dewpoint temperature:** the temperature to which air must be cooled in order to reach **saturation** (when relative humidity equals 100%).' },
-    { t: 'p', text: 'Although dewpoint is not measured directly, it is a strong indicator of the **actual amount of water vapor** in the air. **Higher dewpoint temperatures indicate more water vapor in the atmosphere.**' },
+    { t: 'defs' },
     { t: 'q', n: 2, lines: 3, text: 'Which container, if any, would be said to represent air with the highest relative humidity? Explain your reasoning using the relationship between actual water vapor and capacity.' },
     { t: 'q', n: 3, lines: 3, text: 'Which container, if any, would be said to represent air with the highest dewpoint temperature? Explain your reasoning.' },
     { t: 'step', text: 'Turn off Compare. Keep Water vapor at 6.0 g/kg.' },
@@ -61,6 +74,8 @@
     { t: 'p', text: '**Day 1 has a dewpoint of 54°F**', gap: 3 },
     { t: 'p', text: '**Day 2 has a dewpoint of 72°F**' },
     { t: 'q', n: 9, lines: 3, text: 'Using the chart, describe how each day would feel to a person outdoors and explain why dewpoint is a better indicator of comfort than air temperature alone.' },
+  ] },
+  { id: 'b', group: 'vapor', label: 'B \u00b7 Through a day', blocks: [
     { t: 'part', text: 'Part B: Air temperature, dewpoint and relative humidity through a day' },
     { t: 'step', text: 'In the Capacity tab, choose the 24 Hours view.' },
     { t: 'step', text: 'Set Dewpoint to 10 °C.' },
@@ -77,10 +92,7 @@
     { t: 'choices', key: ['increases', 'increase', 'decreases'], head: ['Choices A', 'Choices B', 'Choices C'], rows: [['increases', 'increase', 'increases'], ['decreases', 'decrease', 'decreases']] },
     { t: 'q', n: 3, lines: 3, text: 'Dew and fog are most likely to form near sunrise. Explain why, using evidence from your data table.' }
   ] },
-
-  { id: 'day2', label: 'Day 2', blocks: [
-    { t: 'day', text: 'DAY 2' },
-    { t: 'ask', text: 'Question for the day: How is the moisture in the air measured, and what happens to air as it rises?' },
+  { id: 'c', group: 'vapor', label: 'C \u00b7 Psychrometer', blocks: [
     { t: 'part', text: 'Part C: Measuring Dewpoint and Relative Humidity' },
     { t: 'p', text: '**Directions:** Run some water over your hands and wave them back and forth until they are dry.' },
     { t: 'q', n: 1, lines: 2, text: 'Describe the change in temperature you feel as you wave your hand back and forth.' },
@@ -108,7 +120,8 @@
     { t: 'q', n: 7, lines: 3, text: 'Explain why the wet bulb cools more in dry air than in humid air. Use your answer to question 5B.' },
     { t: 'q', n: 8, lines: 3, text: 'In saturated air, what would the two thermometers read compared with each other? What would the dewpoint depression and the relative humidity be?' },
     { t: 'step', text: 'Slide Humidity all the way to humid and press Spin to check your answer to question 8.' },
-    { t: 'sp', h: 6 },
+  ] },
+  { id: 'd', group: 'cloud', label: 'D \u00b7 Rising air', blocks: [
     { t: 'part', text: 'Part D: Rising Air & Cloud Formation' },
     { t: 'p', b: true, text: 'A parcel of air moving in a vertical direction (up or down) will experience rapid changes in air pressure. These changes lead to expansion or compression of the air. The Rising Air tab shows how these changes in pressure impact the volume and temperature of an air parcel as it rises or descends.' },
     { t: 'step', text: 'Open the Rising Air tab. Keep Condensation nuclei on.' },
@@ -138,10 +151,7 @@
       'Humid air has a greater average molecular weight than dry air.', 'Dry air and humid air contain the same number of molecules under the same temperature and pressure conditions.'] },
     { t: 'q', n: 6, lines: 4, text: 'Explain why adding water vapor to the air makes the air more likely to rise.' }
   ] },
-
-  { id: 'day3', label: 'Day 3', blocks: [
-    { t: 'day', text: 'DAY 3' },
-    { t: 'ask', text: 'Question for the day: Why do clouds have flat bases, and what sets how high they are?' },
+  { id: 'e', group: 'cloud', label: 'E \u00b7 Cloud base', blocks: [
     { t: 'part', text: 'Part E: Determining Cloud Base Altitude' },
     { t: 'p', text: 'A **cloud** is a visible mass of suspended liquid water droplets and/or ice crystals in the atmosphere. A cloud forms when the air cools to its dewpoint temperature and condensation starts to occur, changing the water vapor in the air into these liquid water droplets. The cloud base is the bottom of a cloud, where these conditions are met.' },
     { t: 'step', text: 'Open the Rising Air tab. Keep Condensation nuclei on.' },
@@ -163,13 +173,17 @@
     { t: 'q', n: 4, lines: 1, text: 'How does dewpoint change as altitude increases?' },
     { t: 'q', n: 5, lines: 1, text: 'How does the air temperature (dry-bulb temperature) change with increasing altitude?' },
     { t: 'q', n: 6, lines: 3, text: 'Explain why cloud formation begins at a specific altitude rather than gradually throughout the atmosphere.' },
+  ] },
+  { id: 'f', group: 'cloud', label: 'F \u00b7 Condensation nuclei', blocks: [
     { t: 'part', text: 'Part F: The need for nuclei' },
-    { t: 'step', text: 'Set Surface temperature to 24 °C and Dewpoint to 12 °C.' },
-    { t: 'step', text: 'Turn Condensation nuclei off.' },
-    { t: 'step', text: 'Press Rise and let the parcel climb to 2,000 m.' },
-    { t: 'q', n: 1, text: 'Record what you see at 2,000 m with Condensation nuclei off.' },
-    { t: 'blanks', ans: 'f1', items: [{ l: 'Relative humidity:', u: '%' }, { l: 'Cloud present?', u: '' }] },
-    { t: 'q', lines: 2, text: 'Compare this with your Part D data for 2,000 m. What is different?' },
+    { t: 'step', text: 'Open the Rising Air tab.' },
+    { t: 'step', text: 'Set Surface temperature to 24 °C and Dewpoint to 12 °C. Keep Condensation nuclei on.' },
+    { t: 'step', text: 'Press Rise and let the parcel climb to 2,000 m. Record the first row of the table.' },
+    { t: 'step', text: 'Press Sink until the parcel is back at the surface. Turn Condensation nuclei off.' },
+    { t: 'step', text: 'Press Rise to 2,000 m again. Record the second row of the table.' },
+    { t: 'tbl', ans: 'f1', w: 400, head: ['Condensation nuclei', 'Altitude (m)', 'Relative humidity (%)', 'Cloud present?'],
+      rows: [['On', '2,000', null, null], ['Off', '2,000', null, null]] },
+    { t: 'q', n: 1, lines: 2, text: 'What is different when there are no condensation nuclei?' },
     { t: 'sub', text: 'The Invisible Seeds of Clouds' },
     { t: 'p', text: 'In one form or another, water is always present in the atmosphere. However, water molecules in the air are too small to easily bond together and form cloud droplets on their own. To form cloud droplets, water molecules require a solid or liquid surface on which they can collect. These surfaces are tiny, most of them only a fraction of a micrometer (one millionth of a meter) across, and they are called **nuclei**.' },
     { t: 'p', text: 'Nuclei are minute solid or liquid particles suspended in the atmosphere. They include smoke particles from fires or volcanoes, ocean spray, and tiny specks of wind-blown soil. These particles attract water molecules and provide a surface on which condensation can begin.' },
@@ -180,15 +194,20 @@
     { t: 'q', n: 3, text: 'According to the passage, cloud condensation nuclei are about __________ the size of a typical cloud droplet.', key: 'one-hundredth' },
     { t: 'q', lines: 2, text: 'Explain why particles of this size are able to remain suspended in the atmosphere.' },
     { t: 'q', n: 4, lines: 3, text: 'In one or two sentences, summarize the role of cloud condensation nuclei in cloud formation.' },
-    { t: 'p', lead: true, text: '**Conclusion:** Fill in the blanks in the statement below which describes the typical process by which clouds are formed.' },
+  ] }
+  ],
+  /* printed after the last cloud part when any of Parts D, E, F is */
+  conclusion: [
+    { t: 'part', text: 'Conclusion' },
+    { t: 'p', lead: true, text: 'Fill in the blanks in the statement below which describes the typical process by which clouds are formed.' },
     { t: 'p', text: 'Rising air __________________ and __________________. Once the temperature of the rising air reaches the __________________, ___________________ occurs and a cloud is formed.', gap: 4 },
     { t: 'blanks', teacherOnly: true, key: ['expands', 'cools', 'dewpoint', 'condensation'], bw: 78, items: [{ l: '' }, { l: '' }, { l: '' }, { l: '' }] },
-    { t: 'q', n: 5, lines: 4, text: 'Air flowing over a mountain rises on one side and sinks on the other. On which side do clouds form, and on which side is the air drier? Explain your reasoning.' }
-  ] },
-
-  { id: 'closing', label: 'Closing questions', blocks: [
-    { t: 'day', text: 'CLOSING QUESTIONS' },
-    { t: 'cq', text: 'Question 1', credits: '[2 credits]' },
+    { t: 'q', n: 1, lines: 4, text: 'Air flowing over a mountain rises on one side and sinks on the other. On which side do clouds form, and on which side is the air drier? Explain your reasoning.' }
+  ],
+  /* each closing question prints when every part it needs is printed; they are numbered in the order they print */
+  closing: [
+  { needs: ['a'], blocks: [
+    { t: 'cq', credits: '[2 credits]' },
     { t: 'p', text: 'The table shows weather data collected at three stations at the same time.' },
     { t: 'given', w: 400, head: ['Station', 'Air temperature (°C)', 'Dewpoint (°C)', 'Relative humidity (%)'], rows: [['X', '27', '12', '39'], ['Y', '9', '8', '93'], ['Z', '21', '17', '78']] },
     { t: 'p', text: 'A student claims that the air at Station Y contains the most water vapor because Station Y has the highest relative humidity.' },
@@ -202,7 +221,9 @@
       { lv: 1, t: 'Cold air has a small capacity for water vapor, so a small amount of water vapor nearly fills it.' },
       { lv: 1, t: 'Relative humidity compares the water vapor present with the maximum possible at that temperature, not the amount alone.' },
       { t: 'Do not allow credit for naming Station Z with no data from the table.' }] },
-    { t: 'cq', text: 'Question 2', credits: '[3 credits]' },
+  ] },
+  { needs: ['d', 'e'], blocks: [
+    { t: 'cq', credits: '[3 credits]' },
     { t: 'p', text: 'The table shows data for a parcel of air as it rose from Earth\u2019s surface. No heat was added to or removed from the parcel.' },
     { t: 'given', w: 330, head: ['Altitude (m)', 'Temperature (°C)', 'Relative humidity (%)'], rows: [['0', '26', '37'], ['500', '21', '46'], ['1,000', '16', '59'], ['1,500', '11', '76'], ['2,000', '6', '100'], ['2,500', '3', '100']] },
     { t: 'q', n: 'a', lines: 2, text: 'State the altitude of the cloud base. Support your answer with evidence from the table. [1]' },
@@ -219,7 +240,9 @@
       { lv: 1, t: 'Lower, because the dewpoint depression is smaller, so the air needs less cooling to reach its dewpoint.' },
       { lv: 1, t: 'Lower, because the rising air reaches saturation after rising a shorter distance.' },
       { lv: 1, t: 'Do not allow credit for \u201clower\u201d with no explanation.' }] },
-    { t: 'cq', text: 'Question 3', credits: '[3 credits]' },
+  ] },
+  { needs: ['a', 'b'], blocks: [
+    { t: 'cq', credits: '[3 credits]' },
     { t: 'p', text: 'The table shows the air temperature and dewpoint at 5 a.m. on two mornings at a location on Long Island. Both mornings were clear and calm. On both mornings, the air temperature fell another 3 °C before sunrise.' },
     { t: 'given', w: 360, head: ['Morning', 'Air temperature at 5 a.m. (°C)', 'Dewpoint at 5 a.m. (°C)'], rows: [['Monday', '18', '17'], ['Tuesday', '18', '6']] },
     { t: 'q', n: 'a', lines: 4, text: 'Identify the morning on which fog formed before sunrise. Use the dewpoint depression on both mornings to support your answer. [2]' },
@@ -308,5 +331,32 @@ L.figures = {
     P.text(d, 'Altitude of', ax + 8, iy + 24, { s: 8.4 }); P.text(d, 'cloud base', ax + 8, iy + 34, { s: 8.4 }); arrow(d, ax + 20, iy + 15, ax + 6, iy + 3, { w: 0.9, head: 5 });
     const dm = [(dry[0][0] + ix) / 2, (dry[0][1] + iy) / 2]; P.text(d, 'Dry-bulb', dm[0] + 14, dm[1] - 12, { s: 8.4 }); P.text(d, 'temperature line', dm[0] + 14, dm[1] - 2, { s: 8.4 });
     const wm = [(dew[0][0] + ix) / 2, (dew[0][1] + iy) / 2]; P.text(d, 'Dewpoint line', wm[0] - 12, wm[1] + 10, { s: 8.4, a: 'right' }); arrow(d, wm[0] - 10, wm[1] + 7, wm[0] - 2, wm[1] + 2, { w: 0.9, head: 4.5 }); }
+};
+})();
+
+/* ── what prints for a choice of parts (ids: the part ids to print; none given = all) ── */
+(function () {
+const L = window.CC_LESSONS['cloud-formation-lab'];
+L.presets = [{ label: 'Full lesson', pages: ['a', 'b', 'c', 'd', 'e', 'f'] }, { label: 'Dewpoint & relative humidity', pages: ['a', 'b', 'c'] }, { label: 'Cloud formation', pages: ['d', 'e', 'f'] }];
+L.assemble = function (ids, o) {
+  const on = id => !ids || ids.includes(id), any = (...a) => a.some(on), cloud = any('d', 'e', 'f');
+  const ask = {
+    vapor: any('a', 'b') ? (on('c') ? 'What decides whether air is saturated, and how do we measure it?' : 'What decides whether air is saturated?') : 'How do we measure the moisture in the air?',
+    cloud: any('e', 'f') ? 'Why do clouds have flat bases, and what sets how high they are?' : 'What happens to air as it rises?' };
+  const top = [];
+  if (o && o.teacher && L.parts.every(p => on(p.id))) top.push({ t: 'p', text: '**Suggested pacing:** Period 1: Parts A and B \u00b7 Period 2: Parts C and D \u00b7 Period 3: Parts E and F, Conclusion and closing questions' });
+  if (cloud) top.push(...L.intro);
+  top.push(...L.link);
+  if (!on('a')) top.push(...L.defs, ...L.depression);
+  const sections = [];
+  for (const g of L.groups) { const ps = L.parts.filter(p => p.group === g.id && on(p.id)); if (!ps.length) continue;
+    const blocks = [...(sections.length ? [] : top), { t: 'day', text: g.label }, { t: 'ask', text: 'Guiding question: ' + ask[g.id] }];
+    ps.forEach((p, i) => { if (i) blocks.push({ t: 'sp', h: 6 }); for (const b of p.blocks) { if (b.t === 'defs') blocks.push(...L.defs); else blocks.push(b); } });
+    if (g.id === 'cloud') blocks.push({ t: 'sp', h: 6 }, ...L.conclusion);
+    sections.push({ id: g.id, label: g.label, blocks }); }
+  const cqs = L.closing.filter(q => q.needs.every(on));
+  if (cqs.length) sections.push({ id: 'closing', label: 'Closing questions',
+    blocks: [{ t: 'day', text: 'Closing Questions' }].concat(...cqs.map((q, i) => q.blocks.map(b => b.t === 'cq' ? Object.assign({}, b, { text: 'Question ' + (i + 1) }) : b))) });
+  return { title: cloud ? L.title : 'Dewpoint & Relative Humidity', file: cloud ? 'cloud-formation-lab-lesson' : 'dewpoint-relative-humidity-lesson', sections };
 };
 })();
