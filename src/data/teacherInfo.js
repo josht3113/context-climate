@@ -24,6 +24,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/snow-sleet-freezing-rain',
   '/earthandspace/sea-land-breezes',
   '/earthandspace/shake-table',
+  '/earthandspace/subduction-explorer',
   '/earthandspace/water-budget',
   '/earthandspace/carbon-cycle',
   '/earthandspace/cloud-formation-lab',
