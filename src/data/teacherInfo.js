@@ -13,6 +13,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/eclipse-explorer',
   '/earthandspace/moon-phase-simulator',
   '/earthandspace/kepler-law3-periods',
+  '/earthandspace/seasons-explorer',
   '/earthandspace/tidal-rhythm',
   '/earthandspace/kepler-triangulation',
   '/earthandspace/planetary-retrograde',
