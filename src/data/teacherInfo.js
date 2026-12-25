@@ -16,6 +16,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/orders-of-magnitude',
   '/earthandspace/hr-diagram',
   '/earthandspace/hubbles-law-explorer',
+  '/earthandspace/inverse-square-law',
   '/earthandspace/hurricane-climatology',
   '/earthandspace/tornado-climatology',
   '/earthandspace/contact-metamorphism',
