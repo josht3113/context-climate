@@ -13,6 +13,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/kepler-law3-periods',
   '/earthandspace/tidal-rhythm',
   '/earthandspace/kepler-triangulation',
+  '/earthandspace/planetary-retrograde',
   '/earthandspace/orders-of-magnitude',
   '/earthandspace/hr-diagram',
   '/earthandspace/hubbles-law-explorer',
