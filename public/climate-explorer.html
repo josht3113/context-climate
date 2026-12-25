@@ -1791,16 +1791,23 @@ function emptyMsg(c, x, y, w, h, msg) { c.fillStyle = C.text2; c.font = `15px ${
 function drawRank(c, x, y, w, h, hits) {
   const R = M.ranked;
   if (!R.length) return emptyMsg(c, x, y, w, h, 'No complete periods for this query');
-  const padT = 26, padB = M.partial ? 24 : 8, rowH = Math.max(22, Math.min(34, (h - padT - padB) / Math.min(R.length, 25)));
-  const nRows = Math.min(R.length, Math.floor((h - padT - padB) / rowH)), rows = R.slice(0, nRows);
-  const showDate = hasWhen();
+  // The period in progress gets its own row at the place its value would take; when that is below the
+  // last row that fits, it takes the last row, under a dashed divider.
+  const part = M.partial, total = R.length + (part ? 1 : 0);
+  const padT = 26, padB = 8, rowH = Math.max(22, Math.min(34, (h - padT - padB) / Math.min(total, 25)));
+  const nRows = Math.min(total, Math.floor((h - padT - padB) / rowH)), at = part ? wouldRank(part.v) - 1 : -1, pinned = part && at >= nRows;
+  const rows = R.slice(0, part ? nRows - 1 : nRows);
+  if (part) rows.splice(pinned ? rows.length : at, 0, part);
+  const showDate = hasWhen(), tag = w >= 560 ? 'so far' : '';
+  c.font = `12px ${F.mono}`;
+  const tagW = part && tag ? c.measureText(tag).width + 7 : 0;
   c.font = `700 15px ${F.mono}`;
-  const labW = Math.max(...rows.map(o => c.measureText(o.label).width)) + 46;
+  const labW = Math.max(...rows.map(o => c.measureText(o.label).width + (o.partial ? tagW : 0))) + 46;
   c.font = `13px ${F.mono}`;
   const dW = showDate ? Math.min(260, Math.max(...rows.map(o => c.measureText(whenOf(o)).width)) + 12) : 0;
   const valW = 84 + dW;
   const x0 = x + labW + 10, x1 = x + w - valW - 12;
-  const zero = fromZero(), ax = axisRange(R.map(o => o.v).concat(M.partial ? [M.partial.v] : []), zero);
+  const zero = fromZero(), ax = axisRange(R.map(o => o.v).concat(part ? [part.v] : []), zero);
   const X = v => x0 + (v - ax.lo) / (ax.hi - ax.lo) * (x1 - x0), base = zero ? X(Math.max(ax.lo, Math.min(ax.hi, 0))) : x0;
   c.font = `13px ${F.mono}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
   for (let v = ax.lo; v <= ax.hi + 1e-9; v += ax.step) {
@@ -1812,22 +1819,20 @@ function drawRank(c, x, y, w, h, hits) {
     const cy = y + padT + i * rowH + rowH / 2, sel = o.y === S.sel, col = ensoOn() ? ensoColor(o) : yearColor(o.y);
     if (sel) { c.fillStyle = 'rgba(208,132,37,.16)'; c.fillRect(x, cy - rowH / 2, w, rowH); }
     c.textBaseline = 'middle'; c.textAlign = 'right';
-    c.font = `13px ${F.mono}`; c.fillStyle = C.muted; c.fillText(o.rank, x + 30, cy);
-    c.font = `700 15px ${F.mono}`; c.fillStyle = C.text; c.fillText(o.label, x + labW, cy);
+    c.font = `13px ${F.mono}`; c.fillStyle = C.muted; c.fillText(o.partial ? '•' : o.rank, x + 30, cy);
+    if (o.partial && tag) { c.font = `12px ${F.mono}`; c.fillStyle = C.text2; c.fillText(tag, x + labW, cy); }
+    c.font = `700 15px ${F.mono}`; c.fillStyle = C.text; c.fillText(o.label, x + labW - (o.partial ? tagW : 0), cy);
     const bx = X(o.v), bh = Math.min(rowH - 8, 20);
-    if (zero && (isCountStat() || S.stat === 'sum' || S.mode !== 'val')) { c.fillStyle = col; rr(c, base, cy - bh / 2, Math.abs(bx - base) < 2 ? (bx >= base ? 2 : -2) : bx - base, bh, 3); c.fill(); }
-    else { c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); c.moveTo(base, cy); c.lineTo(bx, cy); c.stroke(); c.fillStyle = col; c.beginPath(); c.arc(bx, cy, Math.min(7, bh / 2), 0, 6.3); c.fill(); }
+    if (zero && (isCountStat() || S.stat === 'sum' || S.mode !== 'val')) { c.fillStyle = col; rr(c, base, cy - bh / 2, Math.abs(bx - base) < 2 ? (bx >= base ? 2 : -2) : bx - base, bh, 3); c.fill(); if (o.partial) { c.strokeStyle = C.text; c.lineWidth = 1.5; c.stroke(); } }
+    else { c.strokeStyle = col; c.lineWidth = 2; c.beginPath(); c.moveTo(base, cy); c.lineTo(bx, cy); c.stroke(); c.fillStyle = col; c.beginPath(); c.arc(bx, cy, Math.min(7, bh / 2), 0, 6.3); c.fill(); if (o.partial) { c.strokeStyle = C.text; c.lineWidth = 1.5; c.stroke(); } }
     c.textAlign = 'left'; c.font = `700 16px ${F.disp}`; c.fillStyle = C.text;
     const vt = fmtU(o.v); c.fillText(vt, x1 + 12, cy);
     if (showDate) { const vw = c.measureText(vt).width; c.font = `13px ${F.mono}`; c.fillStyle = C.text2; c.fillText(whenOf(o), x1 + 20 + vw, cy); }
     if (hits) hits.push({ x, y: cy - rowH / 2, w, h: rowH, o });
   });
-  if (M.partial) {
-    const px = Math.round(X(M.partial.v)) + .5;
-    c.strokeStyle = C.text; c.lineWidth = 1.5; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(px, y + padT - 4); c.lineTo(px, y + padT + nRows * rowH + 18); c.stroke(); c.setLineDash([]);
-    c.font = `700 13px ${F.mono}`; c.fillStyle = C.text; const t = `${M.partial.label} so far`, tw = c.measureText(t).width;
-    c.textAlign = px + tw + 8 > x1 ? 'right' : 'left'; c.textBaseline = 'alphabetic';
-    c.fillText(t, px + (c.textAlign === 'left' ? 6 : -6), y + padT + nRows * rowH + 16);
+  if (pinned) {
+    const dy = Math.round(y + padT + (nRows - 1) * rowH) + .5;
+    c.strokeStyle = 'rgba(232,228,217,.35)'; c.lineWidth = 1; c.setLineDash([5, 4]); c.beginPath(); c.moveTo(x, dy); c.lineTo(x + w, dy); c.stroke(); c.setLineDash([]);
   }
 }
 
