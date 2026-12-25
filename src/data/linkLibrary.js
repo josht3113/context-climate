@@ -146,6 +146,7 @@ export const LINK_SECTIONS = [
             { title: "IEM Automated Data Plotter", url: "https://mesonet.agron.iastate.edu/plotting/auto/?_l=on" },
             { title: "IEM ASOS download (NY)", url: "https://mesonet.agron.iastate.edu/request/download.phtml?network=NY_ASOS" },
             { title: "Climate Reanalyzer", url: "https://climatereanalyzer.org/" },
+            { title: "Pyre Weather (reanalysis maps)", url: "https://www.pyreweather.org/" },
             { title: "PRISM normals", url: "https://prism.oregonstate.edu/normals/" },
             { title: "CPC", url: "https://www.cpc.ncep.noaa.gov/" },
             { title: "Sea Ice Reference Page (WUWT)", url: "https://wattsupwiththat.com/reference-pages/sea-ice-page/" },
