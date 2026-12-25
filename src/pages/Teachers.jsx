@@ -79,7 +79,7 @@ function ToolRow({ card }) {
   return (
     <li className={styles.toolRow}>
       <Link to={card.to} className={styles.toolLink}>{card.title}</Link>
-      {PRINT_ROUTES.has(base) && <span className={styles.chip} title="Print PDF">⎙ PDF</span>}
+      {(PRINT_ROUTES.has(card.to) || PRINT_ROUTES.has(base)) && <span className={styles.chip} title="Print PDF">⎙ PDF</span>}
       {lab && (
         <a
           className={`${styles.chip} ${styles.chipLink}`}
