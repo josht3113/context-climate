@@ -10,6 +10,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/coriolis-effect',
   '/earthandspace/tracking-the-moon',
   '/earthandspace/moon-phase-simulator',
+  '/earthandspace/angle-of-insolation',
   '/earthandspace/kepler-law3-periods',
   '/earthandspace/tidal-rhythm',
   '/earthandspace/kepler-triangulation',
