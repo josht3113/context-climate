@@ -13,6 +13,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/tidal-rhythm',
   '/earthandspace/kepler-triangulation',
   '/earthandspace/orders-of-magnitude',
+  '/earthandspace/hr-diagram',
   '/earthandspace/hubbles-law-explorer',
   '/earthandspace/hurricane-climatology',
   '/earthandspace/tornado-climatology',
