@@ -167,7 +167,7 @@ function dome(d,F,o){ o=o||{}; const R=Math.PI/180, e=Math.max(6,Math.min(60,o.e
 
 /* ── header button + options panel ──
  * mount({ before: element the button goes in front of, status: element for messages,
- *   pages:[{id,label,checked,show:()=>bool}], toggles:[{id,label,checked,show:()=>bool}], teacher:true|false,
+ *   pages:[{id,label,checked,show:()=>bool,group:'heading the page is listed under'}], presets:[{label,pages:[ids]}], toggles:[{id,label,checked,show:()=>bool}], teacher:true|false,
  *   filename:()=>'name.pdf', build: async (o)=>jsPDF doc, onStart, onEnd })
  * o = { pages:[ids], teacher:bool, <toggle ids>:bool }.  Teacher copy is hidden with ?lab=1. */
 function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==='1';
@@ -176,7 +176,10 @@ function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==
   const pan=document.createElement('div'); pan.className='cc-print-panel'; pan.setAttribute('role','dialog'); pan.setAttribute('aria-label','Black and white PDF');
   let html='<div class="cc-print-h">Black &amp; white PDF</div>';
   if(cfg.teacher&&!lab) html+='<div class="cc-print-seg" role="group" aria-label="Copy"><button type="button" data-copy="s" class="on">Student copy</button><button type="button" data-copy="t">Teacher copy</button></div>';
-  html+='<div class="cc-print-g">Pages</div>'+cfg.pages.map(p=>`<label data-row="${p.id}"><input type="checkbox" data-p="${p.id}"${p.checked?' checked':''}> ${p.label}</label>`).join('');
+  const pre=cfg.presets||[]; let grp=null;
+  if(pre.length) html+='<div class="cc-print-pre" role="group" aria-label="Presets">'+pre.map((s,i)=>`<button type="button" data-pre="${i}">${s.label}</button>`).join('')+'</div>';
+  html+=(cfg.pages.some(p=>p.group)?'':'<div class="cc-print-g">Pages</div>')+cfg.pages.map(p=>{ const g=p.group&&p.group!==grp?`<div class="cc-print-g">${p.group}</div>`:''; grp=p.group||grp;
+    return g+`<label data-row="${p.id}"><input type="checkbox" data-p="${p.id}"${p.checked?' checked':''}> ${p.label}</label>`; }).join('');
   if(cfg.toggles&&cfg.toggles.length) html+='<hr>'+cfg.toggles.map(t=>`<label data-row="${t.id}"><input type="checkbox" data-t="${t.id}"${t.checked?' checked':''}> ${t.label}</label>`).join('');
   html+='<button type="button" class="cc-print-go">Download PDF</button>';
   pan.innerHTML=html; wrap.appendChild(btn); wrap.appendChild(pan); cfg.before.parentNode.insertBefore(wrap,cfg.before);
@@ -185,10 +188,12 @@ function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==
   const sync=()=>{ for(const p of cfg.pages) pan.querySelector(`[data-row="${p.id}"]`).hidden=p.show?!p.show():false;
     for(const t of (cfg.toggles||[])) pan.querySelector(`[data-row="${t.id}"]`).hidden=t.show?!t.show():false;
     pan.querySelectorAll('[data-copy]').forEach(b=>b.classList.toggle('on',(b.dataset.copy==='t')===teacher));
+    pan.querySelectorAll('[data-pre]').forEach(b=>{ const set=pre[+b.dataset.pre].pages; b.classList.toggle('on',cfg.pages.every(p=>pan.querySelector(`[data-p="${p.id}"]`).checked===set.includes(p.id))); });
     go.disabled=busy||!cfg.pages.some(p=>(p.show?p.show():true)&&pan.querySelector(`[data-p="${p.id}"]`).checked); };
   const setOpen=v=>{ pan.classList.toggle('open',v); btn.setAttribute('aria-expanded',v); if(v) sync(); };
   btn.addEventListener('click',e=>{ e.stopPropagation(); setOpen(!pan.classList.contains('open')); });
-  pan.addEventListener('click',e=>{ e.stopPropagation(); const c=e.target.closest('[data-copy]'); if(c){ teacher=c.dataset.copy==='t'; sync(); } });
+  pan.addEventListener('click',e=>{ e.stopPropagation(); const c=e.target.closest('[data-copy]'); if(c){ teacher=c.dataset.copy==='t'; sync(); }
+    const s=e.target.closest('[data-pre]'); if(s){ const set=pre[+s.dataset.pre].pages; for(const p of cfg.pages) pan.querySelector(`[data-p="${p.id}"]`).checked=set.includes(p.id); sync(); } });
   pan.addEventListener('change',sync);
   document.addEventListener('click',e=>{ if(!wrap.contains(e.target)) setOpen(false); });
   document.addEventListener('keydown',e=>{ if(e.key==='Escape') setOpen(false); });

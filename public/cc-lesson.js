@@ -7,6 +7,8 @@
  * CCLesson.loadImages(lesson) → images map for build(); a picture that is not on the server prints as a labeled frame
  *
  * A lesson is { title, course, imgDir, figures:{ id: (d, P, x, y, w, h) => draws in that box }, sections:[{ id, label, blocks:[...] }] }.
+ * A lesson whose sheet depends on which parts are chosen gives assemble(ids, { teacher }) → { title, sections } instead of sections;
+ *   ids are then the lesson's own part ids (none given = everything).
  * Block types (t): day, ask, part, sub, p, step, bul, q, blanks, tbl, given, check, choices, circle,
  *   img, beakers, graph, cq, guide, sp.   In text, **bold** marks bold.
  * Teacher copy: tbl / blanks / check / choices / circle take their values from answers[blk.ans] when
@@ -144,14 +146,15 @@ const leads = (b, next) => !!LEADS[b.t] || b.lead || (!!next && FOLLOW[next.t] &
 
 function build(lesson, o) { P = window.CCPrint; K = P.K; S = P.S; M = P.M; L = P.L; o = o || {};
   const d = P.doc('p'), ctx = { teacher: !!o.teacher, answers: o.answers || {}, images: o.images || {}, figures: lesson.figures || {} };
-  const want = lesson.sections.filter(s => !o.sections || o.sections.includes(s.id));
+  const plan = lesson.assemble ? lesson.assemble(o.sections, { teacher: ctx.teacher }) : { title: lesson.title, sections: lesson.sections.filter(s => !o.sections || o.sections.includes(s.id)) };
+  const want = plan.sections, title = plan.title || lesson.title;
   let pageNo = 0, y = 0, first = true;
   const furniture = (sec, opening) => { pageNo++;
     if (ctx.teacher) { const t = 'TEACHER COPY', tw = P.textW(d, t, { s: 8, b: true }); P.pen(d, { w: 0.8, c: K }); d.rect(W - MX - tw - 10, 26, tw + 10, 13, 'S'); P.text(d, t, W - MX - 5, 35.5, { s: 8, b: true, a: 'right' }); }
-    P.text(d, lesson.title + ' · ' + sec.label, MX, H - 30, { s: 8, c: S }); P.text(d, String(pageNo), W / 2, H - 30, { s: 8, c: S, a: 'center' }); P.text(d, 'contextclimate.io', W - MX, H - 30, { f: 'CourierPrime', b: true, s: 8, c: S, a: 'right' });
+    P.text(d, title + ' · ' + sec.label, MX, H - 30, { s: 8, c: S }); P.text(d, String(pageNo), W / 2, H - 30, { s: 8, c: S, a: 'center' }); P.text(d, 'contextclimate.io', W - MX, H - 30, { f: 'CourierPrime', b: true, s: 8, c: S, a: 'right' });
     y = TOP;
     if (opening) { const nm = 'Name:', dt = 'Date:'; P.text(d, nm, MX, y + 4, { s: BODY }); rule(d, MX + 34, MX + 190, y + 6); P.text(d, lesson.course || '', W / 2 + 20, y + 4, { s: BODY, a: 'center' }); P.text(d, dt, W - MX - 120, y + 4, { s: BODY }); rule(d, W - MX - 92, W - MX, y + 6);
-      y += 30; P.text(d, lesson.title, MX, y + 8, { f: 'ZillaSlab', b: true, s: 20 }); y += 24; } };
+      y += 30; P.text(d, title, MX, y + 8, { f: 'ZillaSlab', b: true, s: 20 }); y += 24; } };
   for (const sec of want) { if (!first) d.addPage(); first = false; furniture(sec, true);
     const laid = sec.blocks.map(b => { if (!B[b.t]) throw new Error('cc-lesson: unknown block ' + b.t); return { b, r: B[b.t](d, b, CW, ctx) }; }).filter(it => it.r.h > 0);
     for (let i = 0; i < laid.length;) { let j = i; while (j < laid.length - 1 && leads(laid[j].b, laid[j + 1].b)) j++;     // a run of leads plus the block they introduce
@@ -163,7 +166,7 @@ function build(lesson, o) { P = window.CCPrint; K = P.K; S = P.S; M = P.M; L = P
 
 /* fetch the lesson's pictures; missing ones are simply left out */
 async function loadImages(lesson) { const out = {}, ids = [];
-  lesson.sections.forEach(s => s.blocks.forEach(b => { if (b.t === 'img') (b.ids || [b.id]).forEach(id => { if (!(lesson.figures && lesson.figures[id])) ids.push(id); }); }));
+  (lesson.assemble ? lesson.assemble().sections : lesson.sections).forEach(s => s.blocks.forEach(b => { if (b.t === 'img') (b.ids || [b.id]).forEach(id => { if (!(lesson.figures && lesson.figures[id])) ids.push(id); }); }));
   await Promise.all(ids.map(async id => { for (const ext of ['png', 'jpg']) { try { const r = await fetch((lesson.imgDir || '') + id + '.' + ext, { cache: 'no-cache' }); if (!r.ok || !/^image\//.test(r.headers.get('content-type') || '')) continue;
     const blob = await r.blob(), data = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
     const im = await new Promise((res, rej) => { const e = new Image(); e.onload = () => res(e); e.onerror = rej; e.src = data; });
