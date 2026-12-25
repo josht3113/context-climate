@@ -138,6 +138,7 @@ body { padding: 0; overflow: hidden; min-height: 0; }
     <div class="cc-panel card" id="card"></div>
   </div>
 </div>
+<script src="cc-print.js"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════════
 //  SEDIMENT PHYSICS — shared by every tab
@@ -1579,8 +1580,51 @@ var FLUME = (function () {
     };
   }
   return { label: 'Flume', mount: mount, layout: layout, frame: frame, card: card, png: png, sweep: sweep, ctl: ctl,
+           pr: { S: S, curves: curves, GRAINS: GRAINS, DEPTH: DEPTH, DLO: DLO, DHI: DHI, VLO: VLO, VHI: VHI },
            _test: { S: S, parts: function () { return parts; }, tracer: function () { return tracer; }, advance: advance, setGrain: setGrain, setBed: setBed } };
 })();
+
+// ═════════════════ BLACK & WHITE PRINT SHEETS (shared cc-print.js) ═════════════════
+const PDF_LAB = new URLSearchParams(location.search).get('lab') === '1';
+const PDF_PAGES = [{ id: 'chart', label: 'Water velocity and grain size · read the graph', checked: true, show: () => !PDF_LAB }, { id: 'plot', label: 'Water velocity and grain size · plot the lines', checked: true }, { id: 'moves', label: 'How streams move sediment', checked: true }];
+const PDF_VAL = { f: 'CourierPrime', b: true, s: 12 }, pdfNeg = v => String(v).replace('-', '\u2212');
+function pdfKit(o) { const P = window.CCPrint, tc = !!o.teacher, k = { P, tc, d: null, W: 0, H: 0 };
+  k.start = (or, title, sub, src) => { if (!k.d) k.d = P.doc(or); else k.d.addPage('letter', or); k.W = k.d.internal.pageSize.getWidth(); k.H = k.d.internal.pageSize.getHeight(); P.page(k.d, k.W, k.H, { title, sub, src, teacher: tc }); return k.d; };
+  k.ln = (x0, y0, x1, y1, w, c, dash) => P.line(k.d, [[x0, y0], [x1, y1]], { w: w || 1, c: c || P.K, dash: dash || [] });
+  k.arrow = (x0, y0, x1, y1, w, hl) => { const d = k.d, a = Math.atan2(y1 - y0, x1 - x0); hl = hl || 9; k.ln(x0, y0, x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7, w || 1.6);
+    d.setFillColor(P.K); d.moveTo(x1, y1); d.lineTo(x1 - Math.cos(a - 0.42) * hl, y1 - Math.sin(a - 0.42) * hl); d.lineTo(x1 - Math.cos(a + 0.42) * hl, y1 - Math.sin(a + 0.42) * hl); d.close(); d.fill(); };
+  k.num = (n, x, y) => { k.d.setFillColor('#ffffff'); P.pen(k.d, { w: 0.9, c: P.K }); k.d.circle(x, y, 9, 'FD'); P.text(k.d, String(n), x, y + 3.6, { s: 10, b: true, a: 'center' }); };
+  k.names = (list, x, y, w, cols) => { const cw = w / cols, rows = Math.ceil(list.length / cols); list.forEach((t, i) => { const cx = x + Math.floor(i / rows) * cw, cy = y + (i % rows) * 27; k.num(i + 1, cx + 9, cy - 4); k.ln(cx + 24, cy + 2, cx + cw - 16, cy + 2, 0.6, P.S); if (tc) P.text(k.d, t, cx + 28, cy - 1.5, { s: 10.5, b: true }); }); };
+  k.blank = (lab, unit, val, x, y, bw) => { const lw = P.textW(k.d, lab, { s: 10 }) + 5; P.text(k.d, lab, x, y, { s: 10 }); k.ln(x + lw, y + 2, x + lw + bw, y + 2, 0.6, P.S); if (unit) P.text(k.d, unit, x + lw + bw + 4, y, { s: 10 }); if (tc) P.text(k.d, val, x + lw + bw / 2, y - 1, Object.assign({ a: 'center' }, PDF_VAL)); };
+  k.v = s => tc ? pdfNeg(s) : '';
+  return k; }
+async function pdfBuild(o) { const k = pdfKit(o), { P, tc } = k, FP = FLUME.pr, NAME = 'Sediment Transport · Shields threshold (Soulsby & Whitehouse, 1997), settling (Dietrich, 1982)', bed = FP.S.bed === 'packed' ? 'packed mud bed' : 'loose bed', th = d => SED.thresholds(d, FP.DEPTH), cms = v => { const c = v * 100; return c < 0.1 ? 'under 0.1' : String(+c.toPrecision(2)); }, cm = d => String(+(d / 10).toPrecision(2));
+  const loga = (d, F) => { const lx0 = Math.log10(0.0001), lx1 = Math.log10(200), X = c => F.x + (Math.log10(c) - lx0) / (lx1 - lx0) * F.w, Y = v => F.y + F.h - (Math.log10(v) + 1) / 4 * F.h, lt = { f: 'CourierPrime', b: true, s: 9 };
+    for (let e = -4; e <= 2; e++) for (let m = 1; m < 10; m++) { const c = m * Math.pow(10, e); if (c > 200.001) break; k.ln(X(c), F.y, X(c), F.y + F.h, m === 1 ? 1.1 : 0.5, m === 1 ? P.M : P.L); } for (let e = -1; e < 3; e++) for (let m = 1; m < 10; m++) { const v = m * Math.pow(10, e); k.ln(F.x, Y(v), F.x + F.w, Y(v), m === 1 ? 1.1 : 0.5, m === 1 ? P.M : P.L); }
+    P.pen(d, { w: 1.4, c: P.K }); d.rect(F.x, F.y, F.w, F.h, 'S'); for (let e = -4; e <= 2; e++) P.text(d, String(+Math.pow(10, e).toFixed(4)), X(Math.pow(10, e)), F.y + F.h + 12, Object.assign({ a: e === -4 ? 'left' : 'center' }, lt)); for (let e = -1; e <= 3; e++) P.text(d, fmtNum(+Math.pow(10, e).toFixed(1), e < 0 ? 1 : 0), F.x - 5, Y(Math.pow(10, e)) + 3, Object.assign({ a: 'right' }, lt));
+    const y = F.y + F.h + 18; SED.CLASSES.forEach(c => { const a = X(Math.max(c.lo / 10, 0.0001)), b = X(Math.min(c.hi / 10, 200)); d.setFillColor('#ffffff'); P.pen(d, { w: 1, c: P.K }); d.rect(a, y, b - a, 16, 'FD'); P.text(d, c.name, (a + b) / 2, y + 11.5, { s: Math.min(9.5, (b - a - 3) / P.textW(d, c.name, { s: 1, b: true })), b: true, a: 'center' }); }); P.text(d, 'Grain diameter (cm)', F.x + F.w / 2, y + 30, { s: 9.5, b: true, a: 'center' }); d.setFont('PublicSans', 'bold'); d.setFontSize(9.5); d.setTextColor(P.K); d.text('Water velocity (cm/s)', F.x - 36, F.y + F.h / 2 + d.getTextWidth('Water velocity (cm/s)') / 2, { angle: 90 });
+    return { X, Y, F }; };
+  const lines = (d, A) => { const c = FP.curves(); P.clipRect(d, A.F); [[c.er, 2.4, []], [c.dep, 2.2, [8, 4]]].forEach(([L, w, dash]) => { const q = L.filter(p => p[1] > 0.02).map(p => [A.X(p[0] / 10), A.Y(p[1])]); P.line(d, q, { w, dash }); }); d.restoreGraphicsState(); };
+  const pg = {
+    chart() { const d = k.start('l', 'Water velocity and grain size', 'Name what happens to the sediment in regions 1, 2 and 3 · 1 m of water, ' + bed, NAME), A = loga(d, { x: 84, y: 100, w: 440, h: 350 }), y = i => 116 + i * 30; lines(d, A); P.legend(d, 84, 92, 430, [{ line: 2.4, t: 'Starts moving' }, { line: 2.2, dash: [8, 4], t: 'Stops moving' }]);
+      k.num(1, A.X(0.003), A.Y(300)); k.num(2, A.X(0.0004), A.Y(1)); k.num(3, A.X(8), A.Y(5)); ['Erosion', 'Transport', 'Deposition'].forEach((t, i) => { k.num(i + 1, 565, y(i) - 4); k.ln(581, y(i) + 2, 752, y(i) + 2, 0.6, P.S); if (tc) P.text(d, t, 585, y(i) - 1.5, { s: 10.5, b: true }); });
+      P.text(d, 'Largest grain each current can start moving', 552, 224, { s: 9.2, b: true }); P.grid(d, 552, 226, [66, 62, 72], 27, ['Velocity (cm/s)', 'Diameter (cm)', 'Grain'], [50, 100, 200, 400, 600].map(v => { const g = SED.largestMoving(v / 100, FP.DEPTH); return [String(v), k.v(cm(g)), k.v(SED.classOf(g).name)]; }), { hh: 30, hs: 8.8, ns: 11.5, vs: 11.5 });
+      P.text(d, 'A pebble 1.6 cm across', 552, 420, { s: 10, b: true }); k.blank('starts at', 'cm/s', cms(th(16).erode), 552, 442, 44); k.blank('stops at', 'cm/s', cms(th(16).deposit), 552, 466, 44); },
+
+    plot() { const D = [0.002, 0.02, 0.1, 0.4, 2, 16, 64, 128, 300], v = s => PDF_LAB ? '' : s, d = k.start('l', 'Plot the velocity that moves each grain', '1 m of water, ' + bed + ' · connect the "starts" points with a solid line and the "stops" points with a dashed line', NAME), A = loga(d, { x: 332, y: 88, w: 420, h: 386 }); P.grid(d, 36, 84, [52, 56, 62, 70], 38, ['Grain', 'Diameter (cm)', 'Starts moving (cm/s)', 'Stops moving (cm/s)'], D.map(q => [SED.classOf(q * 0.9999).name, cm(q), v(cms(th(q).erode)), v(cms(th(q).deposit))]), { hh: 34, hs: 8.6, ns: 9.8, vs: 11 });
+      if (tc) { lines(d, A); D.forEach(q => { const t = th(q); P.shape(d, 0, A.X(q / 10), A.Y(t.erode * 100), 3.4, true); if (t.deposit * 100 >= 0.1) P.shape(d, 1, A.X(q / 10), A.Y(t.deposit * 100), 3.4, true); }); } P.text(d, 'Label the three regions: erosion, transport, deposition.', 332, 548, { s: 10 }); if (tc) [['Erosion', 0.003, 300], ['Transport', 0.0006, 1.2], ['Deposition', 6, 4]].forEach(([t, x, y]) => P.knock(d, t, A.X(x), A.Y(y), { s: 13, b: true, a: 'center' })); },
+
+    moves() { const d = k.start('l', 'How streams move sediment', 'Side view of a stream, water flowing left to right · name each kind of movement', NAME), F = { x: 36, y: 84, w: 720, h: 250 }, bd = F.y + 196, surf = F.y + 34, r = rng(5); P.pen(d, { w: 1.4, c: P.K }); P.line(d, Array.from({ length: 121 }, (_, i) => [F.x + i * 6, surf + 2 * Math.sin(i * 0.55)]), { w: 1.6 }); d.setFillColor('#d9d9d9'); d.rect(F.x, bd, F.w, F.y + F.h - bd, 'F'); k.ln(F.x, bd, F.x + F.w, bd, 1.4);
+      const grain = (x, y, q, f) => { d.setFillColor(f || '#ffffff'); P.pen(d, { w: 1.1, c: P.K }); d.moveTo(x + q, y); for (let i = 1; i < 9; i++) { const a = i * Math.PI * 2 / 9, z = q * (0.86 + 0.16 * Math.sin(i * 2.4 + x)); d.lineTo(x + z * Math.cos(a), y + z * Math.sin(a) * 0.9); } d.close(); d.fillStroke(); };
+      for (let x = F.x + 13; x < F.x + F.w - 14; x += 15 + r() * 9) { const q = 5 + r() * 7; grain(x, bd + 8 + r() * 8, q); } for (let i = 0; i < 46; i++) { const x = F.x + 12 + r() * (F.w - 24), y = surf + 14 + r() * 46, q = 2.4; d.setFillColor(P.K); d.moveTo(x, y - q); d.lineTo(x + q, y); d.lineTo(x, y + q); d.lineTo(x - q, y); d.close(); d.fill(); } for (let i = 0; i < 90; i++) { const x = F.x + 10 + r() * (F.w - 20), y = surf + 66 + r() * 46; d.setFillColor('#ffffff'); P.pen(d, { w: 0.8, c: P.K }); d.circle(x, y, 1.9, 'FD'); }
+      for (let j = 0; j < 3; j++) { const x0 = F.x + 330 + j * 74; P.line(d, Array.from({ length: 21 }, (_, i) => [x0 + i * 3.7, bd - 5 - 27 * Math.sin(i / 20 * Math.PI)]), { w: 1.1, dash: [3, 3] }); grain(x0 + 37, bd - 32, 4.6, '#bdbdbd'); } k.arrow(F.x + 540, bd - 12, F.x + 562, bd - 6, 1.4, 8); grain(F.x + 150, bd - 17, 19, '#bdbdbd'); P.line(d, Array.from({ length: 19 }, (_, i) => { const a = (-150 + i * 7) * Math.PI / 180; return [F.x + 150 + 27 * Math.cos(a), bd - 17 + 27 * Math.sin(a)]; }), { w: 1.6 }); { const a = -24 * Math.PI / 180, x = F.x + 150 + 27 * Math.cos(a), y = bd - 17 + 27 * Math.sin(a); k.arrow(x - 4, y - 8, x + 1.5, y + 3, 1.6, 9); }
+      k.arrow(F.x + 20, F.y + 16, F.x + 130, F.y + 16, 2.2, 12); P.text(d, 'Flow', F.x + 138, F.y + 20, { s: 11, b: true }); d.rect(F.x, F.y, F.w, F.h, 'S'); P.pen(d, { w: 1.4, c: P.K }); d.rect(F.x, F.y, F.w, F.h, 'S');
+      const pt = (n, x, y, tx, ty) => { k.ln(x, y, tx, ty, 1); k.num(n, x, y); }; k.num(1, F.x + 640, surf + 36); k.num(2, F.x + 640, surf + 88); k.num(3, F.x + 441, bd - 48); k.num(4, F.x + 150, bd - 17); k.names(['Solution (dissolved minerals)', 'Suspension (carried)', 'Saltation (bouncing)', 'Traction (rolling)'], 36, 362, 720, 2);
+      P.text(d, 'Use the tool: how does each grain move?', 36, 418, { s: 11, b: true }); const MN = { rest: 'Not moving', traction: 'Rolling', saltation: 'Bouncing', suspension: 'Carried' }, mv = (q, u) => { const t = th(q); return u < t.erode ? 'rest' : u >= t.suspendHold ? 'suspension' : u >= Math.min(t.saltate, t.saltateHold) ? 'saltation' : 'traction'; }, GR = FP.GRAINS.filter(g => g.d); P.grid(d, 36, 422, [120, ...GR.map(() => 100)], 27, ['Water velocity (cm/s)', ...GR.map(g => g.n + ' (' + cm(g.d) + ' cm)')], [50, 100, 200, 400].map(u => [String(u), ...GR.map(g => k.v(MN[mv(g.d, u / 100)]))]), { hh: 20, hs: 9, ns: 12, vs: 11.5 }); },
+  };
+  for (const id of o.pages) pg[id](); return k.d; }
+if (window.CCPrint) CCPrint.mount({ before: document.querySelector('.exp'), status: $('status'), teacher: true, pages: PDF_PAGES, filename: o => 'sediment-transport' + (o.pages.length === 1 ? '_' + o.pages[0] : '_sheets'), build: pdfBuild });
+window.__SED = { S: FLUME.pr.S, T: FLUME._test, SED, pdfBuild, PDF_PAGES };
 
 shellInit({ title: 'Sediment Transport', sub: 'Stream processes · 1 of 3', eyebrow: 'CONTEXTCLIMATE · STREAM PROCESSES · 1 OF 3', prev: null, next: { t: 'Deposition & Sorting', r: '/earthandspace/deposition-sorting' }, tabs: [FLUME] });
 </script>
