@@ -123,6 +123,9 @@ export const LINK_SECTIONS = [
             { title: "VWP hodographs (Autumn Sky)", url: "https://www.autumnsky.us/vad/" },
           ] },
           { label: "Other weather pages", links: [
+            { title: "Forecast Context", url: "https://forecastcontext.com/" },
+            { title: "Milton Climate", url: "https://miltonclimate.com/" },
+            { title: "wall.cloud (Jonathan Wall)", url: "https://wall.cloud/" },
             { title: "ContentWxGuy (links page)", url: "https://www.contentweatherguy.com/" },
             { title: "Kachelmann: NYC", url: "https://kachelmannwetter.com/de/vorhersage/5128581-new-york-city/kompakt" },
             { title: "Plymouth State Weather Center", url: "https://vortex.plymouth.edu/" },
@@ -176,6 +179,7 @@ export const LINK_SECTIONS = [
             { title: "UNL astronomy simulations & animations", url: "https://astro.unl.edu/animationsLinks.html" },
             { title: "astro-simulations (Columbia CTL)", url: "https://ccnmtl.github.io/astro-simulations/" },
             { title: "HMX Earth Science", url: "https://www.hmxearthscience.com/" },
+            { title: "Matt Mullin: lidar, ocean & lunar visualizations", url: "https://mattmullin.space/" },
             { title: "EZGif maker", url: "https://ezgif.com/maker" },
             { title: "Create-A-Graph (NCES)", url: "https://nces.ed.gov/nceskids/createagraph/" },
             { title: "ChartGo", url: "https://www.chartgo.com/" },
