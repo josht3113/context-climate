@@ -15,6 +15,8 @@
  */
 (function(){
 'use strict';
+/* files are found next to this script, so pages in subfolders can use it too */
+const BASE=new URL('.',document.currentScript?document.currentScript.src:document.baseURI).href;
 const PDFJS='vendor/pdf.min.mjs', PDFJS_WORKER='vendor/pdf.worker.min.mjs', PNG_DPI=300;
 const LIB='vendor/jspdf.umd.min.js', LIB_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 const FONTS=[['PublicSans-Regular.ttf','PublicSans','normal'],['PublicSans-Bold.ttf','PublicSans','bold'],['ZillaSlab-Bold.ttf','ZillaSlab','bold'],
@@ -24,8 +26,8 @@ let libP=null, fontData=null;
 
 function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load '+src)); document.head.appendChild(s); }); }
 function ab2b64(buf){ const u=new Uint8Array(buf); let s=''; for(let i=0;i<u.length;i+=0x8000) s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000)); return btoa(s); }
-async function ready(fontDir){ fontDir=fontDir||'fonts/pdf/';
-  if(!window.jspdf){ if(!libP) libP=loadScript(LIB).catch(()=>loadScript(LIB_CDN)); await libP; }
+async function ready(fontDir){ fontDir=fontDir||BASE+'fonts/pdf/';
+  if(!window.jspdf){ if(!libP) libP=loadScript(BASE+LIB).catch(()=>loadScript(LIB_CDN)); await libP; }
   if(!fontData){ const d={}; await Promise.all(FONTS.map(async f=>{ const r=await fetch(fontDir+f[0]); if(!r.ok) throw new Error('font '+f[0]); d[f[0]]=ab2b64(await r.arrayBuffer()); })); fontData=d; } }
 function doc(orient){ const d=new window.jspdf.jsPDF({unit:'pt',format:'letter',orientation:orient||'l',compress:true});
   for(const f of FONTS){ d.addFileToVFS(f[0],fontData[f[0]]); d.addFont(f[0],f[1],f[2]); } d.setLineJoin('round'); return d; }
@@ -171,7 +173,7 @@ function dome(d,F,o){ o=o||{}; const R=Math.PI/180, e=Math.max(6,Math.min(60,o.e
 
 /* ── PNG: each page of the finished PDF as a 300 dpi image, white margins trimmed ── */
 let pdfjsP=null;
-function loadPdfjs(){ if(!pdfjsP) pdfjsP=import(new URL(PDFJS,document.baseURI).href).then(m=>{ m.GlobalWorkerOptions.workerSrc=new URL(PDFJS_WORKER,document.baseURI).href; return m; }).catch(e=>{ pdfjsP=null; throw e; }); return pdfjsP; }
+function loadPdfjs(){ if(!pdfjsP) pdfjsP=import(new URL(PDFJS,BASE).href).then(m=>{ m.GlobalWorkerOptions.workerSrc=new URL(PDFJS_WORKER,BASE).href; return m; }).catch(e=>{ pdfjsP=null; throw e; }); return pdfjsP; }
 async function toPNG(d,dpi){ const lib=await loadPdfjs(), task=lib.getDocument({data:new Uint8Array(d.output('arraybuffer')),isEvalSupported:false}), pdf=await task.promise, out=[];
   try{ for(let n=1;n<=pdf.numPages;n++){ const pg=await pdf.getPage(n), vp=pg.getViewport({scale:(dpi||PNG_DPI)/72}), c=document.createElement('canvas'); c.width=Math.ceil(vp.width); c.height=Math.ceil(vp.height);
       const g=c.getContext('2d',{willReadFrequently:true}); await pg.render({canvasContext:g,viewport:vp,background:'#ffffff'}).promise;

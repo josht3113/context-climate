@@ -22,6 +22,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/fronts-map-analysis',
   '/earthandspace/snow-sleet-freezing-rain',
   '/earthandspace/sea-land-breezes',
+  '/earthandspace/long-island-glacial-terrain',
   '/earthandspace/shake-table',
   '/earthandspace/water-budget',
   '/earthandspace/carbon-cycle',
