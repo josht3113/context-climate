@@ -22,6 +22,21 @@ export const LINK_SECTIONS = [
         videos: [
         ],
       },
+      { key: "pielke", label: "Roger Pielke Jr.'s sites", accent: "var(--accent-climate)",
+        groups: [
+          { label: null, links: [
+            { title: "Global Tropical Cyclones", url: "https://global-tropical-cyclones.com/" },
+            { title: "US Extreme Weather Dashboard", url: "https://extremeweather.thehonestbroker.org/" },
+            { title: "Global Extreme Weather Dashboard", url: "https://globalextremeweather.thehonestbroker.org/" },
+            { title: "Build Your Own Climate Scenario", url: "https://scenarios.thehonestbroker.org/" },
+            { title: "Decarbonization Around the World", url: "https://decarbonization.thehonestbroker.org/" },
+            { title: "G20 Energy Security Index", url: "https://energysecurity.thehonestbroker.org/" },
+            { title: "US Deficit and Debt Explorer", url: "https://thehonestbroker.org/deficit" },
+          ] },
+        ],
+        videos: [
+        ],
+      },
       { key: "local", label: "Long Island & local", accent: "var(--accent-live)",
         groups: [
           { label: "Long Island & NYC", links: [
