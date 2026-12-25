@@ -17,6 +17,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/hurricane-climatology',
   '/earthandspace/tornado-climatology',
   '/earthandspace/contact-metamorphism',
+  '/earthandspace/spectral-fingerprint-lab',
   '/earthandspace/air-masses',
   '/earthandspace/fronts-map-analysis',
   '/earthandspace/snow-sleet-freezing-rain',

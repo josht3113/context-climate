@@ -6,6 +6,7 @@
 <title>Spectral Analysis</title>
 <link rel="stylesheet" href="core-sample-tools.css">
 <script src="spectra-core.js"></script>
+<script src="cc-print.js"></script>
 <style>
 :root { --tool-accent: var(--accent-earth); }
 html, body { height: 100%; }
@@ -847,12 +848,55 @@ function urlState() {
   if (p.get('lab') === '1') { ST.lab = true; document.body.classList.add('lab'); const b = document.getElementById('labBtn'); b.classList.add('on'); b.setAttribute('aria-pressed', 'true'); }
   return p.get('tab') === '2' ? 2 : 1;
 }
+/* ══ BLACK & WHITE PRINT SHEETS (shared cc-print.js) ═════════════════════════ */
+const PDF_PAGES = [{ id: 'form', tab: 1, label: 'How lines form · diagram + spectra' }, { id: 'stars', tab: 2, label: 'Identify the star · five stars' }, { id: 'elem', tab: 2, label: 'Element spectra to draw' }];
+const PDF_VAL = { f: 'CourierPrime', b: true, s: 12 }, pdfNeg = v => String(v).replace('-', '\u2212');
+function pdfKit(o) { const P = window.CCPrint, tc = !!o.teacher, k = { P, tc, d: null, W: 0, H: 0 };
+  k.start = (or, title, sub, src) => { if (!k.d) k.d = P.doc(or); else k.d.addPage('letter', or); k.W = k.d.internal.pageSize.getWidth(); k.H = k.d.internal.pageSize.getHeight(); P.page(k.d, k.W, k.H, { title, sub, src, teacher: tc }); return k.d; };
+  k.ln = (x0, y0, x1, y1, w, c, dash) => P.line(k.d, [[x0, y0], [x1, y1]], { w: w || 1, c: c || P.K, dash: dash || [] });
+  k.arrow = (x0, y0, x1, y1, w, hl) => { const d = k.d, a = Math.atan2(y1 - y0, x1 - x0); hl = hl || 9; k.ln(x0, y0, x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7, w || 1.6);
+    d.setFillColor(P.K); d.moveTo(x1, y1); d.lineTo(x1 - Math.cos(a - 0.42) * hl, y1 - Math.sin(a - 0.42) * hl); d.lineTo(x1 - Math.cos(a + 0.42) * hl, y1 - Math.sin(a + 0.42) * hl); d.close(); d.fill(); };
+  k.num = (n, x, y) => { k.d.setFillColor('#ffffff'); P.pen(k.d, { w: 0.9, c: P.K }); k.d.circle(x, y, 9, 'FD'); P.text(k.d, String(n), x, y + 3.6, { s: 10, b: true, a: 'center' }); };
+  k.names = (list, x, y, w, cols) => { const cw = w / cols, rows = Math.ceil(list.length / cols); list.forEach((t, i) => { const cx = x + Math.floor(i / rows) * cw, cy = y + (i % rows) * 27; k.num(i + 1, cx + 9, cy - 4); k.ln(cx + 24, cy + 2, cx + cw - 16, cy + 2, 0.6, P.S); if (tc) P.text(k.d, t, cx + 28, cy - 1.5, { s: 10.5, b: true }); }); };
+  k.blank = (lab, unit, val, x, y, bw) => { const lw = P.textW(k.d, lab, { s: 10 }) + 5; P.text(k.d, lab, x, y, { s: 10 }); k.ln(x + lw, y + 2, x + lw + bw, y + 2, 0.6, P.S); if (unit) P.text(k.d, unit, x + lw + bw + 4, y, { s: 10 }); if (tc) P.text(k.d, val, x + lw + bw / 2, y - 1, Object.assign({ a: 'center' }, PDF_VAL)); };
+  k.v = s => tc ? pdfNeg(s) : '';
+  return k; }
+async function pdfBuild(o) { const k = pdfKit(o), { P } = k, TITLE = 'Spectral Analysis', SRC3 = 'Line positions: NYSED ESRT (2026), p. 3';
+  /* one spectrum strip, 400–700 nm: lines drawn in ink on white, or white on black for a dark background */
+  const strip = (d, x, y, w, h, lines, o2) => { o2 = o2 || {}; const X = v => x + (v - WL0) / (WL1 - WL0) * w; if (o2.dark) { d.setFillColor('#111111'); d.rect(x, y, w, h, 'F'); }
+    if (o2.grid) for (let v = WL0; v <= WL1; v += 10) { const t = v % 50 ? 5 : 10; k.ln(X(v), y, X(v), y + t, 0.8); k.ln(X(v), y + h - t, X(v), y + h, 0.8); }
+    P.clipRect(d, { x, y, w, h }); lines.forEach(l => k.ln(X(l.wl), y, X(l.wl), y + h, l.strong ? 2.2 : 1.2, o2.dark ? '#ffffff' : P.K)); d.restoreGraphicsState(); P.pen(d, { w: 1, c: P.K }); d.rect(x, y, w, h, 'S'); };
+  const ticks = (d, x, y, w) => { for (let v = WL0; v <= WL1; v += 10) { const t = x + (v - WL0) / (WL1 - WL0) * w; k.ln(t, y, t, y + (v % 50 ? 4 : 8), v % 50 ? 0.6 : 1); if (v % 50 === 0) P.text(d, String(v), t, y + 18, { f: 'CourierPrime', b: true, s: 10, a: 'center' }); } P.text(d, 'Wavelength (nm)', x + w / 2, y + 32, { s: 10, b: true, a: 'center' }); };
+  const pg = {
+    form() { const el = EL[ST.el], d = k.start('l', 'How spectral lines form', 'Gas: ' + el.name.toLowerCase(), TITLE + ' · ' + SRC3), g = sceneGeom(720, 250), ox = 36, oy = 80, X = p => [ox + p.x, oy + p.y];
+      const [sx, sy] = X(g.S0), [gx, gy] = X(g.G), [ax, ay] = X(g.A), [bx, by] = X(g.B), [cx0, cy0] = X(g.C);
+      const seg = (x0, y0, x1, y1) => k.arrow(x0, y0, x1, y1, 2, 11), un = (x0, y0, x1, y1) => { const l = Math.hypot(x1 - x0, y1 - y0); return [(x1 - x0) / l, (y1 - y0) / l]; };
+      const ua = un(sx, sy, ax, ay), ub = un(sx, sy, bx, by), uc = un(gx, gy, cx0, cy0), cx = cx0 + uc[0] * 26, cy = cy0 + uc[1] * 26; seg(sx + ua[0] * g.rs, sy + ua[1] * g.rs, ax - 16, ay - ua[1] * 16); seg(sx + ub[0] * g.rs, sy + ub[1] * g.rs, bx - ub[0] * 16, by - ub[1] * 16); seg(gx, gy, cx - uc[0] * 15, cy - uc[1] * 15);
+      d.setFillColor('#ffffff'); P.pen(d, { w: 1.6, c: P.K }); d.circle(sx, sy, g.rs, 'FD');
+      d.setFillColor('#ececec'); P.pen(d, { w: 1.2, c: P.K, dash: [4, 3] }); d.ellipse(gx, gy, g.rgx, g.rgy, 'FD'); d.setLineDashPattern([], 0); let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 26; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * 0.86; d.setFillColor(P.S); d.circle(gx + Math.cos(a) * r * g.rgx, gy + Math.sin(a) * r * g.rgy, 1.3, 'F'); }
+      k.num(1, sx, sy); k.num(2, gx, gy); [['A', ax, ay], ['B', bx, by], ['C', cx, cy]].forEach(q => { d.setFillColor(P.K); d.circle(q[1], q[2], 11, 'F'); P.text(d, q[0], q[1], q[2] + 4.2, { s: 12, b: true, c: '#ffffff', a: 'center' }); });
+      k.names(['Hot, dense source', 'Cool, thin gas'], 36, 362, 470, 2); P.text(d, 'A, B, C: observers', 756, 360, { s: 10, b: true, a: 'right' });
+      const kinds = ['Continuous', 'Absorption', 'Emission'], x = 66, w = 470; P.text(d, 'Spectrum each observer sees', x, 390, { s: 10, b: true }); P.text(d, 'Type of spectrum', 568, 390, { s: 10, b: true });
+      kinds.forEach((t, i) => { const y = 398 + i * 42; P.text(d, 'ABC'[i], 48, y + 22, { s: 14, b: true, a: 'center' }); strip(d, x, y, w, 32, k.tc && i ? el.lines : [], { dark: k.tc && i === 2 }); k.ln(568, y + 24, 756, y + 24, 0.6, P.S); if (k.tc) P.text(d, t, 572, y + 20, { s: 11.5, b: true }); }); ticks(d, x, 516, w); if (k.tc) P.text(d, 'White: light · black: no light', 756, 540, { s: 9, a: 'right' }); },
+
+    stars() { const d = k.start('l', 'Identify the star', 'Dark lines in five stars, and the lines of six elements', TITLE + ' · ' + SRC3 + ' · idealized stars'), x = 118, w = 450, hs = 30;
+      P.text(d, 'Elements in the star', 590, 90, { s: 10, b: true });
+      STARS.forEach((s, i) => { const y = 96 + i * 37; P.text(d, 'Star ' + (i + 1), 36, y + 20, { f: 'ZillaSlab', b: true, s: 14 }); strip(d, x, y, w, hs, starLines(i)); k.ln(590, y + 24, 756, y + 24, 0.6, P.S); if (k.tc) P.text(d, s.map(q => EL[q].name).join(', '), 592, y + 20, { s: s.length > 2 ? 9.4 : 11, b: true }); });
+      k.ln(36, 288, 568, 288, 1, P.K);
+      ORDER.forEach((q, i) => { const y = 298 + i * 36; P.text(d, EL[q].name, 36, y + 17, { s: 11, b: true }); P.text(d, EL[q].symbol, 106, y + 17, { f: 'CourierPrime', b: true, s: 11, a: 'right' }); strip(d, x, y, w, 28, EL[q].lines); }); ticks(d, x, 298 + 6 * 36 - 6, w); },
+
+    elem() { const d = k.start('l', 'Spectra of six elements', '400\u2013700 nm \u00b7 marks every 10 nm', TITLE + ' · ' + SRC3), x = 118, w = 638; ORDER.forEach((q, i) => { const y = 86 + i * 71; P.text(d, EL[q].name, 36, y + 32, { s: 12, b: true }); if (k.tc) { strip(d, x, y, w, 56, EL[q].lines, { grid: false }); } else strip(d, x, y, w, 56, [], { grid: true }); }); ticks(d, x, 86 + 6 * 71 - 13, w); },
+  };
+  for (const id of o.pages) pg[id](); return k.d; }
+if (window.CCPrint) { const ui = CCPrint.mount({ before: document.querySelector('.exp'), status: document.getElementById('status'), teacher: true, pages: PDF_PAGES, filename: o => 'spectral-analysis' + (o.pages.length === 1 ? '_' + o.pages[0] : '_sheets'), build: pdfBuild });
+  ui.button.addEventListener('click', () => { PDF_PAGES.forEach(p => { ui.panel.querySelector(`[data-p="${p.id}"]`).checked = p.tab === ST.tab && p.id !== 'elem'; }); ui.sync(); }); }
+
 (async function init() {
   setTab(urlState());
   try { await Promise.all([`700 16px ${FD}`, `600 13px ${FB}`, `500 13px ${FB}`, `700 13px ${FM}`, `500 13px ${FM}`].map(f => document.fonts.load(f))); } catch (e) {}
   resize(); refresh(); requestAnimationFrame(loop);
 })();
-window.__SA = { setLab, darkLineCount, ST, OBS, STARS, EL, ORDER, REF, CHORD, newSim, advance, refresh, setTab, setElement, toggleCmp, togglePlay, cardModel, compose, sweep, exportPNG, exportGIF, exportMP4, inCloud, sceneGeom, starLines };
+window.__SA = { pdfBuild, PDF_PAGES, setLab, darkLineCount, ST, OBS, STARS, EL, ORDER, REF, CHORD, newSim, advance, refresh, setTab, setElement, toggleCmp, togglePlay, cardModel, compose, sweep, exportPNG, exportGIF, exportMP4, inCloud, sceneGeom, starLines };
 </script>
 </body>
 </html>
