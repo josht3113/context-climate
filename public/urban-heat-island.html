@@ -185,6 +185,7 @@
     </aside>
   </div>
 </div>
+<script src="cc-print.js"></script>
 <script>
 'use strict';
 /* ═══════════════════════ SURFACE ENERGY BUDGET ═══════════════════════
@@ -1748,6 +1749,60 @@ LIOnUnit=function(){ if(LI) render(); };
 SRC.li='';
 
 
+/* ═════════════════ BLACK & WHITE PRINT SHEETS (shared cc-print.js) ═════════════════ */
+const PDF_PAGES=[{id:'day',tab:'surf',label:'Surfaces through a day · graph'},{id:'reflect',tab:'surf',label:'Reflectivity and temperature · graph'},{id:'city',tab:['city','cool'],label:'Temperatures across the city'},{id:'li',tab:'li',label:'Long Island on a hot night · map'}];
+const PDF_VAL = { f: 'CourierPrime', b: true, s: 12 }, pdfNeg = v => String(v).replace('-', '\u2212');
+function pdfKit(o) { const P = window.CCPrint, tc = !!o.teacher, k = { P, tc, d: null, W: 0, H: 0 };
+  k.start = (or, title, sub, src) => { if (!k.d) k.d = P.doc(or); else k.d.addPage('letter', or); k.W = k.d.internal.pageSize.getWidth(); k.H = k.d.internal.pageSize.getHeight(); P.page(k.d, k.W, k.H, { title, sub, src, teacher: tc }); return k.d; };
+  k.ln = (x0, y0, x1, y1, w, c, dash) => P.line(k.d, [[x0, y0], [x1, y1]], { w: w || 1, c: c || P.K, dash: dash || [] });
+  k.arrow = (x0, y0, x1, y1, w, hl) => { const d = k.d, a = Math.atan2(y1 - y0, x1 - x0); hl = hl || 9; k.ln(x0, y0, x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7, w || 1.6);
+    d.setFillColor(P.K); d.moveTo(x1, y1); d.lineTo(x1 - Math.cos(a - 0.42) * hl, y1 - Math.sin(a - 0.42) * hl); d.lineTo(x1 - Math.cos(a + 0.42) * hl, y1 - Math.sin(a + 0.42) * hl); d.close(); d.fill(); };
+  k.num = (n, x, y) => { k.d.setFillColor('#ffffff'); P.pen(k.d, { w: 0.9, c: P.K }); k.d.circle(x, y, 9, 'FD'); P.text(k.d, String(n), x, y + 3.6, { s: 10, b: true, a: 'center' }); };
+  k.names = (list, x, y, w, cols) => { const cw = w / cols, rows = Math.ceil(list.length / cols); list.forEach((t, i) => { const cx = x + Math.floor(i / rows) * cw, cy = y + (i % rows) * 27; k.num(i + 1, cx + 9, cy - 4); k.ln(cx + 24, cy + 2, cx + cw - 16, cy + 2, 0.6, P.S); if (tc) P.text(k.d, t, cx + 28, cy - 1.5, { s: 10.5, b: true }); }); };
+  k.blank = (lab, unit, val, x, y, bw) => { const lw = P.textW(k.d, lab, { s: 10 }) + 5; P.text(k.d, lab, x, y, { s: 10 }); k.ln(x + lw, y + 2, x + lw + bw, y + 2, 0.6, P.S); if (unit) P.text(k.d, unit, x + lw + bw + 4, y, { s: 10 }); if (tc) P.text(k.d, val, x + lw + bw / 2, y - 1, Object.assign({ a: 'center' }, PDF_VAL)); };
+  k.v = s => tc ? pdfNeg(s) : '';
+  return k; }
+/* contour lines of a grid (row 0 = north) at one level → polylines of [col, row] */
+function isoLines(g, w, h, lv) { const segs = new Map(), key = p => Math.round(p[0] * 64) + '_' + Math.round(p[1] * 64), out = [], add = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) { const kk = key(p); if (!segs.has(kk)) segs.set(kk, []); segs.get(kk).push(q); } };
+  const f = (a, b) => (lv - a) / (b - a); for (let r = 0; r < h - 1; r++) for (let c = 0; c < w - 1; c++) { const A = g[r * w + c] - 0, B = g[r * w + c + 1], C = g[(r + 1) * w + c + 1], D_ = g[(r + 1) * w + c], n = (A > lv) + (B > lv) * 2 + (C > lv) * 4 + (D_ > lv) * 8; if (n === 0 || n === 15) continue;
+    const T_ = () => [c + f(A, B), r], R = () => [c + 1, r + f(B, C)], Bo = () => [c + f(D_, C), r + 1], L = () => [c, r + f(A, D_)];
+    if (n === 1 || n === 14) add(L(), T_()); else if (n === 2 || n === 13) add(T_(), R()); else if (n === 4 || n === 11) add(R(), Bo()); else if (n === 8 || n === 7) add(Bo(), L()); else if (n === 3 || n === 12) add(L(), R()); else if (n === 6 || n === 9) add(T_(), Bo()); else if (n === 5) { add(L(), T_()); add(R(), Bo()); } else { add(T_(), R()); add(Bo(), L()); } }
+  const take = p => { const l = segs.get(key(p)); if (!l || !l.length) return null; const q = l.pop(), m = segs.get(key(q)), i = m.findIndex(v => key(v) === key(p)); if (i >= 0) m.splice(i, 1); return q; };
+  const walk = kk => { const [x, y] = kk.split('_').map(v => v / 64), pl = [[x, y]]; let q = take(pl[0]); while (q) { pl.push(q); q = take(q); } if (pl.length > 1) out.push(pl); };
+  for (const [kk, l] of segs) if (l.length === 1) walk(kk); for (const [kk, l] of segs) while (l.length) walk(kk); return out; }
+async function pdfBuild(o){ const k=pdfKit(o),{P,tc}=k,NAME='Urban Heat Island',MODEL=' · model of a clear, calm July day at 40.8°N', F_=isF(), T=c=>rDisp(c), Tv=c=>F_?String(rDisp(c)):rDisp(c).toFixed(1), yA=(f,c)=>Object.assign({fmt:v=>String(v)},F_?f:c), HR=['6 AM','9 AM','Noon','3 PM','6 PM','9 PM','Midnight','3 AM','6 AM'], air=u=>UHI.airRural(hourOf(u));
+  const pg={
+    day(){ const SR=[['Asphalt',u=>at(PLOTS.asphalt.T,u),[]],['Grass',u=>at(PLOTS.grass.T,u),[7,3]],['Dark roof',u=>at(PLOTS.darkRoof.T,u),[2,2.5]],['White roof',u=>at(PLOTS.whiteRoof.T,u),[9,3,2,3]],['Air',air,[]]], d=k.start('l','Surface temperatures through a day','A clear, calm July day · plot each surface with its own line style or symbol',NAME+MODEL);
+      P.grid(d,36,84,[62,46,46,46,46,46],36,['Time',...SR.map(s=>s[0]+' ('+tU()+')')],HR.map((h,i)=>[h,...SR.map(s=>Tv(s[1](i*3)))]),{hh:34,hs:8.6,ns:10.5,vs:12});
+      const F={x:380,y:102,w:372,h:398}, ax=P.axes(d,F,{x:{min:0,max:24,step:3,minor:1,title:'Time of day',ticks:HR.map((t,i)=>({v:i*3,t:t==='Midnight'?'Mid.':t}))},y:yA({min:60,max:160,step:10,minor:2},{min:15,max:70,step:5,minor:1}),yTitleGap:30}); P.text(d,'Temperature ('+tU()+')',F.x,F.y-8,{s:9.5,b:true});
+      if(tc){ d.setLineCap('butt'); SR.forEach(s=>P.line(d,Array.from({length:145},(_,j)=>[ax.X(j/6),ax.Y(F_?s[1](j/6)*9/5+32:s[1](j/6))]),{w:s[0]==='Air'?1.2:2.2,dash:s[2]})); [['Asphalt',11.4],['Dark roof',5.2],['White roof',8.6],['Grass',20],['Air',6.2]].forEach(([n,u],i)=>{ const f=SR.find(s=>s[0]===n)[1], v=f(u); P.knock(d,n,ax.X(u)+(i===1?-6:i===0?6:0),ax.Y(F_?v*9/5+32:v)+(i===2?-8:i===3?12:i===4?16:-2),{s:9,b:true,a:i===0?'left':i===1?'right':'center'}); }); } },
+
+    reflect(){ const u=9, d=k.start('l','Reflectivity and temperature','Eight surfaces at 3 PM, all in the same sunlight and the same air',NAME+MODEL), R=PLOT_KEYS.map((q,i)=>({n:UHI.KINDS[q].n,l:'ABCDEFGH'[i],a:Math.round(PLOTS[q].alpha*100),t:at(PLOTS[q].T,u)}));
+      P.grid(d,36,84,[28,102,70,84],40,['','Surface','Sunlight reflected (%)','Surface temperature ('+tU()+')'],R.map(r=>[r.l,r.n,String(r.a),Tv(r.t)]),{hh:36,hs:9,ns:10.5,vs:12.5,names:2}); k.blank('Hottest surface:','',R.slice().sort((a,b)=>b.t-a.t)[0].n,36,470,150); k.blank('Three wet surfaces:','','Grass, Trees, Pond',36,500,150);
+      const F={x:372,y:92,w:380,h:400}, ax=P.axes(d,F,{x:{min:0,max:70,step:10,minor:2,title:'Sunlight reflected (%)'},y:yA({min:80,max:150,step:10,minor:2,title:'Surface temperature (°F)'},{min:25,max:65,step:5,minor:1,title:'Surface temperature (°C)'}),yTitleGap:32}); if(tc) R.forEach(r=>{ const x=ax.X(r.a),y=ax.Y(T(r.t)); P.shape(d,0,x,y,3.6,true); P.knock(d,r.l,x+(r.l==='E'?-8:8),y+4,{s:11,b:true,a:r.l==='E'?'right':'left'}); }); },
+
+    city(){ const KM=W*WORLD.PX/1000, SI=[['Farm fields',1.6],['Suburbs',5],['Rowhouses',7.3],['Downtown',11.15],['City park',13.6],['River',15.4],['Warehouses',17.3],['Suburbs',21],['Farm fields',27.2]].map(([n,km],i)=>({n,km,l:'ABCDEFGHI'[i]})), get=u=>{ const p=profileData(BASE,u); return SI.map(s=>{ const x0=Math.round(s.km*1000/WORLD.PX); let a=0,b=0,n=0; for(let x=x0-8;x<=x0+8;x++){ a+=p.surf[x]; b+=p.air[x]; n++; } return [a/n,b/n]; }); }, D=get(9), N=get(22), d=k.start('l','Temperatures across a city','Farm fields to downtown and back · 3 PM and 4 AM on a clear, calm summer day',NAME+MODEL+' · building heights exaggerated');
+      P.grid(d,36,84,[22,82,46,46,46,46],38,['','Place','Surface 3 PM','Surface 4 AM','Air 3 PM','Air 4 AM'],SI.map((s,i)=>[s.l,s.n,Tv(D[i][0]),Tv(N[i][0]),Tv(D[i][1]),Tv(N[i][1])]),{hh:26,hs:8.6,ns:10,vs:12,names:2}); P.text(d,'All temperatures in '+tU(),36,470,{s:9.5});
+      const iD=3,iR=0, df=(a,b)=>String(+(T(a)-T(b)).toFixed(1)); P.text(d,'Downtown minus farm fields (A)',36,496,{s:10.5,b:true}); k.blank('Air at 3 PM:',tU(),df(D[iD][1],D[iR][1]),36,518,34); k.blank('Air at 4 AM:',tU(),df(N[iD][1],N[iR][1]),180,518,34); k.blank('Surface at 3 PM:',tU(),df(D[iD][0],D[iR][0]),36,542,34); k.blank('at 4 AM:',tU(),df(N[iD][0],N[iR][0]),200,542,34);
+      const X0=382,WW=370,X=km=>X0+km/KM*WW, gr=(y,h,ya,q)=>{ const F={x:X0,y,w:WW,h}, ax=P.axes(d,F,{x:{min:0,max:KM,step:0,ticks:[]},y:ya,yTitleGap:32}); SI.forEach(s=>k.ln(X(s.km),y,X(s.km),y+h,0.9,P.M)); if(tc) [[D,[],0],[N,[6,3],3]].forEach(([V,ds,sh],m)=>{ P.line(d,SI.map((s,i)=>[X(s.km),ax.Y(T(V[i][q]))]),{w:2,dash:ds}); SI.forEach((s,i)=>P.shape(d,sh,X(s.km),ax.Y(T(V[i][q])),3.3,sh===0)); P.knock(d,m?'4 AM':'3 PM',X(24),ax.Y(T((V[7][q]+V[8][q])/2))+(m?13:-7),{s:9,b:true,a:'center'}); }); };
+      gr(92,208,yA({min:60,max:140,step:10,minor:5,title:'Surface temperature (°F)'},{min:15,max:60,step:5,minor:2.5,title:'Surface temperature (°C)'}),0); gr(316,150,yA({min:68,max:96,step:4,minor:2,title:'Air temperature (°F)'},{min:20,max:36,step:2,minor:1,title:'Air temperature (°C)'}),1);
+      const yb=540, px=x=>X(x*WORLD.PX/1000), q=0.16; k.ln(X0,yb,X0+WW,yb,2); SEC.trees.forEach(t=>{ for(let x=t.x0;x<=t.x1;x+=9){ const cx=px(x); d.setFillColor('#ffffff'); P.pen(d,{w:0.7,c:P.K}); d.circle(cx,yb-6,2.6,'FD'); k.ln(cx,yb-3.4,cx,yb,0.8); } }); const BG=[]; for(let x=0;x<W;x++){ const h=Math.round(SEC.bg[x]/4)*4, l=BG[BG.length-1]; if(l&&l.h===h) l.x1=x; else BG.push({x0:x,x1:x,h}); } BG.filter(b=>b.h>0).forEach(s=>{ const x=px(s.x0),w=px(s.x1+1)-x,h=Math.max(4,s.h*q); d.setFillColor('#d0d0d0'); P.pen(d,{w:0.7,c:P.K}); d.rect(x,yb-h,w,h,'FD'); });
+      SI.forEach(s=>P.text(d,s.l,X(s.km),yb+14,{s:11,b:true,a:'center'})); P.text(d,Math.round(KM)+' km',X0+WW,yb+28,{f:'CourierPrime',b:true,s:9,a:'right'}); P.text(d,'0',X0,yb+28,{f:'CourierPrime',b:true,s:9}); },
+
+    li(){ const nd0=LI.meta.night_date, ND=new Date(nd0+'T12:00:00Z'); ND.setUTCDate(ND.getUTCDate()+1); const nx=ND.toISOString().slice(0,10), dt=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',month:'long',day:'numeric',year:'numeric'}), conv=f=>F_?Math.round(f):+((f-32)*5/9).toFixed(1), fx=v=>v.toFixed(F_?0:1);
+      const ST=LI.pins.map(p=>{ let hi=-1e9,lo=1e9; for(const [t,v] of p.s.obs){ const dd=t.slice(0,10),h=+t.slice(11,13); if(dd===nd0&&h>=8&&h<=20) hi=Math.max(hi,v); if((dd===nd0&&h>=21)||(dd===nx&&h<=8)) lo=Math.min(lo,v); } return {n:p.n,p:p.p,hi:conv(hi),lo:conv(lo)}; }).sort((a,b)=>a.p[0]-b.p[0]);
+      const d=k.start('l','Long Island on a hot summer night','High on '+dt(nd0)+' and low that night · airport and Central Park weather stations','Hourly observations: NOAA / Iowa Environmental Mesonet · coastline from ESA WorldCover'), F={x:36,y:84,w:720,h:335}, q=6, gw=Math.floor(LI.w/q), gh=Math.floor(LI.h/q), g=new Float32Array(gw*gh); for(let y=0;y<gh;y++) for(let x=0;x<gw;x++){ let n=0; for(let j=0;j<q;j++) for(let i=0;i<q;i++) n+=LI.lc[(y*q+j)*LI.w+x*q+i]===80?0:1; g[y*gw+x]=n/(q*q); }
+      const X=x=>F.x+x/LI.w*F.w, Y=y=>F.y+y/LI.h*F.h; P.clipRect(d,F); isoLines(g,gw,gh,0.5).filter(l=>l.length>7).forEach(l=>P.line(d,l.map(p=>[X((p[0]+0.5)*q),Y((p[1]+0.5)*q)]),{w:0.9})); d.restoreGraphicsState(); P.pen(d,{w:1.4,c:P.K}); d.rect(F.x,F.y,F.w,F.h,'S');
+      ST.forEach((s,i)=>{ const x=X(s.p[0]),y=Y(s.p[1]), cu=s.n==='Central Park'?-7:0; P.shape(d,0,x,y,3.4,true); const up=['Central Park','LaGuardia','Islip','Montauk'].includes(s.n), a=x>F.x+F.w-70?'right':'left', tx=s.n==='Central Park'?F.x+22:x+(a==='right'?-6:6); P.knock(d,s.n,tx,y+cu+(up?-14:14),{s:9.5,b:true,a}); P.knock(d,fx(s.lo)+'°',tx,y+cu+(up?-3:26),{f:'CourierPrime',b:true,s:12,a}); });
+      const kx=F.x+F.w-168, ky=F.y+F.h-16, sk=20000/LI.meta.grid.res/LI.w*F.w; k.ln(kx,ky,kx+sk,ky,2); k.ln(kx,ky-4,kx,ky+4,1.4); k.ln(kx+sk,ky-4,kx+sk,ky+4,1.4); P.text(d,'20 km',kx+sk+6,ky+3.5,{s:9.5,b:true}); P.knock(d,'Numbers on the map: low temperature ('+tU()+')',F.x+F.w-10,F.y+20,{s:10,b:true,a:'right'});
+      P.grid(d,36,424,[120,...ST.map(()=>75)],25,['',...ST.map(s=>s.n)],[['High ('+tU()+')',...ST.map(s=>fx(s.hi))],['Low that night ('+tU()+')',...ST.map(s=>fx(s.lo))],['Cooling ('+tU()+')',...ST.map(s=>k.v(fx(s.hi-s.lo)))]],{hh:20,hs:9,ns:10,vs:13});
+      const cs=ST.slice().sort((a,b)=>b.lo-a.lo); k.blank('Warmest night:','',cs[0].n,36,544,150); k.blank('Coolest night:','',cs[cs.length-1].n,300,544,150); },
+  };
+  if(o.pages.includes('li')&&!LI){ loadLI(); for(let i=0;i<150&&!LI&&!liErr;i++) await new Promise(r=>setTimeout(r,100)); if(!LI) throw new Error('Long Island data'); }
+  for(const id of o.pages) pg[id](); FT.key=''; return k.d; }
+if(window.CCPrint){ const ui=CCPrint.mount({before:document.querySelector('.xwrap'),status:$('expStatus'),teacher:true,pages:PDF_PAGES,filename:o=>'urban-heat-island'+(o.pages.length===1?'_'+o.pages[0]:'_sheets'),build:pdfBuild});
+  ui.button.addEventListener('click',()=>{ PDF_PAGES.forEach(p=>{ ui.panel.querySelector('[data-p="'+p.id+'"]').checked=[].concat(p.tab).includes(st.tab); }); ui.sync(); }); }
+
 /* ════════════════════════ 12 · LOOP & INIT ════════════════════════ */
 let last=performance.now(), cardT=0, lastU=-1;
 function loop(t){ const dt=Math.min(0.05,(t-last)/1000); last=t;
@@ -1774,7 +1829,7 @@ setTimeout(()=>{
   requestAnimationFrame(loop);
   if(document.fonts&&document.fonts.ready) document.fonts.ready.then(()=>{ render(); updateCard(); });
 },30);
-window.UHIT={st,setTab,setU,render,updateCard,readoutModel,PLOTS:()=>PLOTS,BASE:()=>BASE,COOL:()=>COOL,frame,boxT,pixAir,PIN,WLD:()=>WLD,recomputeCool,daySeries,profiles,
+window.UHIT={ pdfBuild, PDF_PAGES,st,setTab,setU,render,updateCard,readoutModel,PLOTS:()=>PLOTS,BASE:()=>BASE,COOL:()=>COOL,frame,boxT,pixAir,PIN,WLD:()=>WLD,recomputeCool,daySeries,profiles,
   stepAll:(dt,n)=>{ for(let i=0;i<n;i++){ stepPlay(dt); packetStep(dt,surfLayout(SW,SH)); irStep(dt,cityLayout(SW,SH)); } }};
 })();
 
