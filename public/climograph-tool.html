@@ -200,6 +200,7 @@
     <select class="cc-select pair-sel" id="pair-sel" aria-label="Contrast pairs"></select>
     <button class="cc-btn top-btn" id="myst-btn" type="button" title="Hide the city and guess where it is">? Mystery</button>
     <div class="cc-app-spacer"></div>
+    <span id="pstat" aria-live="polite"></span>
     <div class="exp">
       <button class="cc-btn" id="copy-btn" type="button" title="Copy the image">&#x29C9; Copy</button>
       <button class="cc-btn" id="png-btn" type="button" title="Download as PNG">&#x2193; PNG</button>
@@ -245,6 +246,7 @@
   </div>
 </div>
 
+<script src="cc-print.js"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -1084,6 +1086,42 @@ function wirePointer() {
   });
   $('loc-wrap').onclick = () => { if (!hidden()) setView('map'); };
 }
+
+// ─── BLACK & WHITE PRINT SHEETS (shared cc-print.js) ─────────────────────
+const PDF_PAGES = [{ id: 'plot', checked: true, label: 'Draw a climograph' }, { id: 'chart', label: 'Finished climograph' }, { id: 'pair', label: 'Compare the two cities', show: () => !!sB() }, { id: 'blank', label: 'Blank climograph' }];
+const PDF_VAL = { f: 'CourierPrime', b: true, s: 12 }, pdfNeg = v => String(v).replace('-', '\u2212');
+function pdfKit(o) { const P = window.CCPrint, tc = !!o.teacher, k = { P, tc, d: null, W: 0, H: 0 };
+  k.start = (or, title, sub, src) => { if (!k.d) k.d = P.doc(or); else k.d.addPage('letter', or); k.W = k.d.internal.pageSize.getWidth(); k.H = k.d.internal.pageSize.getHeight(); P.page(k.d, k.W, k.H, { title, sub, src, teacher: tc }); return k.d; };
+  k.ln = (x0, y0, x1, y1, w, c, dash) => P.line(k.d, [[x0, y0], [x1, y1]], { w: w || 1, c: c || P.K, dash: dash || [] });
+  k.arrow = (x0, y0, x1, y1, w, hl) => { const d = k.d, a = Math.atan2(y1 - y0, x1 - x0); hl = hl || 9; k.ln(x0, y0, x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7, w || 1.6);
+    d.setFillColor(P.K); d.moveTo(x1, y1); d.lineTo(x1 - Math.cos(a - 0.42) * hl, y1 - Math.sin(a - 0.42) * hl); d.lineTo(x1 - Math.cos(a + 0.42) * hl, y1 - Math.sin(a + 0.42) * hl); d.close(); d.fill(); };
+  k.num = (n, x, y) => { k.d.setFillColor('#ffffff'); P.pen(k.d, { w: 0.9, c: P.K }); k.d.circle(x, y, 9, 'FD'); P.text(k.d, String(n), x, y + 3.6, { s: 10, b: true, a: 'center' }); };
+  k.names = (list, x, y, w, cols) => { const cw = w / cols, rows = Math.ceil(list.length / cols); list.forEach((t, i) => { const cx = x + Math.floor(i / rows) * cw, cy = y + (i % rows) * 27; k.num(i + 1, cx + 9, cy - 4); k.ln(cx + 24, cy + 2, cx + cw - 16, cy + 2, 0.6, P.S); if (tc) P.text(k.d, t, cx + 28, cy - 1.5, { s: 10.5, b: true }); }); };
+  k.blank = (lab, unit, val, x, y, bw) => { const lw = P.textW(k.d, lab, { s: 10 }) + 5; P.text(k.d, lab, x, y, { s: 10 }); k.ln(x + lw, y + 2, x + lw + bw, y + 2, 0.6, P.S); if (unit) P.text(k.d, unit, x + lw + bw + 4, y, { s: 10 }); if (tc) P.text(k.d, val, x + lw + bw / 2, y - 1, Object.assign({ a: 'center' }, PDF_VAL)); };
+  k.v = s => tc ? pdfNeg(s) : '';
+  return k; }
+async function pdfBuild(o) { const k = pdfKit(o), { P, tc } = k, TITLE = 'Climographs', SRC = TITLE + ' · monthly normals 1991–2020: NOAA NCEI', A = sA(), B = sB(), C = S.u === 'c', mm = S.p === 'mm', TT = 'Temperature (' + tUnit() + ')', PT = 'Precipitation (' + S.p + ')';
+  const nm = s => s === A && hidden() ? (tc ? 'Mystery city: ' + label(s) : 'Mystery city') : label(s), pf = v => mm ? String(Math.round(pU(v))) : pU(v).toFixed(2);
+  /* temperature on the left, precipitation on the right, one shared set of grid lines */
+  const scale = L => { const t = L.flatMap(s => s.tavg.map(tU)), st = 10, lo = Math.floor((Math.min(...t) - 1) / st) * st; let hi = Math.ceil((Math.max(...t) + 1) / st) * st; while ((hi - lo) / st < 5) hi += st; const n = (hi - lo) / st, need = Math.max(...L.flatMap(s => s.prcp.map(pU))) * 1.03, ps = (mm ? [10, 20, 25, 50, 100, 200] : [0.5, 1, 2, 4, 5]).find(q => q * n >= need); return { lo, hi, st, ps }; };
+  const frame = (F, s, fs) => { const d = k.d, X = i => F.x + (i + 0.5) * F.w / 12, Y = v => F.y + F.h - (v - s.lo) / (s.hi - s.lo) * F.h, YP = v => F.y + F.h - v / s.ps / ((s.hi - s.lo) / s.st) * F.h, f = { f: 'CourierPrime', b: true, s: fs || 10 };
+    for (let v = s.lo; v < s.hi; v += s.st) { for (let j = 1; j < 5; j++) k.ln(F.x, Y(v + j * s.st / 5), F.x + F.w, Y(v + j * s.st / 5), 0.55, P.L); if (v > s.lo) k.ln(F.x, Y(v), F.x + F.w, Y(v), 0.9, P.M); } for (let i = 1; i < 12; i++) k.ln(F.x + i * F.w / 12, F.y, F.x + i * F.w / 12, F.y + F.h, 0.9, P.M);
+    const n = Math.round((s.hi - s.lo) / s.st); for (let j = 0; j <= n; j++) { const y = Y(s.lo + j * s.st); P.text(d, pdfNeg(s.lo + j * s.st), F.x - 6, y + 3, Object.assign({ a: 'right' }, f)); P.text(d, String(+(j * s.ps).toFixed(1)), F.x + F.w + 6, y + 3, f); }
+    MONTHS.forEach((m, i) => P.text(d, fs < 9 ? m[0] : m, X(i), F.y + F.h + 14, { s: fs || 10, b: true, a: 'center' })); d.setFont('PublicSans', 'bold'); d.setFontSize(10); d.setTextColor(P.K); d.text(TT, F.x - 32, F.y + F.h / 2 + d.getTextWidth(TT) / 2, { angle: 90 }); d.text(PT, F.x + F.w + (mm ? 38 : 32), F.y + F.h / 2 - d.getTextWidth(PT) / 2, { angle: -90 }); return { X, Y, YP, box: () => { P.pen(d, { w: 1.4, c: P.K }); d.rect(F.x, F.y, F.w, F.h, 'S'); } }; };
+  const data = (g, F, s) => { const d = k.d, bw = F.w / 12 * 0.62; s.prcp.forEach((v, i) => { const y = g.YP(pU(v)), b = { x: g.X(i) - bw / 2, y, w: bw, h: F.y + F.h - y }; d.setFillColor('#c4c4c4'); P.pen(d, { w: 1, c: P.K }); d.rect(b.x, b.y, b.w, b.h, 'FD'); }); P.line(d, s.tavg.map((v, i) => [g.X(i), g.Y(tU(v))]), { w: 2.4 }); s.tavg.forEach((v, i) => P.shape(d, 0, g.X(i), g.Y(tU(v)), 3.4, true)); };
+  const key = (x, y) => { const d = k.d; k.ln(x, y - 3, x + 28, y - 3, 2.4); P.shape(d, 0, x + 14, y - 3, 3.2, true); P.text(d, 'Average temperature', x + 34, y, { s: 9.5, b: true }); d.setFillColor('#c4c4c4'); P.pen(d, { w: 1, c: P.K }); d.rect(x + 160, y - 9, 13, 11, 'FD'); P.text(d, 'Precipitation', x + 179, y, { s: 9.5, b: true }); };
+  const facts = (s, x, y) => { k.blank('Annual temperature range:', tUnit(), dU(s.range).toFixed(1), x, y, 48); k.blank('Annual precipitation:', S.p, mm ? String(Math.round(pU(s.pAnn))) : pU(s.pAnn).toFixed(1), x + 250, y, 56); k.blank('Warmest month:', '', MONTHS[s.warm], x, y + 24, 60); k.blank('Wettest month:', '', MONTHS[s.wet], x + 250, y + 24, 60); };
+  const L = B ? [A, B] : [A], pg = {
+    plot() { const sc = scale(L); L.forEach(s => { const d = k.start('l', 'Draw a climograph', nm(s) + (hidden() && s === A && !tc ? '' : ' · ' + Math.abs(s.lat).toFixed(1) + '° N · elevation ' + (C ? Math.round(s.elev * 0.3048).toLocaleString('en-US') + ' m' : Math.round(s.elev).toLocaleString('en-US') + ' ft')), SRC);
+      P.grid(d, 36, 82, [48, 76, 78], 31, ['Month', 'Average temperature (' + tUnit() + ')', PT], s.tavg.map((v, i) => [MONTHS[i], pdfNeg(tU(v).toFixed(1)), pf(s.prcp[i])]), { hh: 34, hs: 9, ns: 11, vs: 12 }); const F = { x: 296, y: 92, w: 410, h: 340 }, g = frame(F, sc); if (tc) data(g, F, s); g.box(); facts(s, 262, 500); }); },
+    chart() { const sc = scale(L); L.forEach(s => { const d = k.start('l', 'Climograph: ' + nm(s), 'Monthly averages', SRC), F = { x: 80, y: 92, w: 626, h: 360 }, g = frame(F, sc); data(g, F, s); g.box(); key(F.x, F.y + F.h + 36); facts(s, 130, 516); }); },
+    pair() { const d = k.start('l', 'Compare two climates', (pairNow() ? pairNow().f + ' · ' : '') + 'same scales', SRC), sc = scale(L); L.forEach((s, i) => { const F = { x: 74 + i * 374, y: 108, w: 270, h: 232 }, g = frame(F, sc, 9.5); data(g, F, s); g.box(); P.text(d, nm(s), F.x, F.y - 9, { s: 11.5, b: true }); }); key(74, 378);
+      const R = [['Average temperature (' + tUnit() + ')', s => tU(s.ann).toFixed(1)], ['Warmest month', s => MONTHS[s.warm]], ['Coldest month', s => MONTHS[s.cold]], ['Annual temperature range (' + tUnit() + ')', s => dU(s.range).toFixed(1)], ['Annual precipitation (' + S.p + ')', s => mm ? String(Math.round(pU(s.pAnn))) : pU(s.pAnn).toFixed(1)]]; P.grid(d, 36, 392, [240, 240, 240], 25, [''].concat(L.map(nm)), R.map(([n, f]) => [n, k.v(f(L[0])), k.v(f(L[1]))]), { hh: 20, hs: 10, ns: 10.5, vs: 12 }); },
+    blank() { const d = k.start('l', 'Climograph', '', TITLE), F = { x: 80, y: 122, w: 626, h: 380 }, g = frame(F, C ? { lo: -30, hi: 50, st: 10, ps: mm ? 50 : 2 } : { lo: -20, hi: 120, st: 20, ps: mm ? 50 : 2 }); g.box(); P.text(d, 'City:', 80, 104, { s: 11, b: true }); k.ln(108, 106, 380, 106, 0.6, P.S); },
+  };
+  for (const id of o.pages) if (pg[id] && (id !== 'pair' || B)) pg[id](); return k.d; }
+window.__climoP = { pdfBuild, PDF_PAGES, S, refresh: () => refresh(), BY: () => BY, pairs: PAIRS };
+if (window.CCPrint) CCPrint.mount({ before: document.querySelector('.exp'), status: $('pstat'), teacher: true, pages: PDF_PAGES, filename: o => (o.pages.length === 1 && o.pages[0] === 'blank' ? 'climograph_blank' : (hidden() ? 'climograph_mystery' : 'climograph_' + [sA(), sB()].filter(Boolean).map(s => s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).join('_vs_')) + (o.pages.length === 1 ? '_' + o.pages[0] : '')), build: async o => { if (!ready || !sA()) throw new Error('data not loaded'); return pdfBuild(o); } });
 
 // ─── INIT ────────────────────────────────────────────────────────────────
 (function init() {
