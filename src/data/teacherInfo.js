@@ -31,6 +31,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/cloud-formation-lab',
   '/earthandspace/building-long-island',
   '/earthandspace/deposition-sorting',
+  '/earthandspace/river-landscapes',
   '/earthandspace/planet-rotation',
 ])
 
