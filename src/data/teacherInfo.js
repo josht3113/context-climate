@@ -20,6 +20,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/spectral-fingerprint-lab',
   '/earthandspace/air-masses',
   '/earthandspace/fronts-map-analysis',
+  '/earthandspace/seafloor-spreading',
   '/earthandspace/snow-sleet-freezing-rain',
   '/earthandspace/sea-land-breezes',
   '/earthandspace/shake-table',
