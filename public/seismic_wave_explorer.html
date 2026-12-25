@@ -210,6 +210,7 @@
     </aside>
   </div>
 </div>
+<script src="cc-print.js"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════════
 //  PHYSICS — seismic rays through PREM and student-built interiors
@@ -421,7 +422,7 @@ var SW = (function () {
   }
 
   return { A: A, RCMB: RCMB, RICB: RICB, EARTH: EARTH, UNIFORM: UNIFORM, prem: prem, velocity: velocity,
-    buildTable: buildTable, arrivalsAt: arrivalsAt, recorded: recorded, gaps: gaps, drawRays: drawRays,
+    trace: trace, buildTable: buildTable, arrivalsAt: arrivalsAt, recorded: recorded, gaps: gaps, drawRays: drawRays,
     WEAK: WEAK, DETECT: DETECT };
 })();
 </script>
@@ -1471,6 +1472,51 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(fals
 xmenu.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => { setMenu(false); const x = b.dataset.x;
   if (x === 'gif') exportGIF(); else if (x === 'mp4') exportMP4(); else exportPNG(x); }));
 
+// ═════════════════ BLACK & WHITE PRINT SHEETS (shared cc-print.js) ═════════════════
+const PDF_PAGES = [{ id: 'times', tab: 'observe', label: 'Arrival times · graph' }, { id: 'seis', tab: 'observe', label: 'Read the seismograms' }, { id: 'paths', tab: 'observe', label: 'Wave paths and shadow zones' }, { id: 'model', tab: 'build', label: 'Your model vs. Earth · graph' }];
+const PDF_VAL = { f: 'CourierPrime', b: true, s: 12 }, pdfNeg = v => String(v).replace('-', '\u2212');
+function pdfKit(o) { const P = window.CCPrint, tc = !!o.teacher, k = { P, tc, d: null, W: 0, H: 0 };
+  k.start = (or, title, sub, src) => { if (!k.d) k.d = P.doc(or); else k.d.addPage('letter', or); k.W = k.d.internal.pageSize.getWidth(); k.H = k.d.internal.pageSize.getHeight(); P.page(k.d, k.W, k.H, { title, sub, src, teacher: tc }); return k.d; };
+  k.ln = (x0, y0, x1, y1, w, c, dash) => P.line(k.d, [[x0, y0], [x1, y1]], { w: w || 1, c: c || P.K, dash: dash || [] });
+  k.arrow = (x0, y0, x1, y1, w, hl) => { const d = k.d, a = Math.atan2(y1 - y0, x1 - x0); hl = hl || 9; k.ln(x0, y0, x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7, w || 1.6);
+    d.setFillColor(P.K); d.moveTo(x1, y1); d.lineTo(x1 - Math.cos(a - 0.42) * hl, y1 - Math.sin(a - 0.42) * hl); d.lineTo(x1 - Math.cos(a + 0.42) * hl, y1 - Math.sin(a + 0.42) * hl); d.close(); d.fill(); };
+  k.num = (n, x, y) => { k.d.setFillColor('#ffffff'); P.pen(k.d, { w: 0.9, c: P.K }); k.d.circle(x, y, 9, 'FD'); P.text(k.d, String(n), x, y + 3.6, { s: 10, b: true, a: 'center' }); };
+  k.names = (list, x, y, w, cols) => { const cw = w / cols, rows = Math.ceil(list.length / cols); list.forEach((t, i) => { const cx = x + Math.floor(i / rows) * cw, cy = y + (i % rows) * 27; k.num(i + 1, cx + 9, cy - 4); k.ln(cx + 24, cy + 2, cx + cw - 16, cy + 2, 0.6, P.S); if (tc) P.text(k.d, t, cx + 28, cy - 1.5, { s: 10.5, b: true }); }); };
+  k.blank = (lab, unit, val, x, y, bw) => { const lw = P.textW(k.d, lab, { s: 10 }) + 5; P.text(k.d, lab, x, y, { s: 10 }); k.ln(x + lw, y + 2, x + lw + bw, y + 2, 0.6, P.S); if (unit) P.text(k.d, unit, x + lw + bw + 4, y, { s: 10 }); if (tc) P.text(k.d, val, x + lw + bw / 2, y - 1, Object.assign({ a: 'center' }, PDF_VAL)); };
+  k.v = s => tc ? pdfNeg(s) : '';
+  return k; }
+async function pdfBuild(o) { const k = pdfKit(o), { P, tc } = k, NAME = 'Seismic Wave Explorer · PREM Earth model', E = der(T_EARTH), mn = r => r.t === null ? 'none' : (r.weak ? '(' : '') + (r.t / 60).toFixed(1) + (r.weak ? ')' : '');
+  const curve = (d, ax, pts, o2) => { let seg = []; const out = () => { if (seg.length > 1) P.line(d, seg, o2); seg = []; }; pts.forEach((p, i) => { if (!p || i && pts[i - 1] && Math.abs(p.t - pts[i - 1].t) > 60) out(); if (p) seg.push([ax.X(p.D), ax.Y(p.t / 60)]); }); out(); };
+  const pg = {
+    times() { const L = Array.from({ length: 18 }, (_, i) => (i + 1) * 10), d = k.start('l', 'P-wave and S-wave arrival times', 'Stations every 10° from the earthquake · ( ) = weak wave · plot P as dots and S as squares', NAME); P.grid(d, 36, 82, [70, 78, 78], 23, ['Distance (°)', 'P arrival (min)', 'S arrival (min)'], L.map(D => [String(D), mn(E.st[D / 5].P), mn(E.st[D / 5].S)]), { hh: 20, hs: 8.6, ns: 11.5, vs: 12 });
+      const F = { x: 308, y: 90, w: 444, h: 372 }, ax = P.axes(d, F, { x: { min: 0, max: 180, step: 20, minor: 5, title: 'Distance from the earthquake (°)' }, y: { min: 0, max: 28, step: 4, minor: 1, title: 'Time after the earthquake (min)' }, yTitleGap: 28 }); if (tc) { curve(d, ax, E.curve.P, { w: 1.4 }); curve(d, ax, E.curve.S, { w: 1.4 }); L.forEach(D => { const s = E.st[D / 5]; if (s.P.t !== null) P.shape(d, 0, ax.X(D), ax.Y(s.P.t / 60), 3.2, !s.P.weak); if (s.S.t !== null) P.shape(d, 1, ax.X(D), ax.Y(s.S.t / 60), 3.4, true); }); P.knock(d, 'P', ax.X(55), ax.Y(E.st[11].P.t / 60) + 18, { s: 12, b: true, a: 'center' }); P.knock(d, 'S', ax.X(50), ax.Y(E.st[10].S.t / 60) - 10, { s: 12, b: true, a: 'center' }); }
+      const wk = L.filter(D => E.st[D / 5].P.t === null || E.st[D / 5].P.weak); k.blank('Farthest station that records S-waves:', '°', String(Math.max(...L.filter(D => E.st[D / 5].S.t !== null))), 308, 518, 46); k.blank('Stations with weak or missing P-waves:', '°', wk[0] + ' to ' + wk[wk.length - 1], 308, 546, 90); },
+
+    seis() { const SD = [30, 60, 90, 120, 150], d = k.start('l', 'Read the seismograms', 'One earthquake, five stations · mark the first P-wave and the first S-wave on each', NAME + ' · modeled seismograms'), F = { x: 104, y: 84, w: 648, h: 350 }, rh = F.h / 5, X = s => F.x + s / 1800 * F.w; for (let m = 1; m < 30; m++) k.ln(X(m * 60), F.y, X(m * 60), F.y + F.h, m % 5 ? 0.55 : 1.1, m % 5 ? P.L : P.M); for (let i = 1; i < 5; i++) k.ln(F.x, F.y + i * rh, F.x + F.w, F.y + i * rh, 0.9, P.M);
+      const sv = [st.showP, st.showS]; st.showP = st.showS = true; SD.forEach((D, i) => { const mid = F.y + (i + 0.5) * rh, res = E.st[D / 5], pts = []; for (let t = 0; t <= 1800; t += 1.5) pts.push([X(t), mid - traceAt(res, t, D * 0.274) * rh * 0.4]); P.line(d, pts, { w: 1 }); P.text(d, D + '°', F.x - 10, mid + 5, { s: 14, b: true, a: 'right' }); if (tc) [['P', res.P], ['S', res.S]].forEach(([n, r]) => { if (r.t === null) return; k.ln(X(r.t), mid - rh * 0.42, X(r.t), mid + rh * 0.42, 2); P.knock(d, n, X(r.t) - 5, mid - rh * 0.24, { s: 12, b: true, a: 'right' }); }); }); st.showP = sv[0]; st.showS = sv[1];
+      P.pen(d, { w: 1.4, c: P.K }); d.rect(F.x, F.y, F.w, F.h, 'S'); for (let m = 0; m <= 30; m += 5) P.text(d, String(m), X(m * 60), F.y + F.h + 13, { f: 'CourierPrime', b: true, s: 10, a: 'center' }); P.text(d, 'Time after the earthquake (min)', F.x + F.w / 2, F.y + F.h + 27, { s: 9.5, b: true, a: 'center' }); P.text(d, 'Station', F.x - 10, F.y + 8, { s: 9, b: true, a: 'right' });
+      const f = (r, u) => k.v(r === null ? 'none' : (r / 60).toFixed(1)); P.grid(d, 36, 470, [200, ...SD.map(() => 104)], 26, ['', ...SD.map(D => D + '° station')], [['First P-wave (min)', ...SD.map(D => f(E.st[D / 5].P.t))], ['First S-wave (min)', ...SD.map(D => f(E.st[D / 5].S.t))], ['Time between them (min)', ...SD.map(D => { const q = E.st[D / 5]; return f(q.P.t === null || q.S.t === null ? null : q.S.t - q.P.t); })]], { hh: 18, hs: 9.4, ns: 10.5, vs: 13 }); },
+
+    paths() { const d = k.start('l', 'Wave paths through Earth', 'Shade each shadow zone on the surface: where no strong waves of that kind arrive · dashed = weak wave', NAME), R = 150, G = SW.drawRays(T_EARTH), sc = R / SW.A, gp = SW.gaps(T_EARTH);
+      [['P', 'P-waves', 214], ['S', 'S-waves', 578]].forEach(([kd, t, cx]) => { const cy = 284, at = (r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)]; d.setFillColor('#ffffff'); P.pen(d, { w: 2, c: P.K }); d.circle(cx, cy, R, 'S'); d.setFillColor('#dcdcdc'); P.pen(d, { w: 1.4, c: P.K }); d.circle(cx, cy, SW.RCMB * sc, 'FD'); d.setFillColor('#b8b8b8'); d.circle(cx, cy, SW.RICB * sc, 'FD');
+        const TR = T_EARTH[kd], far = TR.rays.filter(r => r.end === 'surface' && r.br === 'm').reduce((m, r) => r.dist > m.dist ? r : m), core = TR.rays.filter(r => r.end === 'surface' && r.br === 'c'); [far].concat(core.length ? [core.reduce((m, r) => r.dist < m.dist ? r : m)] : []).forEach(r => { const q = SW.trace(TR.v, r.a, true); for (const s of [-1, 1]) P.line(d, q.pts.map(q => at(q[0] * sc, s * q[1])), { w: 0.95, c: '#3a3a3a' }); });
+        G[kd].forEach((r, i) => { if (r.br === 'r') return; const weak = r.br === 'i'; if (weak && i % 2) return; for (const s of [-1, 1]) P.line(d, r.pts.map(q => at(q[0] * sc, s * q[1])), { w: weak ? 0.7 : 0.95, dash: weak ? [3, 3] : [], c: '#3a3a3a' }); });
+        for (const s of [-1, 1]) for (let a = 10; a <= 180; a += 10) { if (a === 180 && s < 0) continue; const b = a % 30 === 0, p = at(R, s * a * D2R), q = at(R + (b ? 9 : 5), s * a * D2R), l = at(R + 20, s * a * D2R); k.ln(p[0], p[1], q[0], q[1], b ? 1.4 : 0.9); if (b) P.text(d, a + '°', l[0], l[1] + 4, { f: 'CourierPrime', b: true, s: 10, a: 'center' }); }
+        if (tc) gp[kd].forEach(g => { for (const s of [-1, 1]) P.line(d, Array.from({ length: 41 }, (_, i) => at(R + 2.5, s * (g[0] + (g[1] - g[0]) * i / 40) * D2R)), { w: 7 }); });
+        d.setFillColor(P.K); const st5 = at(R, 0); for (let i = 0; i < 10; i++) { const r = i % 2 ? 4.5 : 11, a = i * Math.PI / 5; const x = st5[0] + r * Math.sin(a), y = st5[1] - r * Math.cos(a); i ? d.lineTo(x, y) : d.moveTo(x, y); } d.close(); d.fill(); P.text(d, 'Earthquake', cx + 15, cy - R - 10, { s: 10, b: true }); P.text(d, t, cx - R - 12, 104, { s: 15, b: true });
+        if (kd === 'P') { k.num(1, cx, cy - 116); k.num(2, cx, cy - 56); k.num(3, cx, cy); } });
+      k.names(['Mantle', 'Outer core', 'Inner core'], 36, 490, 330, 1); const z = gp.P[0], s = gp.S[0]; k.blank('P-wave shadow zone:', '°', Math.round(z[0]) + ' to ' + Math.round(z[1]), 410, 490, 96); k.blank('S-wave shadow zone:', '°', Math.round(s[0]) + ' to 180', 410, 517, 96); k.blank('S-waves stop at the outer core because it is', '', 'liquid', 410, 544, 90); },
+
+    model() { const c = modelCfg(), key = cfgKey(st.cfg), T = key === MODEL_KEY && T_MODEL ? T_MODEL : SW.buildTable(c), own = T !== T_MODEL, m = der(T); if (own) DER.delete(T); const L = Array.from({ length: 9 }, (_, i) => (i + 1) * 20); let mx = 0; [m, E].forEach(q => ['P', 'S'].forEach(w => q.curve[w].forEach(p => { if (p) mx = Math.max(mx, p.t); }))); const yM = Math.ceil(mx / 240) * 4;
+      const nm = 'Mantle: ' + (c.mantle === 'same' ? 'same speed everywhere' : 'faster with depth') + ' · Core: ' + (c.core === 'none' ? 'none' : c.core + ', radius ' + fmtKm(c.Rc) + ' km' + (c.inner ? ', solid inner core' : '')), d = k.start('l', 'Your model of Earth’s interior', nm + ' · plot the model over Earth’s arrivals', NAME); P.grid(d, 36, 84, [58, 50, 50, 56, 56], 36, ['Distance (°)', 'Earth P (min)', 'Earth S (min)', 'Model P (min)', 'Model S (min)'], L.map(D => [String(D), mn(E.st[D / 5].P), mn(E.st[D / 5].S), mn(m.st[D / 5].P), mn(m.st[D / 5].S)]), { hh: 32, hs: 8.6, ns: 11.5, vs: 11.5 });
+      const F = { x: 350, y: 104, w: 402, h: 374 }, ax = P.axes(d, F, { x: { min: 0, max: 180, step: 20, minor: 5, title: 'Distance from the earthquake (°)' }, y: { min: 0, max: yM, step: 4, minor: 1, title: 'Time after the earthquake (min)' }, yTitleGap: 28 }); for (let D = 10; D <= 180; D += 10) { const s = E.st[D / 5]; if (s.P.t !== null) P.shape(d, 0, ax.X(D), ax.Y(s.P.t / 60), 2.9, true); if (s.S.t !== null) P.shape(d, 1, ax.X(D), ax.Y(s.S.t / 60), 3, true); }
+      P.legend(d, F.x, F.y - 8, F.w, [{ shape: 0, t: 'Earth, P-waves' }, { shape: 1, t: 'Earth, S-waves' }].concat(tc ? [{ line: 2, t: 'Model' }] : [])); if (tc) { P.clipRect(d, F); curve(d, ax, m.curve.P, { w: 2 }); curve(d, ax, m.curve.S, { w: 2 }); d.restoreGraphicsState(); }
+      const f5 = q => { let r = 0; L.forEach(D => { if (q.st[D / 5].S.t !== null) r = D; }); return String(r); }; k.blank('Farthest S-waves in the table, Earth:', '°', f5(E), 36, 482, 46); k.blank('Farthest S-waves in the table, model:', '°', f5(m), 36, 510, 46); P.text(d, 'Change one part of the model and predict what will move on the graph.', 36, 540, { s: 10 }); },
+  };
+  for (const id of o.pages) pg[id](); return k.d; }
+if (window.CCPrint) { const ui = CCPrint.mount({ before: document.querySelector('.xwrap'), status: $('expStatus'), teacher: true, pages: PDF_PAGES, filename: o => 'seismic-waves' + (o.pages.length === 1 ? '_' + o.pages[0] : '_sheets'), build: pdfBuild });
+  ui.button.addEventListener('click', () => { PDF_PAGES.forEach(p => { ui.panel.querySelector('[data-p="' + p.id + '"]').checked = p.tab === st.tab; }); ui.sync(); }); }
+
 // ═══════════════════ INIT ═══════════════════
 function urlParams() { const p = new URLSearchParams(location.search);
   try { const h = window.top.location.hash || window.top.location.search || '', i = h.indexOf('?'); if (i >= 0) new URLSearchParams(h.slice(i + 1)).forEach((v, k) => { if (!p.has(k)) p.set(k, v); }); } catch (e) {}
@@ -1483,7 +1529,7 @@ new ResizeObserver(() => { dpr = window.devicePixelRatio || 1; fullRender(); }).
   if (p.get('right') === 'record') setRight('record'); }
 syncBuild(); syncHint(); syncPlay(); fullRender();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(fullRender);
-window.__SWX = { st, SW, der, tab, setTab, setLeft, setRight, setT, setSide, readoutModel, keyItems, tEnd, snapTimes, renderAll, T_EARTH, cfgChanged, syncBuild, runFrames, compose, EXW, EXH };
+window.__SWX = { pdfBuild, PDF_PAGES, st, SW, der, tab, setTab, setLeft, setRight, setT, setSide, readoutModel, keyItems, tEnd, snapTimes, renderAll, T_EARTH, cfgChanged, syncBuild, runFrames, compose, EXW, EXH };
 </script>
 </body>
 </html>
