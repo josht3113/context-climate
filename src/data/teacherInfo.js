@@ -31,6 +31,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/subduction-explorer',
   '/earthandspace/water-budget',
   '/earthandspace/carbon-cycle',
+  '/earthandspace/climographs',
   '/earthandspace/cloud-formation-lab',
   '/earthandspace/building-long-island',
   '/earthandspace/deposition-sorting',
