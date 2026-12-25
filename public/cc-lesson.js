@@ -128,8 +128,8 @@ B.beakers = (d, b, w, ctx) => { const vals = ctx.teacher && b.ans ? ctx.answers[
 
 /* blank graph paper */
 B.graph = (d, b, w) => { const gw = Math.min(w - 40, b.w || 380), gh = b.h || 250, cell = b.cell || 12.5;
-  return { h: gh + 14, draw(x, y) { const x0 = x + (w - gw) / 2 + 10; P.pen(d, { w: 0.25, c: L }); for (let v = 0; v <= gw + 0.1; v += cell) { d.moveTo(x0 + v, y); d.lineTo(x0 + v, y + gh); } for (let v = 0; v <= gh + 0.1; v += cell) { d.moveTo(x0, y + v); d.lineTo(x0 + gw, y + v); } d.stroke();
-    P.pen(d, { w: 0.5, c: M }); for (let v = 0; v <= gw + 0.1; v += cell * 4) { d.moveTo(x0 + v, y); d.lineTo(x0 + v, y + gh); } for (let v = gh; v >= -0.1; v -= cell * 4) { d.moveTo(x0, y + v); d.lineTo(x0 + gw, y + v); } d.stroke();
+  return { h: gh + 14, draw(x, y) { const x0 = x + (w - gw) / 2 + 10; P.pen(d, { w: 0.55, c: L }); for (let v = 0; v <= gw + 0.1; v += cell) { d.moveTo(x0 + v, y); d.lineTo(x0 + v, y + gh); } for (let v = 0; v <= gh + 0.1; v += cell) { d.moveTo(x0, y + v); d.lineTo(x0 + gw, y + v); } d.stroke();
+    P.pen(d, { w: 0.9, c: M }); for (let v = 0; v <= gw + 0.1; v += cell * 4) { d.moveTo(x0 + v, y); d.lineTo(x0 + v, y + gh); } for (let v = gh; v >= -0.1; v -= cell * 4) { d.moveTo(x0, y + v); d.lineTo(x0 + gw, y + v); } d.stroke();
     P.pen(d, { w: 1, c: K }); d.rect(x0, y, gw, gh, 'S'); } }; };
 
 /* closing question heading and, on the teacher copy only, its scoring guide */
