@@ -23,6 +23,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/hubbles-law-explorer',
   '/earthandspace/inverse-square-law',
   '/earthandspace/hurricane-climatology',
+  '/earthandspace/earths-energy-budget',
   '/earthandspace/tornado-climatology',
   '/earthandspace/contact-metamorphism',
   '/earthandspace/spectral-fingerprint-lab',
