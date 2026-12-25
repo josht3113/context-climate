@@ -3,16 +3,19 @@
  * Load after the tool's own d3 scripts:  <script src="cc-print.js"></script>
  * Styles live in core-sample-tools.css ("Print PDF" section).
  *
- * CCPrint.mount({...})     adds the "⎙ Print PDF" header button + options panel
+ * CCPrint.mount({...})     adds the "⎙ Print PDF" header button + options panel (PDF or PNG download)
+ * CCPrint.toPNG(doc)       a finished document as PNG images, one per page (white margins trimmed)
  * CCPrint.ready()          loads jsPDF and the embedded fonts (mount calls it for you)
  * CCPrint.doc(orient)      new letter-size jsPDF document in points, fonts registered
  * Drawing helpers: page, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside,
  *   hatch, shape, legend, table, grid, kv, geoBase, fit, axes, line, dome.  Colors: CCPrint.K / S / M / L.
  * jsPDF is served from vendor/ (self-hosted so school filters that block CDNs don't break printing);
- * the jsDelivr copy is only a fallback.
+ * the jsDelivr copy is only a fallback. PNG downloads are drawn from the finished PDF by pdf.js, also self-hosted
+ * in vendor/ and loaded only when a PNG is asked for.
  */
 (function(){
 'use strict';
+const PDFJS='vendor/pdf.min.mjs', PDFJS_WORKER='vendor/pdf.worker.min.mjs', PNG_DPI=300;
 const LIB='vendor/jspdf.umd.min.js', LIB_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 const FONTS=[['PublicSans-Regular.ttf','PublicSans','normal'],['PublicSans-Bold.ttf','PublicSans','bold'],['ZillaSlab-Bold.ttf','ZillaSlab','bold'],
   ['CourierPrime-Regular.ttf','CourierPrime','normal'],['CourierPrime-Bold.ttf','CourierPrime','bold']];
@@ -165,16 +168,42 @@ function dome(d,F,o){ o=o||{}; const R=Math.PI/180, e=Math.max(6,Math.min(60,o.e
   d.setFillColor(K); d.circle(cx,cy,2.2,'F'); knock(d,'Observer',cx,cy+12,{s:8,b:true,a:'center'});
   return {K:Rk,cx,cy,vec,P,far}; }
 
+/* ── PNG: each page of the finished PDF as a 300 dpi image, white margins trimmed ── */
+let pdfjsP=null;
+function loadPdfjs(){ if(!pdfjsP) pdfjsP=import(new URL(PDFJS,document.baseURI).href).then(m=>{ m.GlobalWorkerOptions.workerSrc=new URL(PDFJS_WORKER,document.baseURI).href; return m; }).catch(e=>{ pdfjsP=null; throw e; }); return pdfjsP; }
+async function toPNG(d,dpi){ const lib=await loadPdfjs(), task=lib.getDocument({data:new Uint8Array(d.output('arraybuffer')),isEvalSupported:false}), pdf=await task.promise, out=[];
+  try{ for(let n=1;n<=pdf.numPages;n++){ const pg=await pdf.getPage(n), vp=pg.getViewport({scale:(dpi||PNG_DPI)/72}), c=document.createElement('canvas'); c.width=Math.ceil(vp.width); c.height=Math.ceil(vp.height);
+      const g=c.getContext('2d',{willReadFrequently:true}); await pg.render({canvasContext:g,viewport:vp,background:'#ffffff'}).promise;
+      const W=c.width, H=c.height, px=new Uint32Array(g.getImageData(0,0,W,H).data.buffer); let x0=W,x1=-1,y0=H,y1=-1;
+      for(let y=0;y<H;y++) for(let x=0,i=y*W;x<W;x++,i++) if(px[i]!==0xffffffff){ if(x<x0) x0=x; if(x>x1) x1=x; if(y<y0) y0=y; y1=y; }
+      if(x1<0){ x0=y0=0; x1=W-1; y1=H-1; }
+      const m=Math.round((dpi||PNG_DPI)*0.08), t=document.createElement('canvas'); t.width=x1-x0+1+2*m; t.height=y1-y0+1+2*m;
+      const tg=t.getContext('2d'); tg.fillStyle='#ffffff'; tg.fillRect(0,0,t.width,t.height); tg.drawImage(c,x0,y0,x1-x0+1,y1-y0+1,m,m,x1-x0+1,y1-y0+1);
+      out.push(await new Promise((res,rej)=>t.toBlob(b=>b?res(b):rej(new Error('png')),'image/png'))); c.width=t.width=0; } }
+  finally{ task.destroy(); }
+  return out; }
+/* several images as one .zip (stored, no compression: PNGs already are) */
+const CRC=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+async function zip(files){ const enc=new TextEncoder(), parts=[], dir=[], now=new Date(); let off=0;
+  const time=now.getHours()<<11|now.getMinutes()<<5|now.getSeconds()>>1, date=(now.getFullYear()-1980)<<9|(now.getMonth()+1)<<5|now.getDate();
+  for(const f of files){ const data=new Uint8Array(await f.blob.arrayBuffer()), name=enc.encode(f.name); let c=0xffffffff; for(let i=0;i<data.length;i++) c=CRC[(c^data[i])&255]^(c>>>8); c=(c^0xffffffff)>>>0;
+    const head=new DataView(new ArrayBuffer(26)); [[0,20],[2,0x0800],[4,0],[6,time],[8,date]].forEach(q=>head.setUint16(q[0],q[1],true)); head.setUint32(10,c,true); head.setUint32(14,data.length,true); head.setUint32(18,data.length,true); head.setUint16(22,name.length,true); head.setUint16(24,0,true);
+    const h=new Uint8Array(head.buffer); parts.push(new Uint8Array([80,75,3,4]),h,name,data);
+    const tail=new DataView(new ArrayBuffer(14)); tail.setUint32(10,off,true); dir.push(new Uint8Array([80,75,1,2,20,0]),h,new Uint8Array(tail.buffer),name); off+=30+name.length+data.length; }
+  const size=dir.reduce((a,b)=>a+b.length,0), end=new DataView(new ArrayBuffer(18)); end.setUint16(4,files.length,true); end.setUint16(6,files.length,true); end.setUint32(8,size,true); end.setUint32(12,off,true);
+  return new Blob([...parts,...dir,new Uint8Array([80,75,5,6]),new Uint8Array(end.buffer)],{type:'application/zip'}); }
+
 /* ── header button + options panel ──
  * mount({ before: element the button goes in front of, status: element for messages,
+ *   label:'Print PDF' (button text), heading:'Black & white' (panel title), png:false to offer the PDF only, compact:true for a long page list,
  *   pages:[{id,label,checked,show:()=>bool,group:'heading the page is listed under'}], presets:[{label,pages:[ids]}], toggles:[{id,label,checked,show:()=>bool}], teacher:true|false,
- *   filename:()=>'name.pdf', build: async (o)=>jsPDF doc, onStart, onEnd })
+ *   filename:()=>'name' (no extension), build: async (o)=>jsPDF doc, onStart, onEnd })
  * o = { pages:[ids], teacher:bool, <toggle ids>:bool }.  Teacher copy is hidden with ?lab=1. */
 function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==='1';
   const wrap=document.createElement('div'); wrap.className='cc-print-wrap';
-  const btn=document.createElement('button'); btn.className='cc-print-btn'; btn.type='button'; btn.setAttribute('aria-haspopup','true'); btn.setAttribute('aria-expanded','false'); btn.innerHTML='&#9113; Print PDF';
-  const pan=document.createElement('div'); pan.className='cc-print-panel'; pan.setAttribute('role','dialog'); pan.setAttribute('aria-label','Black and white PDF');
-  let html='<div class="cc-print-h">Black &amp; white PDF</div>';
+  const btn=document.createElement('button'); btn.className='cc-print-btn'; btn.type='button'; btn.setAttribute('aria-haspopup','true'); btn.setAttribute('aria-expanded','false'); btn.textContent='\u2399 '+(cfg.label||'Print PDF');
+  const pan=document.createElement('div'); pan.className='cc-print-panel'+(cfg.compact?' compact':''); pan.setAttribute('role','dialog'); pan.setAttribute('aria-label',cfg.label||'Print PDF');
+  const heading=cfg.heading||'Black & white'; let html='<div class="cc-print-h"><span></span>'+(cfg.png===false?'':'<div class="cc-print-seg cc-print-fmt" role="group" aria-label="File type"><button type="button" data-fmt="pdf" class="on">PDF</button><button type="button" data-fmt="png">PNG</button></div>')+'</div>';
   if(cfg.teacher&&!lab) html+='<div class="cc-print-seg" role="group" aria-label="Copy"><button type="button" data-copy="s" class="on">Student copy</button><button type="button" data-copy="t">Teacher copy</button></div>';
   const pre=cfg.presets||[]; let grp=null;
   if(pre.length) html+='<div class="cc-print-pre" role="group" aria-label="Presets">'+pre.map((s,i)=>`<button type="button" data-pre="${i}">${s.label}</button>`).join('')+'</div>';
@@ -182,31 +211,36 @@ function mount(cfg){ const lab=new URLSearchParams(location.search).get('lab')==
     return g+`<label data-row="${p.id}"><input type="checkbox" data-p="${p.id}"${p.checked?' checked':''}> ${p.label}</label>`; }).join('');
   if(cfg.toggles&&cfg.toggles.length) html+='<hr>'+cfg.toggles.map(t=>`<label data-row="${t.id}"><input type="checkbox" data-t="${t.id}"${t.checked?' checked':''}> ${t.label}</label>`).join('');
   html+='<button type="button" class="cc-print-go">Download PDF</button>';
-  pan.innerHTML=html; wrap.appendChild(btn); wrap.appendChild(pan); cfg.before.parentNode.insertBefore(wrap,cfg.before);
-  let teacher=false, busy=false;
+  pan.innerHTML=html; pan.querySelector('.cc-print-h span').textContent=heading; wrap.appendChild(btn); wrap.appendChild(pan); cfg.before.parentNode.insertBefore(wrap,cfg.before);
+  let teacher=false, busy=false, fmt='pdf';
   const go=pan.querySelector('.cc-print-go');
   const sync=()=>{ for(const p of cfg.pages) pan.querySelector(`[data-row="${p.id}"]`).hidden=p.show?!p.show():false;
     for(const t of (cfg.toggles||[])) pan.querySelector(`[data-row="${t.id}"]`).hidden=t.show?!t.show():false;
     pan.querySelectorAll('[data-copy]').forEach(b=>b.classList.toggle('on',(b.dataset.copy==='t')===teacher));
+    pan.querySelectorAll('[data-fmt]').forEach(b=>b.classList.toggle('on',b.dataset.fmt===fmt)); go.textContent='Download '+fmt.toUpperCase();
     pan.querySelectorAll('[data-pre]').forEach(b=>{ const set=pre[+b.dataset.pre].pages; b.classList.toggle('on',cfg.pages.every(p=>pan.querySelector(`[data-p="${p.id}"]`).checked===set.includes(p.id))); });
     go.disabled=busy||!cfg.pages.some(p=>(p.show?p.show():true)&&pan.querySelector(`[data-p="${p.id}"]`).checked); };
   const setOpen=v=>{ pan.classList.toggle('open',v); btn.setAttribute('aria-expanded',v); if(v) sync(); };
   btn.addEventListener('click',e=>{ e.stopPropagation(); setOpen(!pan.classList.contains('open')); });
   pan.addEventListener('click',e=>{ e.stopPropagation(); const c=e.target.closest('[data-copy]'); if(c){ teacher=c.dataset.copy==='t'; sync(); }
+    const f=e.target.closest('[data-fmt]'); if(f){ fmt=f.dataset.fmt; sync(); }
     const s=e.target.closest('[data-pre]'); if(s){ const set=pre[+s.dataset.pre].pages; for(const p of cfg.pages) pan.querySelector(`[data-p="${p.id}"]`).checked=set.includes(p.id); sync(); } });
   pan.addEventListener('change',sync);
   document.addEventListener('click',e=>{ if(!wrap.contains(e.target)) setOpen(false); });
   document.addEventListener('keydown',e=>{ if(e.key==='Escape') setOpen(false); });
   go.addEventListener('click',async()=>{ const o={pages:cfg.pages.filter(p=>(p.show?p.show():true)&&pan.querySelector(`[data-p="${p.id}"]`).checked).map(p=>p.id), teacher:teacher&&!lab};
     for(const t of (cfg.toggles||[])) o[t.id]=(t.show?t.show():true)&&pan.querySelector(`[data-t="${t.id}"]`).checked;
-    setOpen(false); busy=true; btn.disabled=true; if(cfg.onStart) cfg.onStart(); const st=cfg.status; if(st) st.textContent='Building PDF…';
-    try{ await ready(cfg.fontDir); const d=await cfg.build(o); const blob=d.output('blob'); save(blob,(cfg.filename?cfg.filename(o):'contextclimate')+(o.teacher?'_teacher':'')+'_bw.pdf');
-      if(st) st.textContent='PDF saved · '+(blob.size/1048576).toFixed(blob.size<1048576?2:1)+' MB'; lastBlob=blob; }
-    catch(err){ console.error(err); if(st) st.textContent='PDF export failed'; }
+    setOpen(false); busy=true; btn.disabled=true; if(cfg.onStart) cfg.onStart(); const st=cfg.status; const kind=fmt.toUpperCase(); if(st) st.textContent='Building '+kind+'…';
+    try{ await ready(cfg.fontDir); const d=await cfg.build(o), name=(cfg.filename?cfg.filename(o):'contextclimate')+(o.teacher?'_teacher':'')+'_bw'; let blob, ext='.pdf';
+      if(kind==='PNG'){ const im=await toPNG(d); if(im.length===1){ blob=im[0]; ext='.png'; } else { blob=await zip(im.map((b,i)=>({name:name+'_'+(i+1)+'.png',blob:b}))); ext='_png.zip'; } }
+      else blob=d.output('blob');
+      save(blob,name+ext);
+      if(st) st.textContent=kind+' saved · '+(blob.size/1048576).toFixed(blob.size<1048576?2:1)+' MB'; lastBlob=blob; }
+    catch(err){ console.error(err); if(st) st.textContent=kind+' export failed'; }
     finally{ busy=false; btn.disabled=false; if(cfg.onEnd) cfg.onEnd(); } });
   return {open:()=>setOpen(true), close:()=>setOpen(false), sync, button:btn, panel:pan}; }
 let lastBlob=null;
 function save(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); }
 
-window.CCPrint={K,S,M,L, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, axes, line, grid, dome, mount, save, get lastBlob(){ return lastBlob; }};
+window.CCPrint={K,S,M,L, ready, doc, text, textW, knock, pen, geoCtx, ringsPath, rectPath, clipRect, clipOutside, hatch, shape, legend, table, kv, page, fit, geoBase, axes, line, grid, dome, toPNG, zip, mount, save, get lastBlob(){ return lastBlob; }};
 })();
