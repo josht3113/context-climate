@@ -43,6 +43,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/carbon-cycle',
   '/earthandspace/climographs',
   '/earthandspace/cloud-formation-lab',
+  '/ESSRT_18?step=build',
   '/earthandspace/building-long-island',
   '/earthandspace/sand-dunes',
   '/earthandspace/deposition-sorting',
