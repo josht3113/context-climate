@@ -208,6 +208,7 @@
 
 <script src="long-island-glacial-terrain/lib/three.min.js"></script>
 <script src="long-island-glacial-terrain/lib/OrbitControls.js"></script>
+<script src="cc-print.js"></script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -1443,6 +1444,77 @@ xbtn.addEventListener('click',e=>{ e.stopPropagation(); setMenu(!xmenu.classList
 document.addEventListener('click',e=>{ if(!xmenu.contains(e.target)) setMenu(false); });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') setMenu(false); });
 
+// ═════════════ BLACK & WHITE PRINT SHEETS (shared cc-print.js) ═════════════
+const PDF_PAGES=[{id:'section',label:'Cross-section at this time'},{id:'map',label:'Landforms map to label'},{id:'ice',label:'Ice edge map'},{id:'kettle',label:'How a kettle forms'}];
+const PDF_VAL = { f: 'CourierPrime', b: true, s: 12 }, pdfNeg = v => String(v).replace('-', '\u2212');
+function pdfKit(o) { const P = window.CCPrint, tc = !!o.teacher, k = { P, tc, d: null, W: 0, H: 0 };
+  k.start = (or, title, sub, src) => { if (!k.d) k.d = P.doc(or); else k.d.addPage('letter', or); k.W = k.d.internal.pageSize.getWidth(); k.H = k.d.internal.pageSize.getHeight(); P.page(k.d, k.W, k.H, { title, sub, src, teacher: tc }); return k.d; };
+  k.ln = (x0, y0, x1, y1, w, c, dash) => P.line(k.d, [[x0, y0], [x1, y1]], { w: w || 1, c: c || P.K, dash: dash || [] });
+  k.arrow = (x0, y0, x1, y1, w, hl) => { const d = k.d, a = Math.atan2(y1 - y0, x1 - x0); hl = hl || 9; k.ln(x0, y0, x1 - Math.cos(a) * hl * 0.7, y1 - Math.sin(a) * hl * 0.7, w || 1.6);
+    d.setFillColor(P.K); d.moveTo(x1, y1); d.lineTo(x1 - Math.cos(a - 0.42) * hl, y1 - Math.sin(a - 0.42) * hl); d.lineTo(x1 - Math.cos(a + 0.42) * hl, y1 - Math.sin(a + 0.42) * hl); d.close(); d.fill(); };
+  k.num = (n, x, y) => { k.d.setFillColor('#ffffff'); P.pen(k.d, { w: 0.9, c: P.K }); k.d.circle(x, y, 9, 'FD'); P.text(k.d, String(n), x, y + 3.6, { s: 10, b: true, a: 'center' }); };
+  k.names = (list, x, y, w, cols) => { const cw = w / cols, rows = Math.ceil(list.length / cols); list.forEach((t, i) => { const cx = x + Math.floor(i / rows) * cw, cy = y + (i % rows) * 27; k.num(i + 1, cx + 9, cy - 4); k.ln(cx + 24, cy + 2, cx + cw - 16, cy + 2, 0.6, P.S); if (tc) P.text(k.d, t, cx + 28, cy - 1.5, { s: 10.5, b: true }); }); };
+  k.blank = (lab, unit, val, x, y, bw) => { const lw = P.textW(k.d, lab, { s: 10 }) + 5; P.text(k.d, lab, x, y, { s: 10 }); k.ln(x + lw, y + 2, x + lw + bw, y + 2, 0.6, P.S); if (unit) P.text(k.d, unit, x + lw + bw + 4, y, { s: 10 }); if (tc) P.text(k.d, val, x + lw + bw / 2, y - 1, Object.assign({ a: 'center' }, PDF_VAL)); };
+  k.v = s => tc ? pdfNeg(s) : '';
+  return k; }
+/* contour lines of a grid (row 0 = north) at one level → polylines of [col, row] */
+function isoLines(g, w, h, lv) { const segs = new Map(), key = p => Math.round(p[0] * 64) + '_' + Math.round(p[1] * 64), out = [], add = (a, b) => { for (const [p, q] of [[a, b], [b, a]]) { const kk = key(p); if (!segs.has(kk)) segs.set(kk, []); segs.get(kk).push(q); } };
+  const f = (a, b) => (lv - a) / (b - a); for (let r = 0; r < h - 1; r++) for (let c = 0; c < w - 1; c++) { const A = g[r * w + c] - 0, B = g[r * w + c + 1], C = g[(r + 1) * w + c + 1], D_ = g[(r + 1) * w + c], n = (A > lv) + (B > lv) * 2 + (C > lv) * 4 + (D_ > lv) * 8; if (n === 0 || n === 15) continue;
+    const T_ = () => [c + f(A, B), r], R = () => [c + 1, r + f(B, C)], Bo = () => [c + f(D_, C), r + 1], L = () => [c, r + f(A, D_)];
+    if (n === 1 || n === 14) add(L(), T_()); else if (n === 2 || n === 13) add(T_(), R()); else if (n === 4 || n === 11) add(R(), Bo()); else if (n === 8 || n === 7) add(Bo(), L()); else if (n === 3 || n === 12) add(L(), R()); else if (n === 6 || n === 9) add(T_(), Bo()); else if (n === 5) { add(L(), T_()); add(R(), Bo()); } else { add(T_(), R()); add(Bo(), L()); } }
+  const take = p => { const l = segs.get(key(p)); if (!l || !l.length) return null; const q = l.pop(), m = segs.get(key(q)), i = m.findIndex(v => key(v) === key(p)); if (i >= 0) m.splice(i, 1); return q; };
+  const walk = kk => { const [x, y] = kk.split('_').map(v => v / 64), pl = [[x, y]]; let q = take(pl[0]); while (q) { pl.push(q); q = take(q); } if (pl.length > 1) out.push(pl); };
+  for (const [kk, l] of segs) if (l.length === 1) walk(kk); for (const [kk, l] of segs) while (l.length) walk(kk); return out; }
+async function pdfBuild(o){ const k=pdfKit(o), {P,tc}=k, NAME='Building Long Island', DATA_='Terrain: NYS 2024 lidar and AWS Terrain Tiles', when=t=>t<1?'today':fmtN(t)+' years ago';
+  if(!E) throw new Error('terrain not loaded');
+  const wavy=(d,x0,x1,y,w)=>{ const p=[]; for(let x=x0;x<=x1;x+=2.5) p.push([x,y+1.4*Math.sin((x-x0)/4)]); P.line(d,p,{w:w||0.7,c:P.S}); };
+  /* today's coastline in a km window, drawn into F */
+  let coast=null; const B_={x0:572,x1:772,y0:4482,y1:4592}, q=2; const getCoast=()=>{ if(coast) return coast; const c0=Math.round((B_.x0*1000-G.X0)/G.RES), r0=Math.round((G.YT-B_.y1*1000)/G.RES), w=Math.round((B_.x1-B_.x0)*1000/G.RES/q), h=Math.round((B_.y1-B_.y0)*1000/G.RES/q), g=new Float32Array(w*h);
+      for(let r=0;r<h;r++) for(let c=0;c<w;c++){ let s=0, m=-4; for(let a=0;a<q;a++) for(let b=0;b<q;b++){ const v=clamp(E[(r0+r*q+a)*G.W+c0+c*q+b],-4,4); s+=v; m=Math.max(m,v); } g[r*w+c]=(s/(q*q)+m)/2-0.05; }
+      return coast=isoLines(g,w,h,0).filter(l=>l.length>16).map(l=>l.map(p=>[B_.x0+(p[0]*q+q/2)*G.RES/1000,B_.y1-(p[1]*q+q/2)*G.RES/1000])); };
+  const mapBase=(d,F)=>{ const s=F.w/(B_.x1-B_.x0), M_=(x,y)=>[F.x+(x-B_.x0)*s,F.y+(B_.y1-y)*s]; P.clipRect(d,F); getCoast().forEach(l=>P.line(d,l.map(p=>M_(p[0],p[1])),{w:0.9})); d.restoreGraphicsState(); P.pen(d,{w:1.4,c:P.K}); d.rect(F.x,F.y,F.w,F.h,'S');
+    const y=F.y+F.h-14, x=F.x+F.w-20-40*s; k.ln(x,y,x+40*s,y,1.6); k.ln(x,y-4,x,y+4,1.2); k.ln(x+40*s,y-4,x+40*s,y+4,1.2); P.text(d,'40 km',x+20*s,y-5,{s:9.5,b:true,a:'center'}); k.arrow(F.x+22,F.y+44,F.x+22,F.y+16,1.8,9); P.text(d,'N',F.x+22,F.y+56,{s:11,b:true,a:'center'}); P.text(d,'Connecticut',M_(650,4587)[0],M_(650,4585)[1],{s:10.5,b:true,c:P.S,a:'center'}); P.text(d,'Atlantic Ocean',M_(700,4500)[0],M_(700,4498)[1],{s:10.5,b:true,c:P.S,a:'center'}); return M_; };
+  const ridge=(L,x)=>[x,yAt(L,x*1000)/1000];
+  const pg={
+    section(){ const t=S.t, Pm=model(t), d=k.start('l','A slice through Long Island',(t<1?'Today':when(t))+' · north to south through Lake Ronkonkoma',NAME+' · '+DATA_+' · layers below the surface are schematic · vertical scale stretched'), F={x:86,y:104,w:662,h:330}, zt=760, zb=-320, px=y=>F.x+(SEC.yN-y)/(SEC.yN-SEC.yS)*F.w, pz=z=>F.y+(zt-z)/(zt-zb)*F.h, n=420, A=[], s_={};
+      for(let i=0;i<=n;i++){ const y=lerp(SEC.yN,SEC.yS,i/n), r=Math.round((G.YT-y)/G.RES-0.5), kk=r*G.W+SEC.j; cellState(kk,Pm,s_); const l=secLayers(y); A.push({y,x:px(y),e:s_.e,w:s_.w,c:s_.c,pre:Math.min(s_.e,isBasin(kk)?E[kk]-25:E[kk]-DLT[kk]),bed:l.bed==null?s_.e:Math.min(l.bed,s_.e),cr:l.bed==null?s_.e:Math.min(l.cret,s_.e)}); }
+      const r=9, w0=A.map(a=>a.w); A.forEach((a,i)=>{ if(a.c!==CL.ICE) return; let s=0,c=0; for(let j=i-r;j<=i+r;j++) if(A[j]&&A[j].c===CL.ICE){ s+=w0[j]; c++; } a.w=Math.max(a.e+4,s/c); });
+      P.clipRect(d,F); const col=(f,g,c)=>{ d.setFillColor(c); A.forEach((a,i)=>{ if(!i) return; const y0=pz(f(a)), y1=pz(g(a)); if(y1>y0) d.rect(A[i-1].x,y0,a.x-A[i-1].x+0.35,y1-y0+0.2,'F'); }); }; col(a=>a.bed,()=>zb,'#b4b4b4'); col(a=>Math.min(a.pre,a.e),a=>Math.max(a.bed,Math.min(a.cr,a.pre)),'#e6e6e6');
+      P.pen(d,{w:0.6,c:P.S}); for(let z=-70;z>zb;z-=22) for(let i=4;i<=n;i+=4){ const a=A[i], b=A[i-4]; if(z<Math.min(a.cr,a.pre)-6&&z>a.bed+4&&z<Math.min(b.cr,b.pre)-6&&z>b.bed+4) k.ln(b.x,pz(z),a.x,pz(z),0.6,P.S); }
+      A.forEach((a,i)=>{ if(i%6===0&&a.e-a.pre>4){ d.setFillColor(P.S); for(let z=a.pre+3;z<a.e-2;z+=9) d.circle(a.x+(z*7%3),pz(z),0.8,'F'); } });
+      col(a=>a.c===CL.OCEAN||a.c===CL.LAKE?a.w:a.e,a=>a.e,'#d2d2d2'); const run=(kind,fn)=>{ let i0=-1; A.forEach((a,i)=>{ if(a.c===kind&&i0<0) i0=i; if(i0>=0&&(a.c!==kind||i===n)){ if(i-i0>4) fn(i0,i-1); i0=-1; } }); }; for(const kk of [CL.OCEAN,CL.LAKE]) run(kk,(a,b)=>k.ln(A[a].x,pz(A[a].w),A[b].x,pz(A[b].w),1.2));
+      P.line(d,A.map(a=>[a.x,pz(a.bed)]),{w:1.2}); P.line(d,A.filter(a=>a.y<4540000).map(a=>[a.x,pz(a.cr)]),{w:0.9,dash:[5,3]}); P.line(d,A.map(a=>[a.x,pz(a.e)]),{w:1.8});
+      const ice=A.map((a,i)=>a.c===CL.ICE?i:-1).filter(i=>i>=0); if(ice.length>3){ const a=ice[0], b=ice[ice.length-1], pts=A.slice(a,b+1).map(q=>[q.x,pz(q.w)]); pts.push([A[b].x+2,pz(A[b].e)]); P.line(d,pts,{w:2}); if(A[b].x-A[a].x>60) for(const f of [0.2,0.55]){ const i=Math.round(lerp(a,b,f)), m=pz((A[i].e*0.55+A[i].w*0.45)); if(A[i].w-A[i].e>60) k.arrow(A[i].x,m,Math.min(A[i].x+46,A[b].x-8),m+4,2.2,11); } }
+      d.restoreGraphicsState(); P.pen(d,{w:1.4,c:P.K}); d.rect(F.x,F.y,F.w,F.h,'S'); P.text(d,'North',F.x,F.y-8,{s:11,b:true}); P.text(d,'South',F.x+F.w,F.y-8,{s:11,b:true,a:'right'});
+      for(const z of [-200,0,200,400,600]){ k.ln(F.x-5,pz(z),F.x,pz(z),0.9); P.text(d,pdfNeg(z),F.x-8,pz(z)+3,{f:'CourierPrime',b:true,s:10,a:'right'}); } d.setFont('PublicSans','bold'); d.setFontSize(10); d.text('Elevation (m)',F.x-38,F.y+F.h/2+32,{angle:90}); for(let v=0;v<=160;v+=20){ const x=px(SEC.yN-v*1000); k.ln(x,F.y+F.h,x,F.y+F.h+4,0.9); P.text(d,String(v),x,F.y+F.h+15,{f:'CourierPrime',b:true,s:10,a:'center'}); } P.text(d,'Distance (km)',F.x+F.w/2,F.y+F.h+29,{s:10,b:true,a:'center'});
+      const at=y=>A.reduce((b,a)=>Math.abs(a.y-y)<Math.abs(b.y-y)?a:b), L=[], bs=basinState(Pm), up=(t,y,h)=>{ const a=at(y), z=pz(a.c===CL.ICE?a.w:Math.max(a.e,a.w)); L.push({t,x:a.x,y:z-h,x1:a.x,y1:z}); }, inside=(t,y,z)=>L.push({t,x:px(y),y:pz(z)}), icy=y=>at(y).c===CL.ICE;
+      if(ice.length>12){ const i=ice[Math.floor(ice.length*0.38)]; L.push({t:'Ice sheet',x:A[i].x,y:pz(A[i].e*0.18+A[i].w*0.82)}); } if(Pm.pHH>0.55&&!icy(SECF.hh)) up('Harbor Hill Moraine',SECF.hh,64); if(Pm.pRR>0.55&&!icy(SECF.rr)) up('Ronkonkoma Moraine',SECF.rr,40); if(bs.lake>0.4) up('Glacial Lake Connecticut',4553000,46); else if(bs.ocean>0.55) up('Long Island Sound',4553000,46);
+      if(Pm.pRR>0.55&&at(4514500).c===CL.LAND) up('Outwash plain',4514500,S.t<1?92:46); const sy=shorelineY(Pm); if(sy!=null&&sy-12000>SEC.yS) up('Atlantic Ocean',Math.max(SEC.yS+16000,sy-26000),46); inside('Coastal plain sediments',4478000,-215); inside('Bedrock',4570000,-240);
+      L.forEach((l,i)=>{ if(l.x1!=null) k.ln(l.x,l.y,l.x1,l.y1,0.9); k.num(i+1,l.x,l.y); }); k.names(L.map(l=>l.t),36,492,720,L.length>6?4:3); },
+
+    map(){ const d=k.start('l','Glacial landforms of Long Island','Today',NAME+' · '+DATA_), F={x:36,y:86,w:720,h:396}, M_=mapBase(d,F); P.clipRect(d,F);
+      for(const L of [LINES.RR,LINES.HH]){ let run=[]; const flush=()=>{ if(run.length>6){ P.line(d,run,{w:4.6,c:'#8a8a8a'}); } run=[]; }; for(let x=578;x<=764;x+=0.5){ const p=ridge(L,x), kk=ijOf(p[0]*1000,p[1]*1000); if(kk>=0&&E[kk]>2&&!(L===LINES.HH&&yAt(LINES.HH,x*1000)-yAt(LINES.RR,x*1000)<1500)) run.push(M_(p[0],p[1])); else flush(); } flush(); }
+      const lk=M_(658.3,4520.9); d.setFillColor(P.K); d.circle(lk[0],lk[1],3.2,'F'); d.restoreGraphicsState();
+      const tag=(n,p,dx,dy)=>{ const a=M_(p[0],p[1]); if(dx||dy) k.ln(a[0]+dx,a[1]+dy,a[0],a[1],0.9); k.num(n,a[0]+dx,a[1]+dy); };
+      tag(1,ridge(LINES.HH,676),-6,-42); tag(2,ridge(LINES.RR,694),16,46); tag(3,[628,4507],0,0); tag(4,[658.3,4520.9],16,38); tag(5,[655,4553],0,0); tag(6,[666,4501.2],10,34); tag(7,[708,4545.6],-10,-34); tag(8,[731.5,4535.2],18,34);
+      k.names(['Harbor Hill Moraine','Ronkonkoma Moraine','Outwash plain','Lake Ronkonkoma (kettle)','Long Island Sound','Barrier island','North Fork','South Fork'],36,512,720,4); d.setFillColor('#8a8a8a'); d.rect(620,560,26,5,'F'); P.text(d,'Moraine ridge crest',652,566,{s:9}); },
+
+    ice(){ const T=[26000,22000,21000,20000], D_=[[9,5],[],[3,3],[12,4,2,4]], d=k.start('l','The edge of the ice sheet','Today\u2019s coastline shown for reference',NAME+' · modeled ice edge · '+DATA_), F={x:36,y:86,w:720,h:396}, M_=mapBase(d,F);
+      if(tc){ P.clipRect(d,F); T.forEach((t,i)=>{ const m=M_OF(t/1000), p=[]; for(let x=B_.x0;x<=B_.x1;x+=1) p.push(M_(x,marginY(x*1000,m)/1000)); P.line(d,p,{w:2.8,dash:D_[i]}); }); d.restoreGraphicsState(); T.forEach((t,i)=>{ const x=[757,612,640,598][i], a=M_(x,marginY(x*1000,M_OF(t/1000))/1000); P.knock(d,fmtN(t),a[0],a[1]+(i===1?18:-7),{s:10,b:true,a:'center'}); }); }
+      P.text(d,'Draw the ice edge at each time:',36,512,{s:10.5,b:true}); T.forEach((t,i)=>{ const x=212+i*138; k.ln(x,509,x+34,509,2.6,P.K,D_[i]); P.text(d,fmtN(t)+' years ago',x+40,512,{s:10}); }); k.blank('The ice reached farthest south about','years ago','22,000',36,544,70); },
+
+    kettle(){ const d=k.start('l','How a kettle forms','Describe each stage',NAME+' · not to scale'), cap=['A block of ice breaks off the glacier','Meltwater buries it in sand and gravel','The ice melts and the ground sinks','Water fills the hole: a kettle lake']; let sd=3; const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
+      for(let i=0;i<4;i++){ const x=36+(i%2)*370, y=90+Math.floor(i/2)*236, w=350, h=160, F={x,y,w,h}, g=y+(i===0?118:84), cx=x+185, sag=t=>i<2?0:52*Math.exp(-Math.pow((t-cx)/46,2)); P.clipRect(d,F);
+        const top=[]; for(let t=x;t<=x+w;t+=4) top.push([t,g+sag(t)]); d.setFillColor('#e4e4e4'); top.forEach((p,j)=>{ if(j) d.rect(top[j-1][0],p[1],4.3,y+h-p[1],'F'); }); d.setFillColor(P.S); for(let j=0;j<230;j++){ const t=x+rnd()*w, z=g+sag(t)+5+rnd()*(y+h-g); d.circle(t,z,rnd()*1.1+0.5,'F'); }
+        const ice=(pts)=>{ d.setFillColor('#ffffff'); P.pen(d,{w:1.8,c:P.K}); pts.forEach((p,j)=>j?d.lineTo(p[0],p[1]):d.moveTo(p[0],p[1])); d.close(); d.fillStroke(); };
+        if(i===0){ ice([[x-4,y+22],[x+60,y+34],[x+96,y+62],[x+112,y+118],[x-4,y+118]]); ice([[cx-34,g],[cx-26,g-38],[cx+4,g-48],[cx+34,g-28],[cx+40,g]]); } if(i===1){ ice([[x-4,y+40],[x+30,y+54],[x+44,y+84],[x-4,y+84]]); ice([[cx-34,g+48],[cx-28,g+14],[cx+4,g+7],[cx+32,g+20],[cx+40,g+48]]); [0,1].forEach(j=>k.arrow(x+66+j*96,g-12,x+134+j*96,g-9,2,10)); } if(i===2) ice([[cx-20,g+72],[cx-14,g+60],[cx+6,g+58],[cx+20,g+72]]);
+        if(i===3){ d.setFillColor('#ffffff'); const lv=g+20; top.forEach((p,j)=>{ if(j&&p[1]>lv) d.rect(top[j-1][0],lv,4.3,p[1]-lv,'F'); }); const wd=top.filter(p=>p[1]>lv); k.ln(wd[0][0]-2,lv,wd[wd.length-1][0]+1,lv,1.6); [10,20].forEach(z=>{ const q=top.filter(p=>p[1]>lv+z+2); if(q.length>3) wavy(d,q[0][0]+2,q[q.length-1][0]-2,lv+z); }); }
+        P.line(d,top,{w:1.8}); d.restoreGraphicsState(); P.pen(d,{w:1.4,c:P.K}); d.rect(x,y,w,h,'S'); k.num(i+1,x+16,y+16); [0,1].forEach(j=>k.ln(x,y+h+24+j*22,x+w,y+h+24+j*22,0.7,P.S)); if(tc) P.text(d,cap[i],x+4,y+h+20,{s:11,b:true}); } },
+  };
+  for(const id of o.pages) pg[id](); return k.d; }
+if(window.CCPrint){ const ui=CCPrint.mount({before:xbtn.parentNode,status:$('expStatus'),teacher:true,pages:PDF_PAGES,filename:o=>'building-long-island'+(o.pages.length===1?'_'+o.pages[0]:'_sheets'),build:pdfBuild,onStart:()=>stopPlay()});
+  ui.button.addEventListener('click',()=>{ setMenu(false); PDF_PAGES.forEach(p=>{ ui.panel.querySelector('[data-p="'+p.id+'"]').checked=S.tab==='proc'?p.id==='kettle':p.id==='section'||(p.id==='ice'&&S.tab!=='flood')||(p.id==='map'&&S.tab==='flood'); }); ui.sync(); }); xbtn.addEventListener('click',()=>ui.close()); }
+
 // ═════════════ INIT ═════════════
 $('seriesNext').href=routeHref('/earthandspace/long-island-glacial-terrain');
 function params(){ const p=new URLSearchParams(location.search); try{ const h=window.top.location.hash || window.top.location.search || '', i=h.indexOf('?'); if(i>=0) new URLSearchParams(h.slice(i+1)).forEach((v,k)=>{ if(!p.has(k)) p.set(k,v); }); }catch(e){} return p; }
@@ -1458,7 +1530,7 @@ function params(){ const p=new URLSearchParams(location.search); try{ const h=wi
   if(!R3){ $('loading').textContent='This view needs WebGL.'; return; }
   $('loading').remove();
   syncTabs(); buildSnaps(); requestDraw();
-  window.__BLI={go:(o)=>{ stopPlay(); if(o.view){ S.view=o.view; document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.vm===S.view)); }
+  window.__BLI={pdfBuild,PDF_PAGES,go:(o)=>{ stopPlay(); if(o.view){ S.view=o.view; document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.vm===S.view)); }
       if(o.tab==='proc'){ S.tab='proc'; if(o.proc){ S.proc=o.proc; document.querySelectorAll('#procSeg button').forEach(b=>b.classList.toggle('on',b.dataset.p===S.proc)); } if(o.tau!=null) S.ptau=o.tau; }
       else if(o.t!=null){ if(S.tab==='proc') S.tab='advance'; S.t=o.t; S.tab=tabOfTime(S.t); }
       if(o.boulder!=null) S.boulder=o.boulder; syncTabs(); buildSnaps(); requestDraw(); },S,model,requestDraw,stateAt,cellState,basinState,shorelineY,exportPNG,compose,renderScene};

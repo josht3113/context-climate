@@ -26,6 +26,7 @@ export const PRINT_ROUTES = new Set([
   '/earthandspace/water-budget',
   '/earthandspace/carbon-cycle',
   '/earthandspace/cloud-formation-lab',
+  '/earthandspace/building-long-island',
   '/earthandspace/deposition-sorting',
   '/earthandspace/planet-rotation',
 ])
