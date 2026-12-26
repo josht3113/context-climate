@@ -68,7 +68,7 @@ export const ES_SECTIONS = [
       {
         tags:        ['ESSRT', 'Pages 8, 9, 10'],
         title:       'Bedrock | Resources | Landscape Regions',
-        description: 'Zoom function, latitude/longitude toggle, "scrap paper" function for measuring distances, plus a digital topographic map of NY State.',
+        description: 'Zoom function, latitude/longitude toggle, "scrap paper" function for measuring distances, plus elevation, satellite snow cover and county maps of NY State.',
         footerTags:  ['Elevation', 'Latitude', 'Longitude'],
         to:          '/ESSRT_8_9_10',
         thumb:       '/thumbs/essrt-8-9-10.webp',
