@@ -188,6 +188,7 @@
     .hd-id { order: 0; padding: 8px 14px; border-bottom: 1px solid var(--color-border); }
     .cc-scene-stage { order: 1; }
     .lg-strip { order: 2; border-top: 1px solid var(--color-border); }
+    .lg-item { white-space: normal; }
     .ro-row { order: 3; padding: 8px 14px; border-bottom: 1px solid var(--color-border); gap: 8px 20px; }
     .note-strip { order: 4; }
     .cc-scene-bar { order: 5; }
@@ -278,14 +279,21 @@ const SEASON_NAME = { DJF: 'Winter (Dec–Feb)', MAM: 'Spring (Mar–May)', JJA:
 const EXPORT_SCALE = 2;
 const C = { bg: '#1E2320', surface: '#262B27', surface2: '#2C322D', grid: 'rgba(232,228,217,0.08)', axis: 'rgba(232,228,217,0.16)',
   text: '#E8E4D9', text2: '#A6A499', muted: '#948F82', accent: '#D08425', sel: '#F2EEE3', norm: '#E8E4D9',
-  wet: '#3DB07A', dry: '#D9A35B', faint: 'rgba(232,228,217,0.11)', miss: '#30352F' };
+  wet: '#35B5A8', dry: '#E9A03F', faint: 'rgba(232,228,217,0.11)', miss: '#30352F' };
 const FONT = { mono: "'Courier Prime', monospace", body: "'Public Sans', sans-serif", disp: "'Zilla Slab', serif" };
-// Share of normal, on a log2 axis: 25% · 50% · 71% · 100% · 141% · 200% · 400% — drier (brown) ↔ wetter (green)
-const RATIO = { vals: [-2, -1, -0.5, 0, 0.5, 1, 2], cols: ['#B8651E', '#D9A35B', '#C9B48E', '#A29F95', '#7DBF95', '#3DB07A', '#12936A'] };
-// Decade lines: sequential, oldest (violet) → newest (pale cyan) — kept clear of the wet green, dry tan and selected white
+// Share of normal on a log2 axis, drier (amber) ↔ near normal (dark gray) ↔ wetter (teal).
+// MO: single months, 25–400%. YR: years, water years and other multi-month windows, 50–200%. TX tints: the same hues, light enough for text on the card.
+const DW = ['#F6C667', '#D9822B', '#9A5A2C', '#4E544E', '#2F7273', '#2FA9A4', '#A2EADC'];
+const DW_TX = ['#F6C667', '#EDA34A', '#DDA272', '#BDB9AC', '#83BFBA', '#4CC4BD', '#A2EADC'];
+const SHARE = {
+  MO: { vals: [-2, -1, -0.5, 0, 0.5, 1, 2], cols: DW, ticks: '25 · 50 · 100 · 200 · 400' },
+  YR: { vals: [-1, -0.5, -0.25, 0, 0.25, 0.5, 1], cols: DW, ticks: '50 · 100 · 200' },
+};
+// Decade lines: sequential, oldest (violet) → newest (pale cyan) — kept clear of the dry amber and selected white
 const DEC = { vals: [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1], cols: ['#9A6AD6', '#7C73E3', '#6286E8', '#4F9DE6', '#4BB4DF', '#5FC9DA', '#8ADCDC'] };
 const hexRGB = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-[RATIO, DEC].forEach(s => { s.rgb = s.cols.map(hexRGB); });
+[SHARE.MO, SHARE.YR, DEC].forEach(s => { s.rgb = s.cols.map(hexRGB); });
+[SHARE.MO, SHARE.YR].forEach(s => { s.tx = { vals: s.vals, rgb: DW_TX.map(hexRGB) }; });
 function scaleRGB(s, x) {
   const v = s.vals;
   if (!(x > v[0])) return s.rgb[0];
@@ -297,8 +305,14 @@ function scaleRGB(s, x) {
   return s.rgb[v.length - 1];
 }
 const scaleColor = (s, x, a) => { const c = scaleRGB(s, x); return a == null ? `rgb(${c})` : `rgba(${c},${a})`; };
-const ratioColor = (r, a) => scaleColor(RATIO, Math.log2(Math.max(r, 0.02)), a);
-const darkOn = rgb => (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) > 140;
+const lg2 = r => Math.log2(Math.max(r, 0.02));
+const shareColor = (s, r) => scaleColor(s, lg2(r));       // fills
+const shareText = (s, r) => scaleColor(s.tx, lg2(r));     // percentages set as text
+const winScale = () => (S.win.t === 'month' ? SHARE.MO : SHARE.YR);
+// Dark or light ink, whichever contrasts more with the fill
+const relLum = c => { const f = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+const INK = ['#1E2320', '#F2EEE3'], INK_L = INK.map(h => relLum(hexRGB(h)));
+const inkOn = rgb => { const L = relLum(rgb); return (L + 0.05) / (INK_L[0] + 0.05) >= (INK_L[1] + 0.05) / (L + 0.05) ? INK[0] : INK[1]; };
 
 /* ════════════════════════════════════════════════════════════════════
    Stations (shared ThreadEx roster)
@@ -773,7 +787,7 @@ function drawAcc(c, x, y, w, h) {
   if (R && R.endP >= 0) {
     const p = R.endP, X = g.X(p), Yv = g.Y(R.cum[p]);
     const rr = A.normC ? R.cum[p] / A.normC[p] : NaN;
-    c.beginPath(); c.arc(X, Yv, 6, 0, 7); c.fillStyle = ok(rr) ? ratioColor(rr) : C.sel; c.fill(); c.lineWidth = 2.2; c.strokeStyle = C.sel; c.stroke();
+    c.beginPath(); c.arc(X, Yv, 6, 0, 7); c.fillStyle = ok(rr) ? shareColor(SHARE.YR, rr) : C.sel; c.fill(); c.lineWidth = 2.2; c.strokeStyle = C.sel; c.stroke();
     if (p < N - 1) {
       c.textBaseline = 'middle'; const txt = `${pLabel(R.P)} · ${fIn(R.cum[p])}`, tw = c.measureText(txt).width;
       const right = X + 12 + tw < g.x1;
@@ -847,7 +861,7 @@ function drawYears(c, x, y, w, h) {
   const gap = g.bw > 6 ? Math.min(2, g.bw * 0.18) : 0;
   W.list.forEach(o => {
     const v = measVal(o, S.meas), X0 = g.x0 + (o.L - g.L0) * g.bw + gap / 2, bw = Math.max(1, g.bw - gap), Yv = g.Y(v);
-    if (o.ok) { c.fillStyle = ok(st.norm) && st.norm > 0 ? ratioColor(v / st.norm) : '#A29F95'; c.fillRect(X0, Yv, bw, g.yb - Yv); }
+    if (o.ok) { c.fillStyle = ok(st.norm) && st.norm > 0 ? shareColor(winScale(), v / st.norm) : DW[3]; c.fillRect(X0, Yv, bw, g.yb - Yv); }
     else { c.fillStyle = 'rgba(232,228,217,0.08)'; c.fillRect(X0, Yv, bw, g.yb - Yv); hatch(c, X0, Yv, bw, g.yb - Yv); }
   });
   c.lineJoin = 'round'; c.lineCap = 'round';
@@ -898,7 +912,7 @@ function renderTable() {
   const cols = [['year', 'Year'], ['total', 'Total'], ['pct', '% normal'], ['dep', 'Departure'], ['rank', 'Rank'], ['wet', 'Wet days'], ['heavy', '≥ 1" days'], ['max', 'Wettest day'], ['miss', 'Missing']];
   const th = cols.map(([c, l]) => `<th data-c="${c}">${l}<span class="ar">${S.sort.col === c ? (S.sort.dir === 'asc' ? '▲' : '▼') : ''}</span></th>`).join('');
   const tr = rows.map(r => {
-    const o = r.o, pc = ok(r.pct) ? `<span class="pc" style="background:${ratioColor(r.pct)}">${fPct(r.pct)}</span>` : '—';
+    const o = r.o, pc = ok(r.pct) ? `<span class="pc" style="background:${shareColor(winScale(), r.pct)};color:${inkOn(scaleRGB(winScale(), lg2(r.pct)))}">${fPct(r.pct)}</span>` : '—';
     const tag = !o.ok ? '<span class="tag">incomplete</span>' : (W.toDate ? '<span class="tag">to date</span>' : '');
     return `<tr data-l="${o.L}" class="${o.L === S.yr ? 'sel' : ''} ${o.ok ? '' : 'inc'}"><td>${o.L}${tag}</td><td>${fIn(o.t)}</td><td>${pc}</td><td>${ok(r.dep) ? (r.dep >= 0 ? '+' : '−') + Math.abs(r.dep).toFixed(2) + '"' : '—'}</td>` +
       `<td>${r.rk ? rankText(r.rk) : '—'}</td><td>${o.wet}</td><td>${o.hv}</td><td>${o.mx ? `${fIn(o.mx.v)} <span class="tag">${slotLabel(o.mx.k % 1000)}</span>` : '—'}</td><td>${o.miss || ''}</td></tr>`;
@@ -945,12 +959,11 @@ function drawGrid(c, x, y, w, h) {
       const ci = R.none ? null : cellInfo(R.P, k), cx = k === 12 ? g.tx : g.x0 + k * g.colW, cw = (k === 12 ? g.totW : g.colW) - gp;
       if (!ci) { c.fillStyle = C.miss; c.fillRect(cx, yy, cw, rh - gp); if (rh >= 4) hatch(c, cx, yy, cw, rh - gp); continue; }
       if (ci.o && ci.o.partial && !ci.o.any) continue;
-      if ((ci.ok || ci.prog) && ok(ci.ratio)) { c.fillStyle = ratioColor(ci.ratio); c.fillRect(cx, yy, cw, rh - gp); }
+      if ((ci.ok || ci.prog) && ok(ci.ratio)) { c.fillStyle = shareColor(k === 12 ? SHARE.YR : SHARE.MO, ci.ratio); c.fillRect(cx, yy, cw, rh - gp); }
       else { c.fillStyle = C.miss; c.fillRect(cx, yy, cw, rh - gp); if (rh >= 4) hatch(c, cx, yy, cw, rh - gp); }
       if (ci.prog && !ci.ok && rh >= 6) { c.strokeStyle = C.sel; c.setLineDash([3, 2]); c.lineWidth = 1; c.strokeRect(cx + .5, yy + .5, cw - 1, rh - gp - 1); c.setLineDash([]); }
       if (showVals && (ci.ok || ci.prog)) {
-        const rgb = scaleRGB(RATIO, Math.log2(Math.max(ci.ratio || 1, 0.02)));
-        c.fillStyle = darkOn(rgb) ? '#1E2320' : '#F2EEE3'; c.font = `${k === 12 ? '700 ' : ''}${rh >= 19 ? 13 : 12}px ${FONT.mono}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillStyle = ok(ci.ratio) ? inkOn(scaleRGB(k === 12 ? SHARE.YR : SHARE.MO, lg2(ci.ratio))) : INK[1]; c.font = `${k === 12 ? '700 ' : ''}${rh >= 19 ? 13 : 12}px ${FONT.mono}`; c.textAlign = 'center'; c.textBaseline = 'middle';
         c.fillText(ci.v.toFixed(k === 12 && ci.v >= 100 ? 1 : 2), cx + cw / 2, yy + (rh - gp) / 2 + 1);
       }
     }
@@ -1016,7 +1029,7 @@ function renderHead() {
   const parts = [];
   if (ok(h.norm)) parts.push(ro(A.normSrc === 'ncei' ? 'Normal' : 'Average', fIn(h.norm), A.normSrc === 'ncei' ? '1991–2020 normals' : `${A.baseLbl} station data`));
   if (h.R) {
-    const pc = ok(h.r) ? `<span style="color:${ratioColor(h.r)};font-weight:700">${fPct(h.r)}</span> of normal` : '';
+    const pc = ok(h.r) ? `<span style="color:${shareText(SHARE.YR, h.r)};font-weight:700">${fPct(h.r)}</span> of normal` : '';
     const sub = h.R.complete || h.R.inProg ? pc : `${h.R.missTot} days missing`;
     parts.push(ro(h.p < N - 1 ? `${pLabel(h.R.P)} · to ${slotLabel(slotAt(h.p))}` : pLabel(h.R.P), fIn(h.v), sub, C.sel));
     parts.push(ro('Rank', h.rk ? `${h.rk.tied ? 'T-' : ''}${ord(Math.min(h.rk.wet, h.rk.dry))}` : '—', h.rk ? `${h.rk.dry < h.rk.wet ? 'driest' : 'wettest'} of ${h.rk.n}${h.p < N - 1 ? ' to date' : ''}` : 'too many days missing'));
@@ -1041,7 +1054,7 @@ function renderHead() {
   }
   $('note').hidden = !notes.length; $('note').textContent = notes.join('  ');
 }
-const gradCss = () => `linear-gradient(90deg, ${RATIO.cols.join(', ')})`;
+const gradCss = `linear-gradient(90deg, ${DW.join(', ')})`;
 function legendItems() {
   if (!A) return [];
   const it = [], R = selR();
@@ -1052,13 +1065,14 @@ function legendItems() {
     if (S.show.ext) it.push({ t: 'line', col: C.wet, label: 'Wettest' }, { t: 'line', col: C.dry, label: 'Driest' });
     if (S.show.years) it.push({ t: 'line', col: 'rgba(232,228,217,0.35)', label: 'Other years' });
   } else if (S.view === 'yrs') {
-    it.push({ t: 'grad', label: S.meas === 'total' ? 'Drier ↔ wetter than normal' : 'Below ↔ above average' });
+    it.push({ t: 'grad', label: `% of ${S.meas === 'total' && W.normT != null ? 'normal' : 'average'}: ${winScale().ticks}` });
     if (S.ys.normal) it.push({ t: 'dash', col: C.norm, label: S.meas === 'total' && W.normT != null ? 'Normal 1991–2020' : `Average ${W.baseLbl}` });
     if (S.ys.run) it.push({ t: 'thick', col: '#7FC4E8', label: '10-yr mean' });
     if (S.ys.trend) it.push({ t: 'dash', col: C.accent, label: 'Trend' });
     it.push({ t: 'hatch', label: 'Incomplete' });
   } else {
-    it.push({ t: 'grad', label: '% of normal: 25 · 50 · 100 · 200 · 400' });
+    it.push({ t: 'grad', label: `Month, % of normal: ${SHARE.MO.ticks}` });
+    it.push({ t: 'grad', label: `Year: ${SHARE.YR.ticks}` });
     it.push({ t: 'hatch', label: 'Incomplete' });
     it.push({ t: 'box', col: C.sel, label: 'In progress (dashed)' });
   }
@@ -1070,7 +1084,7 @@ function renderLegend() {
       : o.t === 'thick' ? `<span class="sw-line thick" style="border-color:${o.col}"></span>`
       : o.t === 'dash' ? `<span class="sw-line dash" style="border-color:${o.col}"></span>`
       : o.t === 'band' ? '<span class="sw-band"></span>'
-      : o.t === 'grad' ? `<span class="sw-grad" style="background:${gradCss()}"></span>`
+      : o.t === 'grad' ? `<span class="sw-grad" style="background:${gradCss}"></span>`
       : o.t === 'hatch' ? '<span class="sw-hatch"></span>'
       : `<span class="sw-box" style="border-color:${o.col};border-style:dashed"></span>`;
     return `<span class="lg-item">${sw}${esc(o.label)}</span>`;
@@ -1129,7 +1143,7 @@ function syncBar() {
 /* ── Card ── */
 const COLS = '<colgroup><col class="l"><col></colgroup>';
 const row = (l, v, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${l}</td><td>${v}</td></tr>`;
-const pctSpan = r => (ok(r) && Number.isFinite(r) ? `<span class="pct" style="color:${ratioColor(r)}">${fPct(r)}</span>` : '');
+const pctSpan = (r, s = SHARE.YR) => (ok(r) && Number.isFinite(r) ? `<span class="pct" style="color:${shareText(s, r)}">${fPct(r)}</span>` : '');
 function accRestP() { const R = selR(); return R ? R.endP : N - 1; }
 const accActiveP = () => (S.hover != null ? S.hover : S.pin != null ? S.pin : accRestP());
 function renderCard() {
@@ -1196,7 +1210,7 @@ function renderCardYrs() {
   if (o) {
     const nt = st.norm;
     rows.push(row('Dates', `${dl(o.sk)} – ${dl(o.ek)}`));
-    rows.push(row('Total', `<b>${fIn(o.t)}</b>${o.ok && ok(nt) && nt > 0 ? pctSpan(o.t / nt) : ''}`, 'yr'));
+    rows.push(row('Total', `<b>${fIn(o.t)}</b>${o.ok && ok(nt) && nt > 0 ? pctSpan(o.t / nt, winScale()) : ''}`, 'yr'));
     if (o.ok) {
       const rk = rankOf(W.complete.map(c => c.t), o.t);
       rows.push(row('Rank', `${rankText(rk)}<span class="sub">of ${rk.n}</span>`));
@@ -1240,7 +1254,7 @@ function renderCardGrid() {
     } else if (ci) {
       const o = ci.o; monthOn = o.mi;
       $('rd-date').textContent = `${MONL[o.mi]} ${o.y}`;
-      rows.push(row(o.partial ? 'To date' : 'Total', `<b>${fIn(o.t)}</b>${(ci.ok || ci.prog) ? pctSpan(ci.ratio) : ''}`, 'yr'));
+      rows.push(row(o.partial ? 'To date' : 'Total', `<b>${fIn(o.t)}</b>${(ci.ok || ci.prog) ? pctSpan(ci.ratio, SHARE.MO) : ''}`, 'yr'));
       if (o.ok) { const rk = rankOf(A.moAll[o.mi].map(x => x.t), o.t); rows.push(row('Rank', `${rankText(rk, MON[o.mi])}<span class="sub">of ${rk.n}</span>`)); }
       else if (o.partial) rows.push(row('Rank', '<span class="sub">month in progress</span>'));
       else rows.push(row('Rank', `—<span class="sub">${o.miss} days missing</span>`));
@@ -1287,7 +1301,7 @@ function drawMB() {
     c.globalAlpha = dim ? 0.45 : 1;
     if (o.any) {
       const good = o.ok || (o.partial && passes(o.miss, o.days, o.run));
-      c.fillStyle = good && ok(n) && n > 0 ? ratioColor(o.t / n) : 'rgba(232,228,217,0.12)';
+      c.fillStyle = good && ok(n) && n > 0 ? shareColor(SHARE.MO, o.t / n) : 'rgba(232,228,217,0.12)';
       c.fillRect(bx, Y(o.t), bwi, yb - Y(o.t));
       if (!good) hatch(c, bx, Y(o.t), bwi, yb - Y(o.t));
     }
@@ -1542,7 +1556,7 @@ function drawLegendCanvas(c, x, y, maxW) {
     const sw = o.t === 'grad' ? 84 : o.t === 'hatch' || o.t === 'box' ? 14 : 22, w = sw + 8 + c.measureText(o.label).width + 22;
     if (cx + w > x + maxW) { cx = x; cy += 24; }
     if (o.t === 'band') { c.fillStyle = 'rgba(232,228,217,0.10)'; c.fillRect(cx, cy - 6, 22, 12); c.fillStyle = 'rgba(232,228,217,0.16)'; c.fillRect(cx, cy - 3, 22, 6); }
-    else if (o.t === 'grad') { const gr = c.createLinearGradient(cx, 0, cx + 84, 0); RATIO.cols.forEach((col, k) => gr.addColorStop(k / (RATIO.cols.length - 1), col)); c.fillStyle = gr; c.fillRect(cx, cy - 5, 84, 10); }
+    else if (o.t === 'grad') { const gr = c.createLinearGradient(cx, 0, cx + 84, 0); DW.forEach((col, k) => gr.addColorStop(k / (DW.length - 1), col)); c.fillStyle = gr; c.fillRect(cx, cy - 5, 84, 10); }
     else if (o.t === 'hatch') { c.fillStyle = 'rgba(232,228,217,0.08)'; c.fillRect(cx, cy - 6, 14, 12); hatch(c, cx, cy - 6, 14, 12, 'rgba(232,228,217,0.4)'); }
     else if (o.t === 'box') { c.strokeStyle = o.col; c.setLineDash([3, 2]); c.lineWidth = 1.5; c.strokeRect(cx + .5, cy - 5.5, 13, 11); c.setLineDash([]); }
     else { c.strokeStyle = o.col; c.lineWidth = o.t === 'thick' ? 3 : 2; c.setLineDash(o.t === 'dash' ? [6, 5] : []); c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + 22, cy); c.stroke(); c.setLineDash([]); }
