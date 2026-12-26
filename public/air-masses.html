@@ -1413,9 +1413,8 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ setMenu(false); l
 xmenu.querySelectorAll('[data-x]').forEach(b=>b.addEventListener('click',()=>{ setMenu(false); const x=b.dataset.x; if(x==='gif') exportGIF(); else if(x==='mp4') exportMP4(); else exportPNG(x); }));
 
 /* ════════════════════════ BLACK & WHITE PDF (shared cc-print.js) ════════════════════════
-   Pages: North America and world source-region maps (blank for students; regions + codes on the
-   teacher copy) and the On the move map for the current season and time (fronts in ESSRT p. 18
-   symbols, 4-mb isobars, H/L, cities; teacher copy adds air-mass codes and Islip's readings). */
+   Pages: North America and world source-region maps, January and July. Student copy: outlines with a
+   blank line in each region; teacher copy: the same map with the codes filled in. */
 const CP=window.CCPrint, PW=792, PH=612;
 function pdfProj(kind,ext,x,y,w,h){ const p0=makeProj(kind,1000,1000,{ext,pad:0}), b=d3.geoPath(p0).bounds(kind==='world'?{type:'Sphere'}:bboxGeo(ext));
   const F=CP.fit((b[1][0]-b[0][0])/(b[1][1]-b[0][1]),x,y,w,h); F.x=x+(w-F.w)/2;
@@ -1428,82 +1427,54 @@ function pdfCodeKey(d,x,y,maxW,codes){ let cx=x, cy=y;
     if(cx+w>x+maxW){ cx=x; cy+=13; }
     CP.text(d,c,cx,cy,{f:'CourierPrime',b:true,s:9}); const cw=CP.textW(d,c,{f:'CourierPrime',b:true,s:9})+4; CP.text(d,n,cx+cw,cy,{s:8,c:'#222222'}); cx+=w; }
   return cy; }
-/* where to print a region's code: its centroid, or (when that is off the map) the middle of its cells that are on the map */
-function pdfLabelPt(p,F,R,I,na){ const q=p([I.lon,I.lat]); if(!na||inF(F,q,10)) return q;
-  let sx=0,sy=0,n=0; for(let k=0;k<R.id.length;k+=1){ if(R.id[k]!==I.q) continue; const lat=90-Math.floor(k/360), lon=-180+k%360, c=p([lon,lat]); if(inF(F,c,18)){ sx+=c[0]; sy+=c[1]; n++; } }
+/* print outlines: heavier smoothing than the screen version, and Hudson Bay and the channels between the Canadian islands stay inside cP, the Sea of Okhotsk inside Siberia's */
+const PDFREG={};
+function pdfRegions(season){ if(PDFREG[season]) return PDFREG[season]; const R=buildRegions(season), boxOf=k=>REGDEF.find(o=>o.id===k).box, ci=R.byId.canada, si=R.byId.siberia, cb=boxOf('canada'), sb=boxOf('siberia');   // I.box is reused for the on-screen label
+  const blur=a=>{ const o=new Float32Array(a.length); for(let j=0;j<181;j++) for(let i=0;i<360;i++){ let t=0,c=0; for(let dj=-1;dj<=1;dj++){ const jj=j+dj; if(jj<0||jj>180) continue; for(let di=-1;di<=1;di++){ t+=a[jj*360+(i+di+360)%360]; c++; } } o[j*360+i]=t/c; } return o; };
+  const id=Int16Array.from(R.id);
+  for(let j=0;j<181;j++) for(let i=0;i<360;i++){ const lat=90-j, lon=-180+i, k=j*360+i; if(lon>-125&&lon<-64&&inBox(lon,lat,cb)) id[k]=ci.q; else if(lon>130&&lon<160&&lat>50&&inBox(lon,lat,sb)) id[k]=si.q; }
+  const inst=R.inst.map(I=>{ let m=new Float32Array(181*360); for(let k=0;k<id.length;k++) if(id[k]===I.q) m[k]=1; for(let n=0;n<8;n++) m=blur(m);
+    const lines=contour(361,181,(i,j)=>m[j*360+(i%360)],0.5).filter(L=>{ const x=L.map(q=>q[0]), y=L.map(q=>q[1]); return Math.max(...x)-Math.min(...x)+Math.max(...y)-Math.min(...y)>14; }).map(L=>chaikin(L,2).map(([i,j])=>[-180+i,90-j]));
+    return Object.assign({},I,{lines}); });
+  return (PDFREG[season]={inst,id}); }
+/* where a region's code (or blank) goes: a hand-set spot, its centroid, or the middle of its cells that are on the map */
+const PDF_AT={na:{arcJ:[-138,77],arcL:[-104,86],npac:[-163,48],epac:[-138,2.6]}, world:{npac:[-157,50],stpac:[-150,24],aus:[129.5,-23.5]}};
+/* world map: regions too small or too thin to write in get their line beside them, joined by a leader (at: map position, or page offset from the map frame's corner) */
+const PDF_LEAD={arcJ:{to:[150,80],corner:[1,0]},arcL:{to:[150,83],corner:[1,0]},antarc:{to:[140,-78],corner:[1,1]},swus:{to:[-109,31],at:[-88,41]},casia:{to:[63,41],at:[95,36]},kalahari:{to:[21,-24],at:[23,-6]}};
+function pdfLabelPt(p,F,R,I,na){ const at=PDF_AT[na?'na':'world'][I.id]; if(at) return p(at);
+  const q=p([I.lon,I.lat]); if(!na||inF(F,q,24)) return q;
+  let sx=0,sy=0,n=0; for(let k=0;k<R.id.length;k++){ if(R.id[k]!==I.q) continue; const c=p([-180+k%360,90-Math.floor(k/360)]); if(inF(F,c,26)){ sx+=c[0]; sy+=c[1]; n++; } }
   return n>=6?[sx/n,sy/n]:null; }
-function pdfSource(d,kind,teacher){ const season=st.src.season, R=buildRegions(season), na=kind==='na';
-  CP.page(d,PW,PH,{title:'Air mass source regions · '+(na?'North America':'World'), sub:SEASON_NAME[season]+(teacher?' · source regions and codes':''), teacher,
+/* degree labels where each meridian meets the bottom edge and each parallel meets the left edge (the grid is conic) */
+function pdfDegLabels(d,p,F){ const o={f:'CourierPrime',b:true,s:7.5,c:CP.S}, B=F.y+F.h;
+  const cross=(pts,i,v)=>{ for(let k=1;k<pts.length;k++){ const a=pts[k-1], b=pts[k]; if((a[i]-v)*(b[i]-v)<=0&&a[i]!==b[i]) return a[1-i]+(b[1-i]-a[1-i])*(v-a[i])/(b[i]-a[i]); } return null; };
+  for(let lo=-180;lo<=-20;lo+=10){ const x=cross(d3.range(-10,86).map(la=>p([lo,la])),1,B); if(x!=null&&x>F.x+8&&x<F.x+F.w-8) CP.text(d,-lo+'°W',x,B+9,{...o,a:'center'}); }
+  for(let la=0;la<=80;la+=10){ const y=cross(d3.range(-250,-95).map(lo=>p([lo,la])),0,F.x); if(y!=null&&y>F.y+4&&y<B-4) CP.text(d,la+'°N',F.x-3,y+2.6,{...o,a:'right'}); } }
+function pdfSource(d,kind,season,teacher){ const R=pdfRegions(season), na=kind==='na';
+  CP.page(d,PW,PH,{title:'Air mass source regions · '+(na?'North America':'World'), sub:SEASON_NAME[season]+(teacher?'':' · write the air mass code on each line'), teacher,
     src:'Source regions: ERA5 1991–2020 '+SEASON_NAME[season]+' averages (Copernicus C3S), outlines simplified. ContextClimate · Air Masses.'});
-  const {p,F}=pdfProj(na?'na':'world',[-155,-48,8,74],62,86,PW-124,PH-86-74), path=d3.geoPath(p,CP.geoCtx(d));
-  if(na) CP.geoBase(d,F,p,p,{land:DATA.base.land,lakes:bigLakes||DATA.base.lakes,admin0:DATA.base.admin0,admin1:DATA.base.admin1},{step:10,labStep:10,lon:[-180,-20],lat:[0,85]});
+  const {p,F}=pdfProj(na?'na':'world',[-155,-48,8,83],62,86,PW-124,PH-86-74), path=d3.geoPath(p,CP.geoCtx(d));
+  if(na) CP.geoBase(d,F,p,p,{land:DATA.base.land,lakes:bigLakes||DATA.base.lakes,admin0:DATA.base.admin0,admin1:DATA.base.admin1},{step:10,labStep:1000,lon:[-230,20],lat:[0,85]}), pdfDegLabels(d,p,F);
   else { CP.pen(d,{w:0.4,c:CP.GRAT}); path(d3.geoGraticule().step([30,30])()); d.stroke();
     CP.pen(d,{w:0.6,c:CP.K}); path(WORLD); d.stroke(); CP.pen(d,{w:0.8,c:CP.K}); path({type:'Sphere'}); d.stroke(); }
-  if(teacher){ if(na) CP.clipRect(d,F);
-    const shown=R.inst.filter(I=>na?!!pdfLabelPt(p,F,R,I,na):true);
-    CP.pen(d,{w:1.3,c:CP.K}); for(const I of shown){ path({type:'MultiLineString',coordinates:I.lines}); } d.stroke();
-    if(na) d.restoreGraphicsState();
-    for(const I of shown){ const q=pdfLabelPt(p,F,R,I,na); if(q) CP.knock(d,I.code,q[0],q[1]+3.5,{f:'CourierPrime',b:true,s:na?11:9.5,a:'center'}); } }
-  pdfCodeKey(d,62,F.y+F.h+(na?26:16),PW-124,CODES.filter(c=>na?c!=='cAA':true)); }
-/* front polyline with ESSRT symbols in black: triangles point into the warm air, semicircles into the cold air */
-function pdfFront(d,pts,kind,coldSide){ const s=4.3, spacing=s*3.6; CP.line(d,pts,{w:1.5,c:CP.K}); d.setFillColor(CP.K);
-  let carry=spacing*0.5, n=0;
-  for(let i=0;i<pts.length-1;i++){ const [x1,y1]=pts[i],[x2,y2]=pts[i+1], dx=x2-x1, dy=y2-y1, L=Math.hypot(dx,dy); if(L<1e-6) continue; const ux=dx/L, uy=dy/L, nx=-uy, ny=ux;
-    for(let t=carry;t<L;t+=spacing){ const cx=x1+ux*t, cy=y1+uy*t, k=kind==='stat'?(n%2?'warm':'cold'):kind; n++;
-      const side=k==='cold'?-coldSide:coldSide, sx=nx*side, sy=ny*side;
-      if(k==='cold'){ d.moveTo(cx-ux*s,cy-uy*s); d.lineTo(cx+sx*s*1.35,cy+sy*s*1.35); d.lineTo(cx+ux*s,cy+uy*s); d.close(); d.fill(); }
-      else { const a=Math.atan2(sy,sx), r=s*0.95; for(let k2=0;k2<=10;k2++){ const an=a-Math.PI/2+Math.PI*k2/10, X=cx+Math.cos(an)*r, Y=cy+Math.sin(an)*r; k2?d.lineTo(X,Y):d.moveTo(X,Y); } d.close(); d.fill(); } }
-    carry=spacing-((L-carry)%spacing); if(carry>=spacing) carry-=spacing; } }
-function pdfFrontSwatch(d,x,y,kind,w){ pdfFront(d,[[x,y],[x+w,y]],kind,1); }
-function pdfMove(d,teacher){ const M=getMove(st.move.t), sc=MOVE[st.move.season], tl=TABS.move.bar.val(st.move.t);
-  CP.page(d,PW,PH,{title:'Air masses on the move · '+sc.name, sub:tl+(teacher?' · air masses labeled':''), teacher, src:SRC.move+' ContextClimate · Air Masses.'});
-  const {p,F}=pdfProj('na',MOVE_EXT,62,86,PW-124,PH-86-132), path=d3.geoPath(p,CP.geoCtx(d));
-  CP.geoBase(d,F,p,p,{land:DATA.base.land,lakes:DATA.base.lakes,admin0:DATA.base.admin0,admin1:DATA.base.admin1},{step:10,labStep:10,lon:[-140,-40],lat:[10,70]});
-  CP.clipRect(d,F);
-  /* isobars every 4 mb */
-  const iso=[], gp=(i,j)=>p([MG.lon0+i*MG.d,MG.lat0+j*MG.d]);
-  for(let lev=976;lev<=1052;lev+=4) for(const L of contour(MG.nx,MG.ny,(i,j)=>M.P[gidx(i,j)],lev)) if(L.length>5){ const pts=chaikin(L,1).map(([i,j])=>gp(i,j)).filter(Boolean); iso.push({lev,pts}); CP.line(d,pts,{w:0.7,c:'#333333'}); }
-  /* fronts */
-  for(const Fr of M.fronts) for(const ch of Fr.chunks){ const pts=ch.seg.map(ll=>p(ll)).filter(Boolean); if(pts.length<2) continue;
-    const mi=Math.floor(pts.length/2), q0=pts[Math.max(0,mi-1)], q1=pts[Math.min(pts.length-1,mi+1)], L=Math.hypot(q1[0]-q0[0],q1[1]-q0[1])||1;
-    const nx=-(q1[1]-q0[1])/L, ny=(q1[0]-q0[0])/L, test=p.invert([pts[mi][0]+nx*6,pts[mi][1]+ny*6]); let coldSide=1;
-    if(test){ const s=new Float32Array(M.MS.length), s2=new Float32Array(M.MS.length), m0=ch.seg[Math.floor(ch.seg.length/2)]; scoresAt(M.MS,test[0],test[1],s); scoresAt(M.MS,m0[0],m0[1],s2);
-      const fc=Fr.coldIsA?s[Fr.a]-s[Fr.b]:s[Fr.b]-s[Fr.a], f0=Fr.coldIsA?s2[Fr.a]-s2[Fr.b]:s2[Fr.b]-s2[Fr.a]; coldSide=fc>f0?1:-1; }
-    pdfFront(d,pts,ch.type,coldSide); }
-  /* H and L, then air-mass codes (teacher) moved off any H/L they would cover */
-  const P=M.P, occ=[], hit=(x,y,w,h)=>occ.some(b=>Math.abs(b[0]-x)<(b[2]+w)/2&&Math.abs(b[1]-y)<(b[3]+h)/2), HL=[], CODEPTS=[];
-  for(let j=6;j<MG.ny-6;j+=2) for(let i=6;i<MG.nx-6;i+=2){ const v=P[gidx(i,j)]; let isMax=true,isMin=true;
-    for(let dj=-6;dj<=6&&(isMax||isMin);dj+=2) for(let di=-6;di<=6;di+=2){ if(!di&&!dj) continue; const w=P[gidx(i+di,j+dj)]; if(w>=v) isMax=false; if(w<=v) isMin=false; }
-    if(isMin&&M.low){ const lo=MG.lon0+i*MG.d, la=MG.lat0+j*MG.d; if(Math.hypot((lo-M.low.lon)*Math.cos(la*D2R),la-M.low.lat)>6) isMin=false; }
-    if((isMax&&v>1016)||(isMin&&v<(M.low?1013:1009))){ const q=gp(i,j); if(inF(F,q,12)){ HL.push([q,isMax?'H':'L']); occ.push([q[0],q[1],20,22]); } } }
-  if(teacher) for(const X of M.MS){ const q=p([X.lon,X.lat]); if(!inF(F,q,16)) continue; if(moveAt(M,X.lon,X.lat).mass!==X) continue;
-    for(const [ox,oy] of [[0,0],[0,24],[0,-24],[30,0],[-30,0],[26,22],[-26,22]]){ const x=q[0]+ox, y=q[1]+oy; if(!hit(x,y,28,16)&&inF(F,[x,y],14)){ CODEPTS.push([x,y,X.m.code]); occ.push([x,y,28,16]); break; } } }
-  /* cities */
-  for(const c of CITIES){ const q=p(c.ll); if(!inF(F,q,6)) continue; const isl=c.n==='Islip'; d.setFillColor(CP.K); d.circle(q[0],q[1],isl?2.6:1.9,'F');
-    CP.knock(d,c.n,q[0]+4.5,q[1]+2.8,{s:isl?8:7.2,b:isl}); }
-  /* isobar labels, each line once, away from other labels */
-  for(const {lev,pts} of iso){ if(pts.length<16) continue; for(const f of [0.5,0.3,0.7,0.15,0.85]){ const q=pts[Math.floor(pts.length*f)]; if(!inF(F,q,14)) continue;
-    if(hit(q[0],q[1],46,18)) continue; occ.push([q[0],q[1],24,10]); CP.knock(d,String(lev),q[0],q[1]+2.6,{f:'CourierPrime',b:true,s:7.5,a:'center'}); break; } }
-  for(const [q,t] of HL) CP.knock(d,t,q[0],q[1]+7,{f:'ZillaSlab',b:true,s:20,a:'center'});
-  for(const [x,y,c] of CODEPTS) CP.knock(d,c,x,y+4,{f:'CourierPrime',b:true,s:13,a:'center'});
-  d.restoreGraphicsState();
-  /* legend row: front symbols, isobars, H/L */
-  let lx=62; const ly=F.y+F.h+24;
-  for(const [k,t] of [['cold','Cold front'],['warm','Warm front'],['stat','Stationary front']]){ pdfFrontSwatch(d,lx,ly-3,k,42); CP.text(d,t,lx+48,ly,{s:8}); lx+=48+CP.textW(d,t,{s:8})+16; }
-  CP.line(d,[[lx,ly-3],[lx+26,ly-3]],{w:0.7,c:'#333333'}); CP.knock(d,'1012',lx+13,ly-0.4,{f:'CourierPrime',b:true,s:7,a:'center'}); CP.text(d,'Isobar, mb (every 4 mb)',lx+32,ly,{s:8}); lx+=32+CP.textW(d,'Isobar, mb (every 4 mb)',{s:8})+16;
-  CP.text(d,'H',lx,ly+1,{f:'ZillaSlab',b:true,s:12}); CP.text(d,'High',lx+11,ly,{s:8}); lx+=11+CP.textW(d,'High',{s:8})+12;
-  CP.text(d,'L',lx,ly+1,{f:'ZillaSlab',b:true,s:12}); CP.text(d,'Low',lx+10,ly,{s:8});
-  pdfCodeKey(d,62,ly+18,teacher?PW-124-2*150-40:PW-124,[...new Set(sc.masses.map(m=>m.code))].sort((a,b)=>CODES.indexOf(a)-CODES.indexOf(b)));
-  if(teacher){ const w=moveAt(M,ISLIP[0],ISLIP[1]), cw=150, x0=PW-62-2*cw-16, y0=ly+16;
-    CP.text(d,'Islip, NY',x0,y0,{s:9,b:true});
-    const rows=[['Air mass',w.code],['Temperature ('+TU()+')',fmtT(w.T)],['Dew point ('+TU()+')',fmtT(w.Td)],['Sea-level pressure (mb)',isFinite(w.P)?w.P.toFixed(0):'—'],['Wind',dirName(w.dir)+' '+Math.round(w.spd)+' kt'],['Weather',wxLabel(w)]];
-    rows.forEach((r,i)=>CP.kv(d,x0+(i%2)*(cw+16),y0+14+Math.floor(i/2)*14,cw,r[0],r[1])); } }
-async function pdfBuild(o){ if(!DATA.climo||!DATA.base) throw new Error('data not loaded'); const d=CP.doc('l'); let first=true;
-  for(const id of o.pages){ if(!first) d.addPage('letter','l'); first=false; if(id==='move') pdfMove(d,o.teacher); else pdfSource(d,id,o.teacher); }
+  const shown=R.inst.map(I=>{ const L=na?null:PDF_LEAD[I.id]; if(!L) return {I,q:pdfLabelPt(p,F,R,I,na)};
+    return {I,lead:p(L.to),q:L.corner?[F.x+F.w-22,L.corner[1]?F.y+F.h-30:F.y+12]:p(L.at)}; }).filter(o=>o.q);
+  if(na) CP.clipRect(d,F);
+  CP.pen(d,{w:2,c:CP.K}); for(const {I} of shown) path({type:'MultiLineString',coordinates:I.lines}); d.stroke();
+  if(na) d.restoreGraphicsState();
+  const w=na?38:30, h=na?19:15;
+  for(const {I,q,lead} of shown){ d.setFillColor('#ffffff'); d.rect(q[0]-w/2-2,q[1]-h/2-2,w+4,h+4,'F');
+    CP.pen(d,{w:1,c:CP.K}); d.moveTo(q[0]-w/2,q[1]+h/2); d.lineTo(q[0]+w/2,q[1]+h/2); d.stroke();
+    if(lead){ CP.line(d,[lead,[Math.max(q[0]-w/2,Math.min(q[0]+w/2,lead[0])),q[1]+h/2]],{w:0.9,c:CP.K}); d.setFillColor(CP.K); d.circle(lead[0],lead[1],1.8,'F'); }
+    if(teacher) CP.text(d,I.code,q[0],q[1]+h/2-4,{f:'CourierPrime',b:true,s:na?13:11,a:'center'}); }
+  pdfCodeKey(d,62,F.y+F.h+(na?26:16),PW-124,CODES.filter(c=>shown.some(o=>o.I.code===c))); }
+async function pdfBuild(o){ if(!DATA.climo||!DATA.base) throw new Error('data not loaded'); const d=CP.doc('l');
+  o.pages.forEach((id,i)=>{ if(i) d.addPage('letter','l'); const [kind,season]=id.split('_'); pdfSource(d,kind,season,o.teacher); });
   return d; }
 const printUI=CP.mount({ before:$('xbtn').parentNode, status:$('expStatus'), teacher:true,
-  pages:[{id:'na',label:'Source regions · North America',checked:true},{id:'world',label:'Source regions · World'},{id:'move',label:'On the move · current time',checked:true}],
-  filename:()=>'air-masses', build:async o=>pdfBuild(o) });
+  pages:[{id:'na_jul',group:'Source regions · July',label:'North America',checked:true},{id:'world_jul',group:'Source regions · July',label:'World'},
+    {id:'na_jan',group:'Source regions · January',label:'North America'},{id:'world_jan',group:'Source regions · January',label:'World'}],
+  filename:()=>'air-mass-source-regions', build:async o=>pdfBuild(o) });
 xbtn.addEventListener('click',()=>printUI.close());
 
 /* ════════════════════════ INIT ════════════════════════ */
